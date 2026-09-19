@@ -926,14 +926,13 @@ local function get_biter_point()
         }) > 0
     end
 
-    -- 沿原方向移动直到找到没有玩家建筑的位置
-    -- 性能优化（增量记忆式搜索，功能与原逻辑完全一致）：
-    --   原实现每次调用都从目标旁 30 格起逐步 +30 外推，防线越深查询越多（高波数背水一战
-    --   防线上千格时单次调用 4-6.5ms，每 600 tick 一次）。现在按方向 k 记忆上次成功步数，
-    --   下次直接从记忆步数出发：
-    --     · 记忆点有建筑（防线推进越过）→ 向后退（朝目标），再不够则照原逻辑逐格外推；
-    --     · 记忆点无建筑 → 最多再前进 2 步跟随防线缓慢后撤；
-    --   防线是渐变演化的，稳定态每次调用只需 1-2 次查询即可跟随边界。
+    -- 沿原方向找"建成区外缘之外"的第一个空位。取点不变量（邻接式）：
+    --   blocked(s) := 该方向射线第 s 步的探测点 30 格内有玩家建筑（相邻探测点中心相距 30 格）
+    --   锚点必须满足 blocked(step-1) and not blocked(step)；step==0 时只要求 not blocked(0)。
+    -- 步数记忆 this.biter_point_step（存于 storage）只是每拍的搜索起点，不是结论：
+    -- 每拍用邻接式复核一次，不成立就当场推回成立。锚点的每一次位移都由一个真实存在的
+    -- 建筑支撑，所以既保住了"稳态只需 1-2 次查询"的优化初衷，也不可能出现
+    -- "因为前面是空地所以一直往外走"的无界累积漂移（68409cd3 引入的那个）。
     local function pos_at(step)
         local pos = {
             x = position.x + dir[1] * (step + 1),
@@ -952,33 +951,62 @@ local function get_biter_point()
         step_slots = {}
         this.biter_point_step = step_slots
     end
-    local last = step_slots[k]
-    local step
-    if last then
-        step = last
-        if has_player_buildings(pos_at(step)) then
-            -- 防线推进越过记忆点：向目标方向回退，仍不行则按原逻辑逐格外推
-            while step > 0 and has_player_buildings(pos_at(step)) do
-                step = step - 1
+    local function blocked(s)
+        return has_player_buildings(pos_at(s))
+    end
+
+    local step = step_slots[k] or 0
+    if blocked(step) then
+        -- 记忆点被新建筑压住（防线推过来了）：跟着往外走，直到第一个空位
+        repeat
+            step = step + 1
+        until not blocked(step)
+    elseif step > 0 and not blocked(step - 1) then
+        -- 记忆点悬空（前一步也是空地）＝锚点已不在建成区外缘上：历史漂移就是这个状态。
+        -- 指数回退找最近一个被压住的步点（log2(step) 次查询），再从它向外走到第一个空位。
+        local edge
+        local back = 1
+        while back < step do
+            if blocked(step - back) then
+                edge = step - back
+                break
             end
-            while has_player_buildings(pos_at(step)) do
-                step = step + 1
-            end
-        else
-            -- 记忆点仍有效：小幅前进跟随防线推进
-            while step < last + 2 and not has_player_buildings(pos_at(step + 1)) do
-                step = step + 1
-            end
+            back = back * 2
         end
-    else
-        -- 首次（无记忆）：完整外推
-        step = 0
-        while has_player_buildings(pos_at(step)) do
+        step = edge or 0
+        while blocked(step) do
             step = step + 1
         end
     end
     step_slots[k] = step
+
+    -- 判据 3 兜底（制作人 2026-09-19 追加约束）：外缘第一个空位若落在未生成的虚空
+    -- （非有效坐标，典型为玩家故意用建筑把刷虫位一路堵到地图已生成边界外卡免波），
+    -- 则改以"沿该射线离发射井最远的玩家建筑处"为落点，不管该处是否有建筑，本波必须出虫。
+    -- 设计缺口判定：记忆 step_slots[k] 不写回兜底落点，仍保留外缘空位步——
+    --   外缘步是邻接不变量的搜索状态，兜底点只是本波一次性落点；写回会把记忆拽回建筑墙内、
+    --   破坏 blocked(step-1)∧¬blocked(step) 不变量，并让下拍多走一遍外推（违判据1/4）。
+    --   保留外缘步时：只要外缘仍压在生成边界外，下一拍仍走此兜底出虫——堵得住落点、堵不住波次。
     temp_pos = pos_at(step)
+    -- 虚空判定：is_chunk_generated 的入参是「区块下标」（1 区块 = 32×32 格，实测见
+    -- _scratch/GTOK/P8b_chunk_units_scan.gtok.txt），temp_pos 是格坐标，必须先换算。
+    -- 直接把格坐标丢进去时，凡 |格坐标| 数值超出已生成区块下标范围的落点都会被读成「未生成」，
+    -- 于是兜底几乎每拍触发、把落点从"建成区外缘之外"改成"外缘建筑本体"。
+    -- 换算式沿用仓内既有写法（maps/amap/world/word_grid_war.lua:564）。
+    if not surface.is_chunk_generated({math.floor(temp_pos.x / 32), math.floor(temp_pos.y / 32)}) then
+        local base = pos_at(math.max(step - 1, 0))
+        local far_pos, far_d = nil, -1
+        for _, e in pairs(surface.find_entities_filtered({
+            position = base, radius = juli, name = player_build, force = game.forces.player
+        })) do
+            local d = (e.position.x - position.x) ^ 2 + (e.position.y - position.y) ^ 2
+            if d > far_d then
+                far_d = d
+                far_pos = e.position
+            end
+        end
+        temp_pos = far_pos or base
+    end
     
     -- 特殊模式处理：竞技场模式需要检查位置是否可放置rocket-silo
     if this.jjc == 2 then

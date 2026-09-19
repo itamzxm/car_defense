@@ -102,6 +102,10 @@ function Public.reset_table()
   this.health = 0
   this.flame = 0
   this.roll = 1
+  -- 取点步数记忆（modules 按方向 k 共用本表）：此前本表唯一的写入方 maps/amap/main.lua
+  -- get_biter_point 之外无人复位，实测换图后旧世界的步数原样残留（同表 roll/diff_roll 都被复位）。
+  -- 邻接不变量能把它当场推回真外缘，但它是本表管理的状态，复位就该落在本表的复位路径里。
+  this.biter_point_step = {}
   this.pass = false
   this.science = 0
   this.number = 0
