@@ -174,8 +174,18 @@ function Public.execute_transfer(source_player, target_player)
            -- 检查目标玩家是否已经学习了这个天赋
            local already_learned = (main_table.skill[target_player.name][skill_id] ~= nil)
 
-           -- 无论转移还是跳过，都从源玩家学习表中移除（原逻辑：被抽中的天赋即消耗）
+           local source_enabled = main_table.tianfu_enabled[source_player.index]
+           local source_enable_value = source_enabled and source_enabled[skill_id]
+
+           -- 转出方彻底摘卡：学习表 + 启用位 + 执行索引（周期触发链 / 事件倒排索引）一起撤。
+           -- 只撤前两张表的旧实现会留下幽灵天赋：卡从天赋列表消失了，桶调度仍按
+           -- player_time_skills 在册续链并调用、事件 handler 仍按 skill_owners 遍历到它。
+           -- （TFL-1 根因；索引口径见 maps/amap/tianfu_table.lua「天赋执行索引契约」）
            source_skills[skill_id] = nil
+           if source_enabled then
+             source_enabled[skill_id] = nil
+           end
+           tianfu_table.revoke_execution_indexes(source_player, skill_id)
 
            if already_learned then
              skipped_skills[skill_id] = true
@@ -184,21 +194,17 @@ function Public.execute_transfer(source_player, target_player)
              main_table.skill[target_player.name][skill_id] = quality
              transferred_skills[skill_id] = true
 
-             -- 转移天赋启用状态表 tianfu_enabled
-             local source_enabled = main_table.tianfu_enabled[source_player.index]
+             -- 转移天赋启用状态表：沿用转出方的开关；转出方没有该项时按学卡口径默认启用
              local target_enabled = main_table.tianfu_enabled[target_player.index]
-
-             if source_enabled and source_enabled[skill_id] ~= nil then
-               if not target_enabled then
-                 main_table.tianfu_enabled[target_player.index] = {}
-                 target_enabled = main_table.tianfu_enabled[target_player.index]
-               end
-               target_enabled[skill_id] = source_enabled[skill_id]
+             if not target_enabled then
+               main_table.tianfu_enabled[target_player.index] = {}
+               target_enabled = main_table.tianfu_enabled[target_player.index]
              end
+             target_enabled[skill_id] = (source_enable_value == nil) and true or source_enable_value
 
-             if source_enabled then
-               source_enabled[skill_id] = nil
-             end
+             -- 接收方必须同时拿到执行索引，否则会出现「卡在手上有图标有品质、永远不触发」
+             -- （周期天赋不进桶调度、触发天赋不进事件倒排）——TFL-1 修的就是这一步缺失
+             tianfu_table.grant_execution_indexes(target_player, skill_id)
 
              -- 转移天赋执行表（tianfu[skill_id] = {玩家名...}）
              if tianfu[skill_id] then

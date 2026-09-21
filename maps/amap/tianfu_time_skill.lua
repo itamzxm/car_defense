@@ -3682,6 +3682,10 @@ end
 local function ailunisi(player, q_idx)
     return true
 end
+-- 艾露尼斯的结算在 deal_damage_with_floating_text 内（周期天赋伤害倍率＋每次消耗 3 条鱼），
+-- 本函数只是 tick 占位。占位卡必须发布进 Public，否则桶调度取到 skill_func=nil 直接跳过
+-- （tianfu.lua:1104），卡面冷却条永不刷新——与 huixiang/zhandibuju 等占位卡的写法对齐（TFL-1）。
+Public.ailunisi = ailunisi
 
 local function haiguanfang(player, q_idx)
     if check_tick(player, 'haiguanfang') then

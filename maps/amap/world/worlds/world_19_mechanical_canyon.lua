@@ -304,11 +304,8 @@ local function world19_grant_hyll(player)
         main_table.tianfu_enabled[player.index] = {}
     end
     main_table.tianfu_enabled[player.index].hyll = true
-    -- 倒排索引登记（与 tianfu.lua 方案 B 一致，供事件遍历/删除同步）
-    local tpt = tianfu_table.get()
-    if not tpt.skill_owners then tpt.skill_owners = {} end
-    if not tpt.skill_owners.hyll then tpt.skill_owners.hyll = {} end
-    tpt.skill_owners.hyll[player.index] = true
+    -- 执行索引（事件倒排＋周期触发链）统一经 tianfu_table 契约入口登记（TFL-1 收口）
+    tianfu_table.grant_execution_indexes(player, 'hyll')
 end
 
 -- 入队一次科技瓶天赋发放（逐次弹窗，保证每个都走 90k 池且不叠弹窗）
@@ -444,13 +441,9 @@ local function world19_remove_excess_talent(player)
     if main_table.tianfu_enabled and main_table.tianfu_enabled[player.index] then
         main_table.tianfu_enabled[player.index][victim] = nil
     end
-    local tpt = tianfu_table.get()
-    if tpt.skill_owners and tpt.skill_owners[victim] then
-        tpt.skill_owners[victim][player.index] = nil
-    end
-    if tpt.player_time_skills and tpt.player_time_skills[player.name] then
-        tpt.player_time_skills[player.name][victim] = nil
-    end
+    -- 执行索引（事件倒排＋周期在册）经 tianfu_table 契约入口撤销（TFL-1 收口，与本文件
+    -- world19_grant_hyll 的登记成对）：撤销后到点时因「不在册」自行终止续链
+    tianfu_table.revoke_execution_indexes(player, victim)
     player.print({'amap.world19_talent_cap'}, {r = 1, g = 0.4, b = 0.4})
 end
 

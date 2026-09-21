@@ -1187,13 +1187,9 @@ local function world21_remove_excess_talent(player)
     if main_table.tianfu_enabled and main_table.tianfu_enabled[player.index] then
         main_table.tianfu_enabled[player.index][victim] = nil
     end
-    local tpt = tianfu_table.get()
-    if tpt.skill_owners and tpt.skill_owners[victim] then
-        tpt.skill_owners[victim][player.index] = nil
-    end
-    if tpt.player_time_skills and tpt.player_time_skills[player.name] then
-        tpt.player_time_skills[player.name][victim] = nil
-    end
+    -- 执行索引（事件倒排＋周期在册）经 tianfu_table 契约入口撤销（TFL-1 收口）：
+    -- 与 world_19 同款天赋上限撤卡，撤销后到点时因「不在册」自行终止续链
+    tianfu_table.revoke_execution_indexes(player, victim)
     player.print({'amap.world19_talent_cap'}, {r = 1, g = 0.4, b = 0.4})
 end
 

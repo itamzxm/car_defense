@@ -1682,7 +1682,6 @@ end
 -- 删除天赋
 local function delete_talent(player, talent_id)
     local this = WPT.get()
-    local tpt = TPT.get()
     local DELETE_COST = 20000
     
     if not this.skill[player.name] then
@@ -1711,14 +1710,10 @@ local function delete_talent(player, talent_id)
     
     this.tianfu_buy_count[player.index] = (this.tianfu_buy_count[player.index] or 0) - 1
     
-    if tpt.player_time_skills and tpt.player_time_skills[player.name] then
-        tpt.player_time_skills[player.name][talent_id] = nil
-    end
+    -- 执行索引（周期在册标记＋事件倒排索引）统一经 tianfu_table 契约入口撤销（TFL-1 收口）：
+    -- 撤销后到点时因「不在册」而终止续链、不再调用，故无需在此清 due_buckets 桶
+    TPT.revoke_execution_indexes(player, talent_id)
 
-    -- ★ 方案 B：同步清理倒排索引，避免删除后仍被事件 handler 遍历到
-    if tpt.skill_owners and tpt.skill_owners[talent_id] then
-        tpt.skill_owners[talent_id][player.index] = nil
-    end
 
     if this.tianfu_enabled and this.tianfu_enabled[player.index] then
         this.tianfu_enabled[player.index][talent_id] = nil

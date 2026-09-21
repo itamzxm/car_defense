@@ -1,5 +1,6 @@
 local Global = require 'utils.global'
 local Event = require 'utils.event'
+local TimeSkillData = require 'maps.amap.tianfu_time_skills_data'
 local this = {}
 
 local Public = {}
@@ -88,6 +89,55 @@ Event.on_init(on_init)
 -- 获取表数据
 function Public.get()
     return this
+end
+
+-- ===== 天赋执行索引契约（唯一写入点）=====
+-- 一张天赋卡在运行时是否会被调用，由四张表共同决定：
+--   WPT.skill[玩家名][id]                学习表（含品质）——图鉴/GUI 读取
+--   WPT.tianfu_enabled[索引][id]         启用位——事件 handler 判 learned.x == true
+--   this.player_time_skills[玩家名][id]  周期天赋在册标记——桶调度续链与调用的前置条件
+--   this.skill_owners[id][索引]          事件倒排索引——触发/被动 handler 的遍历入口
+-- 后两项统称「执行索引」，必须与「卡在册」一起增、一起减，天赋才会既显示又生效。
+-- 历史上各入口自行拼表，漏登记即造成「卡在手上有图标有品质、永远不触发」的静默失灵
+-- （TFL-1：天赋转移只改前两张表）。所有入口（抽卡学习 / 删除 / 世界上限强制 / 转移）
+-- 一律经本文件这两个函数，不再自行拼表。
+function Public.grant_execution_indexes(player, skill_name)
+    if TimeSkillData.time_skills[skill_name] then
+        if not this.player_time_skills[player.name] then
+            this.player_time_skills[player.name] = {}
+        end
+        this.player_time_skills[player.name][skill_name] = true
+        -- 学习/授予后下一 tick 立即首触发，之后由 on_tick 桶调度按冷却续链
+        local next_tick = game.tick + 1
+        local next_bucket = this.due_buckets[next_tick]
+        if not next_bucket then
+            next_bucket = {}
+            this.due_buckets[next_tick] = next_bucket
+        end
+        local next_player_skills = next_bucket[player.index]
+        if not next_player_skills then
+            next_player_skills = {}
+            next_bucket[player.index] = next_player_skills
+        end
+        next_player_skills[#next_player_skills + 1] = skill_name
+    end
+    if not this.skill_owners[skill_name] then
+        this.skill_owners[skill_name] = {}
+    end
+    this.skill_owners[skill_name][player.index] = true
+end
+
+-- 收回执行索引：撤销在册标记与事件倒排索引。
+-- 已登记的下一次到期会在到点时因「不在册」自行终止（不续链、不调用），故此处不清桶。
+function Public.revoke_execution_indexes(player, skill_name)
+    local named_skills = this.player_time_skills[player.name]
+    if named_skills then
+        named_skills[skill_name] = nil
+    end
+    local owners = this.skill_owners[skill_name]
+    if owners then
+        owners[player.index] = nil
+    end
 end
 
 return Public

@@ -871,39 +871,16 @@ local function on_gui_click(event)
 
     this.choise_skill[player.name] = true
 
-    if not tianfu_once_skill.once_skills[event.element.name] then
-        -- 注：已删除 this[skill_name] = {} 死字段写入（无消费者）
-        -- 更新玩家技能索引：记录玩家学习的时间技能
-        if time_skills[skill_name] then
-            if not this.player_time_skills[player.name] then
-                this.player_time_skills[player.name] = {}
-            end
-            this.player_time_skills[player.name][skill_name] = true
-
-            -- ★ 方案 C：学习 time_skill 后，登记第一次到期到 due_buckets
-            -- 所有 time_skill 学习后下一 tick 立即首次触发，之后按冷却循环
-            local next_tick = game.tick + 1
-            local next_bucket = this.due_buckets[next_tick]
-            if not next_bucket then
-                next_bucket = {}
-                this.due_buckets[next_tick] = next_bucket
-            end
-            local next_player_skills = next_bucket[player.index]
-            if not next_player_skills then
-                next_player_skills = {}
-                next_bucket[player.index] = next_player_skills
-            end
-            next_player_skills[#next_player_skills + 1] = skill_name
-        end
-    else
+    if tianfu_once_skill.once_skills[event.element.name] then
         -- ★ 一次性天赋：把刚 roll 的品质传入（学的品质 = 生效的品质）
         tianfu_once_skill.once_skills[event.element.name].name(player, q_idx)
     end
 
-    -- ★ 方案 B：倒排索引——所有类型天赋（time/trigger/once）学习后都登记
-    -- 事件 handler 用 skill_owners[skill_id] 直接遍历学过的玩家，避免全玩家扫描
-    if not this.skill_owners[skill_name] then this.skill_owners[skill_name] = {} end
-    this.skill_owners[skill_name][player.index] = true
+    -- ★ 方案 B/C 收口（TFL-1）：执行索引——周期触发链（player_time_skills 在册＋due_buckets
+    -- 首到期）＋事件倒排索引 skill_owners（所有类型天赋 time/trigger/once 都要登记），
+    -- 统一经 maps/amap/tianfu_table.lua 的契约入口写入，任何入口不再自行拼表。
+    -- 注：已删除 this[skill_name] = {} 死字段写入（无消费者）
+    TPT.grant_execution_indexes(player, skill_name)
     -- 销毁整个天赋选择界面（按钮parent是卡片frame，需销毁外层'选择你的天赋'）
     -- ★ 修复：此前无 nil 守卫直接 index。若界面已被销毁（reset_table 重置地图、
     -- 玩家在同一 tick 内重复点击、界面被其它逻辑提前关闭），会 index nil 崩溃。
