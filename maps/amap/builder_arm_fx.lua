@@ -8,6 +8,7 @@
 --       每 tick 由本模块自注册的 Event.on_nth_tick(1) 驱动，TTL 自动销毁
 
 local Event = require 'utils.event'
+local Task = require 'utils.task'
 local FxBudget = require 'maps.amap.fx_budget'
 
 local Public = {}
@@ -17,7 +18,7 @@ local Public = {}
 -- =============================================================================
 
 local ARM_TTL = 45            -- 动画总时长（tick）
-local ARM_EXEC_TICK = 16      -- 前摇结束/抓取时刻（tick）：在此 tick 触发 on_exec 回调（真实建造）
+local ARM_EXEC_TICK = 16      -- 前摇结束/抓取时刻（tick）：真实建造（复制态待办）在这一步落地
 local SEGMENT_LEN = 1.1       -- 单节臂长（格）
 local SHOULDER = {x = 0, y = -0.3}  -- 肩部（相对角色）
 local ARM_COLOR = {r = 1, g = 0.82, b = 0.25}
@@ -32,12 +33,6 @@ local ARM_COST = 8 * ARM_TTL
 -- =============================================================================
 
 local arms = {}
-
--- 执行建造回调（动画不可播/中断时的退化直建共用入口）
-local function call_exec(on_exec)
-    if not on_exec then return end
-    on_exec()
-end
 
 -- 销毁单个动画的全部绘制对象（幂等，character 失效后 rendering 对象可能已自动销毁）
 local function destroy_arm(arm)
@@ -54,11 +49,8 @@ local function update_arms()
         arm.age = arm.age + 1
 
         if arm.character.valid then
-            -- 前摇结束（抓取时刻）：触发真实建造回调（此时手已到目标位置）
-            if arm.age == ARM_EXEC_TICK and arm.on_exec then
-                call_exec(arm.on_exec)
-            end
-
+            -- CH-12（M2）：真实建造不再从这里发起——它已在 spawn_builder_arm 入口处落进复制态待办队列
+            -- （Task → storage.callbacks，三端同序、进存档），本函数只剩纯表现职责。
             local t = arm.age / ARM_TTL
 
             -- 目标点每 tick 锚定世界坐标（玩家走动时自动补偿偏移，手臂钉在目标上）
@@ -158,9 +150,9 @@ local function update_arms()
                 table.remove(arms, i)
             end
         else
-            -- 玩家死亡/换角色/传送 → character 失效：动画无法继续绘制。
-            -- 未执行的建造回调立即退化执行（建造不因动画中断而丢失），随后清理本动画
-            call_exec(arm.on_exec)
+            -- 玩家死亡/换角色/传送 → character 失效：动画无法继续绘制，只清理本动画。
+            -- CH-12（M2）：这里不再"改成当场建"。真建造在注册那一步就已落在复制态里，
+            -- 本端 character 有效与否不再决定它落不落地、也不再决定它落在哪一 tick。
             destroy_arm(arm)
             table.remove(arms, i)
         end
@@ -171,23 +163,27 @@ end
 -- 生成机械臂动画
 -- =============================================================================
 
--- player: 玩家（动画锚定其 character）；target_position: 建造位置（角色相对坐标）
--- on_exec: 可选回调，在机械臂"抓取"时刻（ARM_EXEC_TICK tick）调用一次，
---          用于执行真实建造（create/revive）——动画与实体出现严格同步（前摇→执行→后摇）
-function Public.spawn_builder_arm(player, target_position, on_exec)
-    -- 动画是视觉装饰、可舍弃；建造回调是真实功能、不可丢。
-    -- 所有"动画不可播"的提前 return 路径都先退化执行 on_exec（立即直建），保证自动建造永不静默丢失。
+-- player: 玩家（动画锚定其 character）；target_position: 建造位置（世界坐标，只供动画瞄准）
+-- exec: {token = <Token>, params = <可序列化数据>} ＝ 本次要落的真实建造（sim 写入）
+--       CH-12（M2）：注册动作排在函数第一行，落点是复制态待办队列（Task → storage.callbacks），
+--       延后 ARM_EXEC_TICK tick 执行（＝原"抓取时刻"节拍）；其后每道门只决定动画播不播。
+function Public.spawn_builder_arm(player, target_position, exec)
+    -- ① 注册未来 sim 动作：排在本函数内任何可抛错表达式（rendering.draw_*）与任何端私有判定
+    -- （player.valid／character.valid／距离／动画预算）之前 ⇒ 任何一端抛错都抹不掉这一格。
+    if exec and exec.token then
+        Task.set_timeout_in_ticks(ARM_EXEC_TICK, exec.token, exec.params)
+    end
+
+    -- ② 以下全是纯表现：动画不可播就舍弃动画，建造仍在 ARM_EXEC_TICK 后照常落地（不再"当场直建"，
+    -- 也不再"某些端建、某些端不建"）。抛错照抛：不加 pcall、不加 valid 守卫。
     if not player or not player.valid then
-        call_exec(on_exec)
         return
     end
     if not target_position then
-        call_exec(on_exec)
         return
     end
     local character = player.character
     if not character or not character.valid then
-        call_exec(on_exec)
         return
     end
 
@@ -196,17 +192,15 @@ function Public.spawn_builder_arm(player, target_position, on_exec)
 
     -- 目标位置：保存世界绝对坐标（播放中每 tick 补偿玩家移动，手臂钉在目标上）
     local wx, wy = target_position.x, target_position.y
-    -- 限制距离：臂长有限，超出动画范围不播；但建造回调必须执行（退化直建，无动画但建造不丢）
+    -- 限制距离：臂长有限，超出动画范围不播（建造已在 ① 注册，不受这里影响）
     local dist = math.sqrt((wx - character.position.x) ^ 2 + (wy - character.position.y) ^ 2)
     if dist > 12 then
-        call_exec(on_exec)
         return
     end
 
-    -- 预算网关：动画预算不足（动画过密/全服过载）直接舍弃动画，建造不丢——退化直建
+    -- 预算网关：动画预算不足（动画过密/全服过载）直接舍弃动画——它现在只是动画闸门
     if not FxBudget.try_spend(player.index, ARM_COST) then
-        log('[BuilderArm] budget insufficient, animation dropped, fallback to direct build')
-        call_exec(on_exec)
+        log('[BuilderArm] budget insufficient, animation dropped')
         return
     end
 
@@ -278,7 +272,6 @@ function Public.spawn_builder_arm(player, target_position, on_exec)
         wy = wy,
         objects = objects,
         flash = flash,
-        on_exec = on_exec,
     }
     arms[#arms + 1] = arm
     return arm

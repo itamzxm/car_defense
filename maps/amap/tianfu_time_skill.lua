@@ -2195,11 +2195,12 @@ local function ylsgd(player, q_idx)
     end
 end
 
--- 辅助手批量复活：由机械臂动画的 on_exec 回调在"抓取时刻"调用（前摇→执行→后摇 视觉同步）
--- 幽灵引用在动画实例闭包内捕获（内存态），无持久化问题；失效幽灵跳过
+-- 辅助手批量复活：由复制态待办队列（Task → storage.callbacks）在注册后 ARM_EXEC_TICK(16) tick 调用
+-- CH-12（M2）：待办与幽灵清单都落在复制态里（三端同序、进存档），不再揣在机械臂动画的闭包／本端局部队列里
 local function revive_pending_ghosts(player, ghosts)
     if not (player and player.valid) then return end
 
+    local this = WPT.get()
     local built_count = 0
     for _, ghost in ipairs(ghosts) do
         -- 前摇期间幽灵可能已被其他途径建造/清理，失效则跳过
@@ -2209,6 +2210,8 @@ local function revive_pending_ghosts(player, ghosts)
             local _, revived = ghost.revive({raise_revive = true})
             if revived and revived.valid then
                 built_count = built_count + 1
+                -- CH-12（M2）专属判读字段：复制态整数，每次真 revive 成功后 +1
+                this.revived_units_count = (this.revived_units_count or 0) + 1
             end
         end
     end
@@ -2217,6 +2220,12 @@ local function revive_pending_ghosts(player, ghosts)
         new_print(player, { 'tianfu.fuzhushou_over', built_count })
     end
 end
+
+-- CH-12（M2）：建造待办的执行体。待办走复制态队列 ⇒ 只接可序列化参数（player_index ＋ 幽灵引用清单），
+-- 不再接闭包；player 由 index 现取，失效判定沿用 revive_pending_ghosts 开头那条既有语句（不新增守卫）。
+local revive_ghosts_token = Token.register(function(params)
+    revive_pending_ghosts(game.get_player(params.player_index), params.ghosts)
+end)
 
 local function fuzhushou(player, q_idx)
     if check_tick(player, 'fuzhushou') then
@@ -2305,17 +2314,18 @@ local function fuzhushou(player, q_idx)
         end
 
         if #pending_ghosts > 0 then
-            -- 前摇→执行→后摇：机械臂动画先伸出（前摇），"抓取"时刻 on_exec 回调执行真实建造（revive），
-            -- 之后动画继续播收回+闪光（后摇）——实体出现与抓取动作严格同步
+            -- CH-12（M2）：真建造（复活这一批幽灵）以"复制态待办"的形式注册，注册这一步在
+            -- builder_arm_fx 里排在任何可抛错表达式之前 ⇒ 动画播不播、哪一端抛错，都不再决定它落不落地。
+            -- 取不到瞄准点只影响动画（无动画＝手臂不出现），不再影响建造。
             local first_ghost = pending_ghosts[1]
+            local aim_position
             if first_ghost and first_ghost.valid then
-                BuilderArm.spawn_builder_arm(player, first_ghost.position, function()
-                    revive_pending_ghosts(player, pending_ghosts)
-                end)
-            else
-                -- 无动画目标（异常态）：退化为立即复活
-                revive_pending_ghosts(player, pending_ghosts)
+                aim_position = first_ghost.position
             end
+            BuilderArm.spawn_builder_arm(player, aim_position, {
+                token = revive_ghosts_token,
+                params = { player_index = player.index, ghosts = pending_ghosts }
+            })
         end
 
         return true
