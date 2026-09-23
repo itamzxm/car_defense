@@ -2221,11 +2221,14 @@ local function revive_pending_ghosts(player, ghosts)
     end
 end
 
--- CH-12（M2）：建造待办的执行体。待办走复制态队列 ⇒ 只接可序列化参数（player_index ＋ 幽灵引用清单），
--- 不再接闭包；player 由 index 现取，失效判定沿用 revive_pending_ghosts 开头那条既有语句（不新增守卫）。
-local revive_ghosts_token = Token.register(function(params)
-    revive_pending_ghosts(game.get_player(params.player_index), params.ghosts)
-end)
+-- CH-12（M2）：建造待办的执行体号（Public.arm_exec_token）。DSC-F3（消红牌）：号**不在这里发**——
+-- 这一发 Token.register 已挪到"全库加载序的最后一发"（执行体＝本文件末 Public.arm_exec_handler，
+-- 发号＝control.lua 末段）。理由（勿改回就地注册）：
+--   utils/token.lua:5/18-20 的 counter 是本 VM 加载顺序的纯函数、无持久化；该整数又被当数据写进
+--   存档（utils/task.lua:110-116 的 func_token ⇒ storage.callbacks）。注册插在加载序中间 ⇒
+--   其后所有号 +1 ⇒ 存量在途待办解到"前一个函数"上。本文件的加载点在全库中段（其后还有 45 发，
+--   读数＝DSC-F3\scan\order_tree-pre.txt），所以"挪到本文件末尾"不够，必须挪到最后一发之后；
+--   落在最后 ⇒ 既有序号一字不动，也就不用写任何旧档迁移/清洗（⛔ 铁律）。
 
 local function fuzhushou(player, q_idx)
     if check_tick(player, 'fuzhushou') then
@@ -2323,7 +2326,7 @@ local function fuzhushou(player, q_idx)
                 aim_position = first_ghost.position
             end
             BuilderArm.spawn_builder_arm(player, aim_position, {
-                token = revive_ghosts_token,
+                token = Public.arm_exec_token,
                 params = { player_index = player.index, ghosts = pending_ghosts }
             })
         end
@@ -7638,6 +7641,24 @@ end
 -- 求生本能（装甲枝条件档）：效果在 get_heal_mult 内结算（生命<30% 时回复效果×2），此处为 tick 占位
 Public.qiushengbenneng = function(player, q_idx)
     return true
+end
+
+-- CH-12（M2）建造待办的执行体 ＋ 它的号位。DSC-F3（消 DSC-V2A 红牌 1）：
+--   号不在本文件发，由 control.lua 末段（全部 require 之后）Token.register(本函数) 一次，
+--   并把号写回 Public.arm_exec_token 给上面的调用点用。
+--   为什么必须"全库最后一发"：Token.register 的号＝本 VM 加载顺序的纯函数
+--   （utils/token.lua:5/18-20，无持久化无恢复），而该号被当整数写进存档
+--   （utils/task.lua:110-116 ⇒ storage.callbacks.func_token）。新注册插在加载序中间 ⇒
+--   其后所有号 +1 ⇒ 存量在途待办解到"前一个函数"上。本文件加载点在全库中段，
+--   其后还有 tianfu_trigger_skill／instance 小游戏／wave_defense／tank 等注册
+--   （逐发读数＝DSC-F3\scan\order_tree-pre.txt：基线 98 发里本文件的末发是第 53 发（号 253），
+--   其后还有 45 发）⇒ "只挪到本文件末尾"仍然移位，只有挪到最后一发之后才既有序号一字不动。
+--   不写任何旧档迁移/清洗/重映射（⛔ 铁律）：新号比存量用过的任何号都大，解不到别处。
+--   纪律：只在 control stage 发一次（Token.register 在 on_init/on_load 之后会 error）。
+-- 待办走复制态队列 ⇒ 只接可序列化参数（player_index ＋ 幽灵引用清单），不再接闭包；
+-- player 由 index 现取，失效判定沿用 revive_pending_ghosts 开头那条既有语句（不新增守卫）。
+Public.arm_exec_handler = function(params)
+    revive_pending_ghosts(game.get_player(params.player_index), params.ghosts)
 end
 
 return Public

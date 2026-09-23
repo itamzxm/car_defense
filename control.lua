@@ -129,3 +129,20 @@ end
 if _DUMP_ENV then
     require 'utils.dump_env'
 end
+
+-- =============================================================================
+-- DSC-F3（消 DSC-V2A 红牌 1）：全库加载序最后一发 Token.register 的落点 —— 本文件是 require 的根，
+-- 所以本行之后不可能再有别的注册 ⇒ 这一发拿到的号比存量用过的任何号都大。
+-- 为什么要有这一格：Token.register 返回的整数＝本 VM 加载顺序的纯函数（utils/token.lua:5/18-20，
+-- 无持久化无恢复），而该整数被当数据写进存档（utils/task.lua:110-116 ⇒ storage.callbacks.func_token）。
+-- 新注册插在加载序中间 ⇒ 其后所有号 +1 ⇒ 存量在途待办解到"前一个函数"上（DSC-V2A §1.2）。
+-- 上面 qa.*／utils.dump_env 两段在本配置下不加载、且实测其文件内零 Token.register ⇒ 不影响"最后一发"。
+-- 执行体留在归属模块：maps/amap/tianfu_time_skill.lua 末 Public.arm_exec_handler；
+-- 号写回该模块的 Public.arm_exec_token 给它自己的调用点读（本文件不揣业务逻辑）。
+-- 不写任何旧档迁移/清洗/重映射（⛔ 铁律）。
+-- =============================================================================
+if config.map.amap_main.enabled then
+    local Token = require 'utils.token'
+    local TianfuTimeSkill = require 'maps.amap.tianfu_time_skill'
+    TianfuTimeSkill.arm_exec_token = Token.register(TianfuTimeSkill.arm_exec_handler)
+end
