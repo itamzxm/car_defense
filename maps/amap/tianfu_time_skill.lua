@@ -242,6 +242,29 @@ end
         return true, time_cost
     end
 
+    -- BA-GHOST：幽灵的 ghost_name 是「实体/地块原型名」，不是物品名（引擎原文 LuaEntity.ghost_name =
+    --   "Name of the entity or tile contained in this ghost."）。"建这个幽灵要哪个物品"的引擎取法 =
+    --   ghost.ghost_prototype（LuaEntityPrototype | LuaTilePrototype）的 items_to_place_this
+    --   （Array[ItemToPlace]，ItemToPlace = {name::string, count}），官方 doc 逐字：
+    --   "Items that when placed will produce this entity, if any. Construction bots will choose the
+    --    first item in the list to build this entity." ⇒ 取 [1]，与建造机器人同一口径。
+    -- 本机 2.1.19 build 87445（elevated-rails/quality/recycler/space-age 全开）全量实测：1028 个实体
+    -- 原型里 140 个可以成为 entity-ghost，其中 10 个的放置物品与原型名不同名，全是铁路族→物品 rail：
+    --   straight-rail x1 / half-diagonal-rail x2 / curved-rail-a x3 / curved-rail-b x3 /
+    --   elevated-straight-rail x1 / elevated-half-diagonal-rail x2 / elevated-curved-rail-a x3 /
+    --   elevated-curved-rail-b x3 / legacy-straight-rail x1 / legacy-curved-rail x4；其余 130 个同名。
+    -- 返回 itemName, placeCount；itemName 为 nil ⇒ 没有物品能放置出该实体（引擎把该字段标了 optional），
+    -- 即"不属于玩家库存可建造"这一类，由调用方按类别记账，不在这里吞掉。
+    local function ghost_place_item(ghost)
+        local proto = ghost.ghost_prototype
+        local items = proto and proto.items_to_place_this
+        local first = items and items[1]
+        if not first then
+            return nil
+        end
+        return first.name, first.count
+    end
+
     local function create_damage_floating_text(target_entity, damage_amount, damage_type, player, q_idx)
     
     local color = {r = 1, g = 0.5, b = 0}
@@ -579,29 +602,40 @@ local function jiansheche(player, q_idx)
                 local ghost_name = ghost.ghost_name
                 
                 if not ban_build_name[ghost_name] then
-                    local player_have = player.get_item_count(ghost_name)
-                    local car_have = car_inv.get_item_count(ghost_name)
-                    
-                    local total_have = player_have + car_have
-                    
-                    if total_have > 0 then
-                        if validate_ghost(ghost, ghost_name) then
-                            local success, revived_entity = ghost.revive({raise_revive = true})
-                            
-                            if success then
-                                local need = 1
-                                if player_have > 0 then
-                                    local removed = player.remove_item({name = ghost_name, count = 1})
-                                    need = need - removed
-                                end
+                    -- BA-GHOST：查库存/扣库存一律用「能放置出这个幽灵的物品」，不再拿实体原型名当物品名
+                    local place_item, place_count = ghost_place_item(ghost)
+                    if place_item then
+                        local player_have = player.get_item_count(place_item)
+                        local car_have = car_inv.get_item_count(place_item)
+                        
+                        local total_have = player_have + car_have
+                        
+                        if total_have >= place_count then
+                            if validate_ghost(ghost, place_item) then
+                                local success, revived_entity = ghost.revive({raise_revive = true})
                                 
-                                if need > 0 and car_have > 0 then
-                                    car_inv.remove({name = ghost_name, count = need})
+                                if success then
+                                    local need = place_count
+                                    if player_have > 0 then
+                                        local removed = player.remove_item({name = place_item, count = need})
+                                        need = need - removed
+                                    end
+                                    
+                                    if need > 0 and car_have > 0 then
+                                        car_inv.remove({name = place_item, count = need})
+                                    end
+                                    
+                                    count = count + 1
                                 end
-                                
-                                count = count + 1
                             end
                         end
+                    else
+                        -- items_to_place_this 为空 ⇒ 没有任何物品能放置出这个实体：这一类不由本自动建造
+                        -- 链路负责（不是错误），但也不静默跳过——留下可查的说明行
+                        log('[BA-GHOST] not-buildable-class talent=jiansheche tick=' .. game.tick ..
+                            ' player=' .. player.index .. ' ghost_name=' .. tostring(ghost_name) ..
+                            ' unit=' .. tostring(ghost.unit_number) ..
+                            ' reason=ghost_prototype.items_to_place_this empty (no item places this entity)')
                     end
                 end
             end
@@ -2167,27 +2201,37 @@ local function ylsgd(player, q_idx)
                 
                 -- 检查是否在黑名单中
                 if not ban_build_name[ghost_name] then
-                    -- 检查玩家背包是否有对应的物品
-                    -- 注意：有些实体名字和物品名字不完全一致（如弯铁路），但绝大多数情况是一致的
-                    -- 这里沿用你的逻辑，直接用 ghost_name 查库存
-                    local player_have = player.get_item_count(ghost_name)
-                    
-                    if player_have > 0 then
-                        -- 【关键修改】：使用 revive() 复活实体
-                        -- revive 参数：{raise_revive = true} 会触发 script_raised_revive 事件，对其他Mod兼容性更好
-                         if  validate_ghost(ghost, ghost_name) then
-                        local success, _ = ghost.revive({raise_revive = true})
+                    -- BA-GHOST：实体原型名与物品名并不总是一致（2.1.19 实测 10 个可幽灵化的原型不同名，
+                    -- 全是铁路族→rail×1~4），所以库存查询与扣除都用 ghost_place_item 映射出来的物品名，
+                    -- 扣除件数 = 放置该实体所需件数（items_to_place_this[1].count）
+                    local place_item, place_count = ghost_place_item(ghost)
+                    if place_item then
+                        local player_have = player.get_item_count(place_item)
                         
-                        -- 如果复活成功（没有被障碍物挡住）
-                        if success then
-                            -- 扣除玩家物品
-                            player.remove_item({
-                                name = ghost_name,
-                                count = 1
-                            })
-                            count = count + 1
+                        if player_have >= place_count then
+                            -- 使用 revive() 复活实体
+                            -- revive 参数：{raise_revive = true} 会触发 script_raised_revive 事件，对其他Mod兼容性更好
+                            if validate_ghost(ghost, place_item) then
+                                local success, _ = ghost.revive({raise_revive = true})
+                                
+                                -- 如果复活成功（没有被障碍物挡住）
+                                if success then
+                                    -- 扣除玩家物品
+                                    player.remove_item({
+                                        name = place_item,
+                                        count = place_count
+                                    })
+                                    count = count + 1
+                                end
+                            end
                         end
-                    end
+                    else
+                        -- items_to_place_this 为空 ⇒ 没有任何物品能放置出这个实体：这一类不由本自动建造
+                        -- 链路负责（不是错误），但也不静默跳过——留下可查的说明行
+                        log('[BA-GHOST] not-buildable-class talent=ylsgd tick=' .. game.tick ..
+                            ' player=' .. player.index .. ' ghost_name=' .. tostring(ghost_name) ..
+                            ' unit=' .. tostring(ghost.unit_number) ..
+                            ' reason=ghost_prototype.items_to_place_this empty (no item places this entity)')
                     end
                 end
             end
