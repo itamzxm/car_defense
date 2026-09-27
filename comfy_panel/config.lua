@@ -119,13 +119,6 @@ local function trust_connected_players()
 end
 
 local functions = {
-    ['comfy_panel_spectator_switch'] = function(event)
-        if event.element.switch_state == 'left' then
-            game.players[event.player_index].spectator = true
-        else
-            game.players[event.player_index].spectator = false
-        end
-    end,
     ['comfy_panel_bottom_location'] = function(event)
         local player = game.get_player(event.player_index)
         if event.element.switch_state == 'left' then
@@ -426,20 +419,6 @@ local function build_config_gui(data)
     label.style.horizontal_align = 'left'
     label.style.vertical_align = 'bottom'
     label.style.font_color = {0.55, 0.55, 0.99}
-
-    scroll_pane.add({type = 'line'})
-
-    switch_state = 'right'
-    if player.spectator then
-        switch_state = 'left'
-    end
-    add_switch(
-        scroll_pane,
-        switch_state,
-        'comfy_panel_spectator_switch',
-        {'amap.comfy_settings_spectator'},
-        {'amap.comfy_settings_spectator_desc'}
-    )
 
     scroll_pane.add({type = 'line'})
 
