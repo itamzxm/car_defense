@@ -818,8 +818,8 @@ local function draw_world_bonus_tab(player, frame)
     })
     reward_title.style.font_color = CONST.COLORS.YELLOW
 
-    -- 统计已抵达星系边缘的世界数量
-    local edge_worlds = {1, 2, 3, 6, 7, 8, 9, 10, 11, 12, 13, 14}
+    -- 统计已抵达星系边缘的世界数量（必须与 diff.lua 奖励判定同源，禁止再手抄世界清单）
+    local edge_worlds = World.query('joins_solar_system_edge', true)
     local edge_count = 0
     for _, world_id in ipairs(edge_worlds) do
         if map_data.edge_reached[world_id] then
@@ -831,6 +831,51 @@ local function draw_world_bonus_tab(player, frame)
         type = "label",
         caption = {'amap.all_worlds_3000_progress', edge_count, #edge_worlds}
     })
+
+    -- 逐世界抵达名单（世界 13/14 无加成行，加成列表里看不到，名单必须在这里自列）
+    local reached_names = {}
+    local unreached_names = {}
+    for _, world_id in ipairs(edge_worlds) do
+        if map_data.edge_reached[world_id] then
+            table.insert(reached_names, {'amap.world_name_' .. world_id})
+        else
+            table.insert(unreached_names, {'amap.world_name_' .. world_id})
+        end
+    end
+
+    local function add_name_list(prefix_key, names, empty_key, color)
+        local caption = {'', {'amap.' .. prefix_key}}
+        if #names == 0 then
+            table.insert(caption, {'amap.' .. empty_key})
+        else
+            -- 引擎限制：LocalisedString 参数上限 20 —— 每 4 个世界名打成一个 sep 分块
+            -- （外层参数数 = 2 + 分块数 + 块间连接数，世界 32 个以内不会触顶）
+            local chunk = {}
+            for _, name in ipairs(names) do
+                if #chunk == 4 then
+                    table.insert(chunk, 1, 'amap.all_worlds_3000_sep4')
+                    table.insert(caption, chunk)
+                    table.insert(caption, {'amap.all_worlds_3000_sep_join'})
+                    chunk = {}
+                end
+                chunk[#chunk + 1] = name
+            end
+            table.insert(chunk, 1, 'amap.all_worlds_3000_sep' .. #chunk)
+            table.insert(caption, chunk)
+        end
+        local label = reward_status_frame.add({
+            type = "label",
+            caption = caption
+        })
+        label.style.font_color = color
+        label.style.single_line = false
+        label.style.maximal_width = 494
+    end
+
+    add_name_list('all_worlds_3000_reached_list', reached_names, 'all_worlds_3000_reached_none', CONST.COLORS.GREEN)
+    if #unreached_names > 0 then
+        add_name_list('all_worlds_3000_unreached_list', unreached_names, 'all_worlds_3000_reached_none', CONST.COLORS.GREY)
+    end
 
     if map_data.all_worlds_3000_rewarded then
         local reward_status = reward_status_frame.add({
