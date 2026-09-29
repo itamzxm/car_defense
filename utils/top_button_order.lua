@@ -1,8 +1,8 @@
 -- 顶栏按钮顺序管理（参考 archive/classic-changes 的 top_button_order.lua）
 -- 玩家加入时按 TOP_BUTTON_ORDER 重排 mod_gui 大框（mod_gui_inner_frame）内的按钮。
--- 目标顺序：折叠开关恒第一，然后 鱼、投票、RPG、天赋、难度、选图、地图信息、蓄电池。
+-- 目标顺序：折叠开关恒第一，然后 鱼、投票、RPG、天赋、选图、地图信息、蓄电池。
 -- 说明：
---   - 难度按钮（difficulty_gui）当前隐藏（HIDE_DIFFICULTY_BUTTON=true），不显示也不影响顺序；
+--   - 难度按钮已随难度投票取消一并移除（2026-09-30），顺序表中不再有 difficulty_gui；
 --   - 未列入顺序的按钮（如 minimap_button）排在最后；
 --   - 波防条（wave_defense）在 mod_gui_top_frame 外（gui.top 右侧），不参与本排序。
 -- 无延迟重排：本模块在 control.lua 最后加载（位于所有按钮创建模块之后），玩家加入时全部按钮
@@ -23,7 +23,6 @@ local TOP_BUTTON_ORDER = {
     Poll.main_button_name,          -- 投票
     RPG.draw_main_frame_name,       -- RPG
     'tianfu',                       -- 天赋
-    'difficulty_gui',               -- 难度（当前隐藏，保留位置）
     'poll_button',                  -- 选图
     AmapGui.main_button_name,       -- 地图信息
     'charging_station',             -- 蓄电池

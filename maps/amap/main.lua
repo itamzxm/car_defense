@@ -521,11 +521,7 @@ function Public.reset_map()
     RPG.enable_explosive_bullets_globally(true)
     RPG.enable_explosive_bullets(true)
 
-    local Diff = Difficulty.get()
-    Difficulty.reset_difficulty_poll({
-        difficulty_poll_closing_timeout = game.tick + 36000
-    })
-    Diff.gui_width = 20
+    Difficulty.reset_difficulty_poll()
 
     local surface = game.surfaces[this.active_surface_index]
     game.forces.player.set_spawn_position({0, 0}, surface)
@@ -634,17 +630,6 @@ local on_init = function()
     local map = diff.get()
     map.world = 1
     Public.reset_map()
-    local tooltip = {
-        [1] = ({'amap.easy'}),
-        [2] = ({'amap.med'}),
-        [3] = ({'amap.hard'})
-    }
-    Difficulty.set_tooltip(tooltip)
-
-    -- local Diff = Difficulty.get()
-    -- Diff.difficulties[1].name="宝宝模式-baby_mode"
-    -- Diff.difficulties[2].name="简单模式_easy_mode"
-    -- Diff.difficulties[3].name="团队合作_norml_mode"
 
     -- game.forces.player.research_queue_enabled = true -- 已在Factorio 2.0中移除
     local T = Map.Pop_info()
