@@ -21,7 +21,6 @@ local Autostash = require 'modules.autostash'
 local BottomFrame = require 'comfy_panel.bottom_frame'
 local rock = require 'maps.amap.rock'
 local Modifiers = require 'player_modifiers'
-local Difficulty = require 'modules.difficulty_vote_by_amount'
 local arty = require "maps.amap.enemy_arty"
 local diff = require 'maps.amap.diff'
 local World = require 'maps.amap.world.framework'  -- 世界框架
@@ -520,8 +519,6 @@ function Public.reset_map()
     RPG.disable_cooldowns_on_spells()
     RPG.enable_explosive_bullets_globally(true)
     RPG.enable_explosive_bullets(true)
-
-    Difficulty.reset_difficulty_poll()
 
     local surface = game.surfaces[this.active_surface_index]
     game.forces.player.set_spawn_position({0, 0}, surface)

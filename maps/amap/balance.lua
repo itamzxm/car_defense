@@ -1,5 +1,4 @@
 ﻿local Event = require 'utils.event'
-local Difficulty = require 'modules.difficulty_vote_by_amount'
 
 local Public = {}
 
@@ -62,7 +61,9 @@ local function enemy_weapon_damage()
     
 
     for k, v in pairs(data) do
-        local new = Difficulty.get().difficulty_vote_value * v
+        -- 0.75 = 难度投票取消前现网实况值（简单档 difficulty_vote_value，f0ccc37 钉死常量）。
+        -- 2026-09-30 难度系统整体删除，系数钉死为零体感常量。
+        local new = 0.75 * v
 
         local e_old = e.get_ammo_damage_modifier(k)
         e.set_ammo_damage_modifier(k, new + e_old)

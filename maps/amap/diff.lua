@@ -4,7 +4,14 @@ local Public = {}
 local Global = require 'utils.global'
 local WD = require 'modules.wave_defense.table'
 local WPT = require 'maps.amap.table'
-local Difficulty = require 'modules.difficulty_vote_by_amount'
+-- 编号占位桩（2026-09-30 删难度投票系统）：本行原为 require 'modules.difficulty_vote_by_amount'，
+-- 该模块顶层的 Global.register 容器编号即在此行落号（运行时探针实测＝33 号，紧邻本文件 34 号）。
+-- 存量档 storage.tokens 按注册序编号定位各模块容器数据，此空表注册只占编号、不承载数据，
+-- 保住其后全部容器编号不移位（实测直删时存量档 70 秒内 4294 条 nil 字段 traceback，
+-- collapse/enemy_arty/diff 全炸）。空表永不写入；桩属注册机制本身，非旧存档兼容层。
+do
+    Global.register({}, function() end)
+end
 local Func = require 'maps.amap.functions'
 local World = require 'maps.amap.world.framework'
 
@@ -61,17 +68,9 @@ local set_diff = function()
   end
 
   
+  -- 难度系数恒 1（2026-09-30 难度投票系统整体删除：现网实况=简单档 index=1，
+  -- 即本地默认值 diff_k=1，原三档判断分支随系统一并移除，零体感保留）
   local diff_k=1
-  local diff= Difficulty.get()
-  if diff.difficulty_vote_index == 1 then
-    diff_k=1
-  end
-  if diff.difficulty_vote_index == 2 then
-    diff_k=1.3
-  end
-  if diff.difficulty_vote_index == 3 then
-    diff_k=1.6
-  end
 
  --if not this.player_diff[this.car_index] then return  end
  -- diff_k=diff_k+this.player_diff[this.car_index]
