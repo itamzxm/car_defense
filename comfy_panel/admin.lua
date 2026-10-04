@@ -747,14 +747,19 @@ local function on_gui_click(event)
 end
 
 local function on_gui_selection_state_changed(event)
+    local element = event.element
+    if not element or not element.valid then
+        return
+    end
+
     local player = game.players[event.player_index]
-    local name = event.element.name
+    local name = element.name
 
     if name == 'admin_history_select' then
         if not storage.admin_panel_selected_history_index then
             storage.admin_panel_selected_history_index = {}
         end
-        storage.admin_panel_selected_history_index[player.name] = event.element.selected_index
+        storage.admin_panel_selected_history_index[player.name] = element.selected_index
 
         local frame = Tabs.comfy_panel_get_active_frame(player)
         if not frame then
@@ -775,7 +780,7 @@ local function on_gui_selection_state_changed(event)
         if not storage.admin_panel_selected_player_index then
             storage.admin_panel_selected_player_index = {}
         end
-        storage.admin_panel_selected_player_index[player.name] = event.element.selected_index
+        storage.admin_panel_selected_player_index[player.name] = element.selected_index
 
         local frame = Tabs.comfy_panel_get_active_frame(player)
         if not frame then
