@@ -191,6 +191,31 @@ local wave_multiplier = 0.7 + math.floor(wave_number / 500) * 0.5
   --wave_defense_table.wave_interval=600
 end
 
+-- 头顶自定义头像名单（代码侧常量，与 png/ 目录内实际在位的贴图一一对应）。
+-- 绘制点 changer_color 只读这张表，不读存档里持久化的 map.png 副本：老档 map.png 里挂着的死键
+-- （贴图已被移除的玩家名字）由消费点自然忽略，不写任何清洗、迁移、兼容层。
+-- HY-1989 的贴图因内容不合规已下架，故不在本名单内，也不得恢复该图或为它补图。
+local png_avatars = {
+  xiaoxing = true,
+  daoting = true,
+  shawnk = true,
+  aceshotter = true,
+  noneofone = true,
+  wux2000 = true,
+  s695922378 = true,
+  tianyuyu = true,
+  itam = true,
+  Winnie_Bin = true,
+  ['18833654531'] = true,
+  yys666888 = true,
+  goldlzh = true,
+  jiaoziai = true,
+  kissblades = true,
+  SlouchyQuill507 = true,
+  ['1havedone'] = true
+}
+Public.png_avatars = png_avatars
+
 function Public.reset_table()
   map.sum=0
   map.win=0
@@ -243,24 +268,7 @@ function Public.reset_table()
    
 
   map.png={}
-  map.png['xiaoxing']=true
-  map.png['daoting']=true
-  map.png['shawnk']=true
-  map.png['aceshotter']=true
-  map.png['noneofone']=true
-  map.png['wux2000']=true
-  map.png['s695922378']=true
-  map.png['tianyuyu']=true
-  map.png['itam']=true
-  map.png['Winnie_Bin']=true
-  map.png['18833654531']=true
-  map.png['HY-1989']=true
-  map.png['yys666888']=true
-  map.png['goldlzh']=true
-  map.png['jiaoziai']=true
-  map.png['kissblades']=true
-  map.png['SlouchyQuill507']=true
-  map.png['1havedone']=true
+  for name in pairs(png_avatars) do map.png[name]=true end
    
   map.map_record={}
   map.edge_reached={}  -- 各世界「飞船抵达星系边缘」记录（集齐全部世界才发终极奖励）
@@ -695,7 +703,7 @@ local function changer_color()
           }
 
           
-         if map.png[player.name] and player.name ~= 'jiyang2017' then
+         if png_avatars[player.name] and player.name ~= 'jiyang2017' then
           rendering.draw_sprite {
             sprite = 'file/png/' .. player.name.. '.png',
             surface = player.physical_surface,
