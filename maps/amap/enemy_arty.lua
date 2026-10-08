@@ -119,6 +119,11 @@ end
 -- 执行单个分批任务
 function Public.execute_batch_task(task)
     task.func(unpack(task.params))
+    -- D10：消费即清载荷——闭包 func 与 params（批量实体引用）兑现后释放，槽位本身、
+    -- task.baolei_id、current_index、#tasks 全部不动（避免 :95/#:116 的空洞与移位风险）。
+    -- 载荷全库仅此一处读（本行 task.func/task.params），grep 实证消费后无任何回看路径。
+    task.func = nil
+    task.params = nil
 end
 
 -- 启动新的堡垒分批创建
