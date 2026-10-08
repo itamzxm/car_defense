@@ -83,6 +83,7 @@ require 'modules.charging_station'
 local PseudoBuilding = require 'maps.amap.pseudo_building.main'  -- 伪建筑框架（门面，内部 require 5 个 buildings）
 
 require 'maps.amap.wheel_of_fortune'
+require 'maps.amap.game_coin_shop'
 
 
 

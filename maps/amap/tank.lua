@@ -241,6 +241,64 @@ local function item_build_car(player)
         player.insert({name = 'wooden-chest', count = 1, quality = 'legendary'})
         player.print({"", "[color=255, 215, 0]", {"magic_wood.world_13_reward_chest"}, "[/color]"})
     end
+
+    -- ===== 局外成长·节点发放段（施工报批单 R2；ECON-IMPL 2026-10-08 商店模型重做）=====
+    -- 世界无关统一段，置于本函数全部既有发放（世界14特判、on_car_placed 钩子分支、通用循环、
+    --   世界 3/7/10/13/12 特判与各奖励段）走完之后的函数出口前。实查 item_build_car 无早退 return、唯一出口
+    --   即此处 end ⇒ 正常放车（三处调用点）必经本段；first_build_car 置位在调用侧，
+    --   每局每人只发一次 ⇒ 当局放车后新购层不追发，天然满足。
+    -- 账本（diff.lua reset_table＋shop 成交回填）：map.game_coin_nodes[玩家名][id]＝已购次数（层数，整型永久）；
+    --   map.game_coin_spent[玩家名][id]＝该件累计实付枚数（解锁判定源）；
+    --   map.game_coin_granted[玩家名][id]={items,gold}＝该件成交时定格的累计货账（ECON-IMPL2A 整付）。
+    -- 新公式（ECON-IMPL2A 整付裁决，制作人 2026-10-08 19:5x「B是正确的算法」）：每局汽车包＝Σ 货账累计值
+    --   （items 件本体＋gold 找零金币入 coin）。货账＝历史成交定格（每次购买所得随自选 K 不同，
+    --   requirements.md 要点 4「账本记累计值」、人工调价不回改）＝发放唯一真值源，本段不再按现价重派生。
+    --   （旧 ECON-IMPL 分次版＝store_deal(现价)×层数：固定单次档时与货账累计逐值恒等——每层成交即按当次价
+    --    定格 1 层货，累计＝floor(价×层数)…整付后 K 任意，仅当次价派生不再成立，故收口到货账。）
+    --   取价失败/成交前的旧形状无货账键⇒该节点不发（or {} 后 items 缺＝0；⛔铁律零迁移，消费点 nil 兜底）。
+    -- 双保险（新语义同源）：本级层数>0 且 prev 件「累计实付满 10 枚」才发本级——
+    --   正常路径 M.buy 已挡（prev 未满不入本级账），本段再挡直改账本的注入形状（孤儿注入不发）。
+    --   ⚠ 判定源用 spent 表（＝解锁唯一真值），不是旧「prev 层数≥1」：注入 prev 层数 1 但累计 1 枚 <10 时本级不发。
+    -- 同物品累计合并后一次 insert（coin 同规）；封顶 MAX_GRANT_PER_ITEM 对每物品名生效。
+    -- 段内只读表＋insert：无随机、不读引擎时间/客户端本地状态、不 chat/print；返回值处理照本函数既有惯例。
+    local gcn = diff.game_coin_nodes
+    local purchased = map.game_coin_nodes and map.game_coin_nodes[player.name]
+    if gcn and purchased then
+        local spent = (map.game_coin_spent and map.game_coin_spent[player.name]) or {}
+        local granted = (map.game_coin_granted and map.game_coin_granted[player.name]) or {}
+        local give = {}
+        for _, node in ipairs(gcn.list) do
+            local k = purchased[node.id] or 0
+            if k > 0 and (node.prev == nil or (spent[node.prev] or 0) >= gcn.UNLOCK_SPEND) then
+                local g = granted[node.id]
+                if g then
+                    if (g.items or 0) > 0 then
+                        give[node.item] = (give[node.item] or 0) + g.items
+                    end
+                    if (g.gold or 0) > 0 then
+                        give['coin'] = (give['coin'] or 0) + g.gold
+                    end
+                end
+            end
+        end
+        -- 发放自证行（ECON-IMPL）：本段实发逐件（＝截断后 insert 真值）进服务器日志＝对账主判据。
+        --   运行期 log 先例＝本目录 tianfu_time_skill.lua:635 [BA-GHOST]；不 chat/print、不改引擎状态。
+        --   背包容量截断（insert 溢出即丢）与既有天赋/塔防链后续消耗（auto_put_turret 抽弹匣入塔等）不改写本行——
+        --   本行＝发放段决策真值；客户端背包与日志差值属既有行为面（UAT 对账时逐件登记归因）。
+        local parts = {}
+        for give_name, give_count in pairs(give) do
+            if give_count > gcn.MAX_GRANT_PER_ITEM then
+                give_count = gcn.MAX_GRANT_PER_ITEM
+            end
+            player.insert({
+                name = give_name,
+                count = give_count
+            })
+            parts[#parts + 1] = give_name .. '=' .. give_count
+        end
+        table.sort(parts)
+        log('[game_coin_give] player=' .. player.name .. ' wave=' .. tostring(wave_number) .. ' give: ' .. table.concat(parts, ','))
+    end
 end
 local function kill_base_biter()
     local this = WPT.get()
@@ -305,6 +363,15 @@ local function check_silo_and_car_status()
             game.print({'amap.ready_to_reset_first', 30}, {255, 0, 0})
         else
             game.print({'amap.ready_to_reset'}, {255, 0, 0})
+        end
+        -- 重开倒计时置位＝强制结算一发游戏币（制作人裁定：本局新达到的波数最迟在
+        -- 倒计时开始时刻到账）。此刻 WD.get('wave_number') 仍是本局最终值——唯一清零点
+        -- 在倒计时走完后 game_over→Reset_map（main.lua:538→wave_defense/table.lua:366），
+        -- map.world 也仍是刚结束这局的世界号（改写在 game_over :741-755），这一刀正好入账。
+        -- 只在「本次真的把状态从非 3 置为 3」的本分支里发一次广播（:299 分支门控），不刷屏。
+        local coin_earned = diff.settle_game_coin()
+        if coin_earned > 0 then
+            game.print({'amap.game_coin_notice', coin_earned})
         end
         return true
     end

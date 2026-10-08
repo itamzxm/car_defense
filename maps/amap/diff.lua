@@ -16,6 +16,9 @@ local Func = require 'maps.amap.functions'
 local World = require 'maps.amap.world.framework'
 
 local tianfu=require 'maps.amap.tianfu'
+-- 施工报批单 R2：节点定义表 require（写法照上方既有风格）。game_coin_nodes.lua 为纯数据＋取价校验，
+-- 其自身只 require basic_markets（装载期静态表，无环）；本行不做任何注册、不改 R1 已验收代码。
+local GameCoinNodes = require 'maps.amap.game_coin_nodes'
 
 -- 终极奖励（开局天赋+1）新触发条件：玩家坐飞船抵达星系边缘。
 -- 星系边缘在太空时代中的 space-location 原型名；若版本变动可在此处修正。
@@ -44,6 +47,46 @@ local function calc_players()
   end
   return total
 end
+
+-- 游戏币结算（施工报批单 R1；ECON-IMPL 2026-10-08 制作人重锚：门槛 1000→100，原话「游戏币价值下降10倍，
+-- 但是改为每100波一个」）：按（玩家×世界）记该玩家见过的最高波数，只涨不降；
+-- 每满 100 波给 1 枚，一次刷新跨几道 100 门槛就给几枚；波数回退/世界重开不退还、
+-- 不重复制币；跨世界余额相加＝总余额（同一份账）。键＝player.name。
+-- 幂等：60-tick 轮询（set_diff 末尾）、玩家入场补记、重开倒计时置位（tank.lua）三处
+-- 扳机共用本函数，最高波数没变就不发币。函数体内只做表读写，无任何引擎写操作；
+-- 到账广播只在倒计时那一处发。
+-- reset_table 骨架只在新存档 on_init 链执行，存量存档不跑它 ⇒ 消费点一律 or {} 兜底，
+-- 严禁裸下标（cunkuang 式 nil-index 崩服先例）。
+local function settle_game_coin()
+  local w = WD.get('wave_number')
+  local wid = map.world
+  if not w or not wid then
+    return 0
+  end
+  map.game_coin = map.game_coin or {}
+  map.game_coin_waves = map.game_coin_waves or {}
+  local earned = 0
+  for _, p in pairs(game.connected_players) do
+    if p and p.valid then
+      map.game_coin_waves[p.name] = map.game_coin_waves[p.name] or {}
+      local rec = map.game_coin_waves[p.name][wid] or 0
+      if w > rec then
+        -- ⚠️ 本行 100＝游戏币记波门槛（制作人 2026-10-08 重锚＝每 100 波 1 枚）；
+        --    下方 set_diff 里 wave_number>=1000 是野 Factorio 解锁阈值，与本链无关，禁混改。
+        local new_coins = math.floor(w / 100) - math.floor(rec / 100)
+        map.game_coin_waves[p.name][wid] = w
+        if new_coins > 0 then
+          map.game_coin[p.name] = (map.game_coin[p.name] or 0) + new_coins
+          earned = earned + new_coins
+        end
+      end
+    end
+  end
+  return earned
+end
+-- tank.lua 可见性：本文件既有公开方式＝挂 Public 表（:217 Public.png_avatars、
+-- function Public.* 先例），tank.lua :4 已 require 本模块（local diff），调 diff.settle_game_coin()。
+Public.settle_game_coin = settle_game_coin
 
 local set_diff = function()
 
@@ -189,6 +232,10 @@ local wave_multiplier = 0.7 + math.floor(wave_number / 500) * 0.5
   game.forces.enemy.set_ammo_damage_modifier("biological", final_damage)
   wave_defense_table.average_unit_group_size=128--math.floor(728/(wave_defense_table.wave_interval/120))
   --wave_defense_table.wave_interval=600
+
+  -- 游戏币 60-tick 轮询记波：Event.on_nth_tick(60, set_diff) 即轮询扳机（幂等，
+  -- 见 settle_game_coin 注释；只做表读写，无引擎写操作）
+  settle_game_coin()
 end
 
 -- 头顶自定义头像名单（代码侧常量，与 png/ 目录内实际在位的贴图一一对应）。
@@ -271,6 +318,11 @@ function Public.reset_table()
   for name in pairs(png_avatars) do map.png[name]=true end
    
   map.map_record={}
+  map.game_coin={}        -- [玩家名] = 游戏币余额
+  map.game_coin_waves={}  -- [玩家名] = { [世界号] = 该玩家该世界最高波数 }
+  map.game_coin_nodes={}  -- [玩家名] = { [节点id] = 已购次数/层数 }（ECON-IMPL 商店模型：一次购买＝一层）
+  map.game_coin_spent={}  -- [玩家名] = { [节点id] = 该件累计实付枚数 }（ECON-IMPL：累计满 10 枚＝解锁下一级；
+                          -- 记账＝历史实付，人工调价不回改已花账。⛔铁律：存量档无此键＝消费点 or {} 消化，零迁移）
   map.edge_reached={}  -- 各世界「飞船抵达星系边缘」记录（集齐全部世界才发终极奖励）
   map.world_bonus={}
   map.all_worlds_3000_rewarded=false
@@ -820,6 +872,8 @@ local function on_player_joined_game(event)
     game.print(rainbow_text(eng_text))
   end
   changer_color()
+  -- 入场补记：新玩家加入即把本（玩家×世界）最高波数补记一发（同一幂等函数，不多发币）
+  settle_game_coin()
  
   
 end
@@ -907,5 +961,9 @@ Event.add(defines.events.on_player_joined_game, on_player_joined_game)
 if defines.events.on_space_platform_changed_state then
     Event.add(defines.events.on_space_platform_changed_state, on_solar_system_edge_reached)
 end
+
+-- 施工报批单 R2 读取辅助：节点定义表透传给消费侧（tank.lua item_build_car 发放段经 diff.game_coin_nodes 取用）。
+-- 只加挂载点，不触碰 settle_game_coin（:59-86）/三键骨架（reset_table 内 :318-320）/轮询与入场补记（R1 已验收段）。
+Public.game_coin_nodes = GameCoinNodes
 
 return Public
