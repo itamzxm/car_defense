@@ -11,6 +11,7 @@ local ICW = require 'maps.amap.ICW.table'
 local CS = require 'maps.amap.surface'
 local Balance = require 'maps.amap.balance'
 local Event = require 'utils.event'
+local Task = require 'utils.task'
 local ICMinimap = require 'maps.amap.ic.minimap'
 
 local WD = require 'modules.wave_defense.table'
@@ -458,6 +459,13 @@ function Public.reset_map()
     -- 必须先于下方 create_surface()：其内部 soft_reset 的 clear 会销毁旧图全部实体并同步触发
     -- 死亡复活链路，若池中还有上一局余额，清图瞬间就会把旧虫复活到新图上。
     WD.clear_health_pools()
+
+    -- MEMLEAK-D6-wire：在途定时回调同样"不得跨局生效"——同样必须先于 create_surface()：
+    -- 旧局排队的 set_timeout 回调（批量刷虫/炮击等）若留到新图表就位后到点触发，会打在
+    -- 已复位的状态上（旧 params 引用旧实体）。clear 原地 pop 掉全部在途行并 log 清除量
+    -- （线上观察点）。重开链走到＝返回数>0；首启 on_init 排空表返回 0，如实记。
+    local cleared_callbacks = Task.clear_pending_callbacks()
+    log('[D6] reset_map cleared pending callbacks = ' .. cleared_callbacks .. ' tick = ' .. game.tick)
 
     if this.yiciyuan_surface and this.yiciyuan_surface.valid then
         game.delete_surface(this.yiciyuan_surface.name)
