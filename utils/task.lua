@@ -1,4 +1,4 @@
-﻿-- Threading simulation module
+-- Threading simulation module
 -- Task.sleep()
 -- @author Valansch and Grilledham
 -- github: https://github.com/Refactorio/RedMew
@@ -111,6 +111,21 @@ function Task.set_timeout_in_ticks(ticks, func_token, params)
     local time = game.tick + ticks
     local callback = {time = time, func_token = func_token, params = params}
     PriorityQueue_push(callbacks, callback)
+end
+
+--- MEMLEAK-D6 ready (NOT wired yet): drop all pending scheduled callbacks in place.
+-- The reset chain never clears Task.callbacks, so in-flight callbacks scheduled before
+-- game_over still fire at their original tick on the new map (some without a valid guard).
+-- This is added as a call-nothing-yet API only; wiring into reset_map is deferred until
+-- main.lua is free (ECON-2B occupies it). It pops from the SAME `callbacks` object that
+-- Global.register rebinds at on_load (:41-47), so it is save-safe. Returns how many were dropped.
+function Task.clear_pending_callbacks()
+    local removed = 0
+    while PriorityQueue_peek(callbacks) ~= nil do
+        PriorityQueue_pop(callbacks)
+        removed = removed + 1
+    end
+    return removed
 end
 
 --- Allows you to set a timer (in seconds) after which the tokened function will be run with params given as an argument
