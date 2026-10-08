@@ -346,6 +346,14 @@ function Public.reset_table()
     arty_count.ammo_index = 1
     arty_count.count = 0
     arty_count.arty_check_count = 0
+    -- D7：复位必须打在真队列上——:74 `local construction_queue` 于加载期捕获表引用，
+    -- 全文件 51 处读写均走该 local；原 :349 整表替换把复位打在没人用的新表上、真表跨重开永不清。
+    -- 先原地清真队列（即 :74 的表，on_init/on_load 两条生命周期下都是运行期实际写入的那张）；
+    -- 再保留原样的 storage 侧空占位（闭包 task_data 只进真表、绝不进 storage——纯原地清会让
+    -- on_init 路径下 storage 字段与真表同体，首个自动存档序列化 func 闭包直接炸档，实测码面见施工记录-D7）。
+    construction_queue.tasks = {}
+    construction_queue.current_index = 1
+    construction_queue.active_constructions = {}
     arty_count.construction_queue = {
         tasks = {},
         current_index = 1,
