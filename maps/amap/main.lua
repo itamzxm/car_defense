@@ -84,6 +84,7 @@ local PseudoBuilding = require 'maps.amap.pseudo_building.main'  -- 伪建筑框
 
 require 'maps.amap.wheel_of_fortune'
 require 'maps.amap.game_coin_shop'
+require 'maps.amap.ghost_sweeper' -- MEMLEAK-D1-wire：幽灵老化清扫器（自注册 on_nth_tick，阈值 216000；形态＝导出副本 d1_smoke 三断言验证过的 require 行）
 
 
 
