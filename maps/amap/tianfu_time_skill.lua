@@ -5308,13 +5308,20 @@ local function lidazhuanfei(player, q_idx)
     }
     
     -- 计算路径点（用于沿途伤害和特效）
+    -- HOTFIX-20261010（desync-report-2026-10-09_23-51-53 玩家报错）：原实现循环内每拍重读
+    --   closest_enemy.position——而循环中途 5337 的沿途伤害可能先把它打死，下一拍读失效引用
+    --   抛 "LuaEntity API call when LuaEntity was invalid"（线上实锤＝本文件 :5316 traceback），
+    --   函数当场中断＝击飞段与收尾伤害全部丢失。修法＝起点进循环前快照一次，循环内零实体读取。
+    --   行为面：敌人存活期间路径逐字不变（本来就以施放瞬间位置为起点）；死亡时不再崩、技能完整跑完。
     local steps = 20
     local base_damage = strength * 0.2 * COEFF_REG[q_idx]
+    local start_x = closest_enemy.position.x
+    local start_y = closest_enemy.position.y
     
     for i = 1, steps do
         local ratio = i / steps
-        local path_x = closest_enemy.position.x + (knockback_target.x - closest_enemy.position.x) * ratio
-        local path_y = closest_enemy.position.y + (knockback_target.y - closest_enemy.position.y) * ratio
+        local path_x = start_x + (knockback_target.x - start_x) * ratio
+        local path_y = start_y + (knockback_target.y - start_y) * ratio
         
         -- 在路径上创建vulcanus-cliff-collapse特效
         surface.create_entity({
