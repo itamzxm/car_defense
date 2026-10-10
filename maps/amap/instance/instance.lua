@@ -1,12 +1,5 @@
 -- maps/amap/instance/instance.lua
 -- 副本框架核心：注册/调度/生命周期/数据管理
---
--- 设计目标：
---   1. 任何玩法都可以通过 Instance.register 注册进框架
---   2. 玩法模块实现钩子函数，框架在生命周期对应时刻调用
---   3. 数据存储沿用 WPT.get().dungeons，向后兼容外部依赖
---   4. Public API 与内部状态严格分离
---
 -- 依赖：
 --   - WPT (maps.amap.table) - 全局数据存储
 --   - Event (utils.event) - 事件注册
@@ -29,7 +22,7 @@ local Public = {}
 -- 玩法模块可在自己的 difficulty_settings 中覆盖
 local DEFAULT_TIME_LIMIT = 30 * 60 * 60
 
--- 副本 surface 尺寸（与原 dungeon.lua 一致，保持挖币玩法地形不变）
+-- 副本 surface 尺寸
 local DUNGEON_HALF_SIZE = 50
 
 -- 机器人科技黑名单（同步原角色科技时排除）
@@ -51,7 +44,7 @@ local ROBOT_TECH_BLACKLIST = {
     "worker-robots-storage-3"
 }
 
--- 危险 recipe 黑名单（副本内禁用，与原 dungeon.lua 一致）
+-- 危险 recipe 黑名单
 local DANGEROUS_RECIPES = {
     "grenade",
     "explosive-rocket",
@@ -67,13 +60,12 @@ local DANGEROUS_RECIPES = {
 --==============================================================================
 
 -- type_name -> 玩法模块定义（local 表，不需要持久化）
--- 玩法定义是代码层面的，每次加载场景时通过 require 链路重新注册
 local instance_registry = {}
 -- 顺序记录（用于 GUI 显示稳定排序）
 local instance_order = {}
 
 --==============================================================================
--- GUI 元素名常量（与原 dungeon.lua 兼容）
+-- GUI 元素名常量
 --==============================================================================
 
 local GUI_EXIT_BUTTON = 'dungeon_exit_button'
@@ -95,7 +87,6 @@ local EPIC_CHEST_TOTAL_MAX = 25
 --==============================================================================
 
 -- 获取/初始化玩家副本数据
--- 字段保留原 dungeon.lua 全部字段（向后兼容），新增框架字段
 local function get_data(player_index)
     local this = WPT.get()
     if not this.dungeons then
@@ -103,7 +94,6 @@ local function get_data(player_index)
     end
     if not this.dungeons[player_index] then
         this.dungeons[player_index] = {
-            -- === 既有字段（保持不变，外部依赖） ===
             active = false,
             surface_name = nil,
             original_surface = nil,
@@ -121,7 +111,6 @@ local function get_data(player_index)
             difficulty = "easy",
             recycling_efficiency = 1,
 
-            -- === 框架新增字段 ===
             instance_type = nil,         -- 玩法类型（如 'coin_mine'）
             module_data = {},            -- 玩法私有数据（由模块自己管理）
             reward_multiplier = 0,       -- 副本提交的奖励系数（0=不给奖励，>0 按系数缩放）
@@ -155,7 +144,6 @@ end
 
 -- 查找 surface 上的所有 active 副本玩家（共享 surface 分发用）
 -- 休息室（lounge_<unit_number>）允许多玩家共享同一 surface：
--- 事件按 surface 归属循环分发，而非按单一 player_index
 -- 返回数组：{ {player_index = ..., data = ...}, ... }，无则空表
 local function find_active_dungeons_on_surface(surface_name)
     local result = {}
@@ -215,7 +203,6 @@ end
 --==============================================================================
 
 -- 清理副本 force：把已研究科技全部取消，然后 merge 到 player force
--- 与原 dungeon.lua cleanup_force 一致
 local function cleanup_force(force_name)
     local force = game.forces[force_name]
     if not force then return end
@@ -281,7 +268,7 @@ local function disable_dangerous_recipes(force)
     end
 end
 
--- 创建副本 surface（与原 dungeon.lua 一致的 map_gen_settings）
+-- 创建副本 surface
 local function create_dungeon_surface(surface_name)
     local surface = game.surfaces[surface_name]
     if surface then return surface end
@@ -299,7 +286,6 @@ local function create_dungeon_surface(surface_name)
     map_gen_settings['peaceful_mode'] = false
 
     -- 使用 autoplace_settings 全局禁用 entity/decorative 自动放置
-    -- 避免 autoplace_controls 设 "0" 导致 2.1.x 噪声表达式编译 NaN
     map_gen_settings['autoplace_settings'] = {
         ['entity'] = {treat_missing_as_default = false},
         ['tile'] = {treat_missing_as_default = true},
@@ -314,7 +300,7 @@ local function create_dungeon_surface(surface_name)
 end
 
 --==============================================================================
--- GUI - 顶栏按钮（与原 dungeon.lua 兼容命名）
+-- GUI - 顶栏按钮
 --==============================================================================
 
 local function create_exit_button(player)
@@ -365,11 +351,10 @@ local function cleanup_top_gui(player)
     if top[GUI_COINS] then top[GUI_COINS].destroy() end
 
     -- 玩法模块自定义的顶栏按钮由模块 on_cleanup_gui 负责清理
-    -- 框架只负责通用部分；模块自定义按钮命名建议加 'dungeon_module_' 前缀
 end
 
 --==============================================================================
--- GUI - 玩法选择（新框架特性）
+-- GUI - 玩法选择
 --==============================================================================
 
 -- 显示玩法选择 GUI（可选 initial_type：预选某个玩法直接跳到难度选择）
@@ -377,7 +362,6 @@ function Public.show_selection_gui(player, initial_type)
     if not player or not player.valid then return end
 
     -- 若指定了 initial_type 且注册表中存在，直接跳难度选择
-    -- 这保留了原 island_manager/rock 入口的"直接弹难度选择"行为
     if initial_type and instance_registry[initial_type] then
         Public.show_difficulty_selection_gui(player, initial_type)
         return
@@ -446,14 +430,13 @@ end
 --==============================================================================
 -- GUI - 副本难度卡片选择（三张卡片：easy/normal/hard）
 -- 每张卡片显示：副本名、难度、玩法、预抽奖励、通关条件
--- 模仿天赋卡片 choise_skill 排版
 --==============================================================================
 
--- 难度颜色（与天赋品质颜色体系一致）
+-- 难度颜色
 local DIFFICULTY_COLOR = {
-    easy   = {r = 80/255,  g = 140/255, b = 255/255},  -- 蓝（与 rare 一致）
-    normal = {r = 180/255, g = 80/255,  b = 255/255},  -- 紫（与 epic 一致）
-    hard   = {r = 255/255, g = 180/255, b = 60/255},   -- 橙（与 legendary 一致）
+    easy   = {r = 80/255,  g = 140/255, b = 255/255},  -- 蓝
+    normal = {r = 180/255, g = 80/255,  b = 255/255},  -- 紫
+    hard   = {r = 255/255, g = 180/255, b = 60/255},   -- 橙
 }
 
 -- 难度顺序（保证卡片固定按 easy→normal→hard 排列）
@@ -528,7 +511,7 @@ local function render_instance_cards(cards_flow, options, player_data)
         icon_flow.style.bottom_padding = 4
         local icon_btn = icon_flow.add({
             type = 'sprite-button',
-            name = 'dungeon_card_icon_' .. card_index,  -- 用卡片索引，不再用 difficulty
+            name = 'dungeon_card_icon_' .. card_index,  
             sprite = def.icon or 'item/coin',
             tooltip = {'amap.instance_card_enter_tip'},
             tags = {
@@ -575,13 +558,8 @@ local function render_instance_cards(cards_flow, options, player_data)
         local reward_caption
         if preview_info and preview_info.display_key then
             -- 有 preview：显示具体奖励内容（如"激光伤害加成 +3%"）
-            -- 关键：本地化串数组首元素 '' = 拼接模式，其中"普通字符串会被当字面文本"输出。
             --   · display_key 是 locale 键字符串（如 'amap.reward_force_modifier_preview'），
-            --     绝不能平级追加——否则键名被当字面文本原样打印（曾出现 "amap.reward_..." 泄漏）；
-            --     必须包成 {display_key, 参数...} 作为单个嵌套本地化串放进去（仅一层嵌套）。
             --   · display_key == '' 表示奖励侧已自行扁平化：display_args 各元素直接拼接，
-            --     用于 recipe 这类参数本身深层嵌套（recipe.localised_name 是 {'?',...} 多层结构）、
-            --     需尽量压平以避免"参数N"的场景。
             if preview_info.display_key == '' then
                 reward_caption = {'', {'amap.instance_card_reward_label'}}
                 if preview_info.display_args then
@@ -619,7 +597,6 @@ end
 function Public.show_difficulty_selection_gui(player, type_name, cache_key)
     if not player or not player.valid then return end
 
-    -- type_name 参数仅为向后兼容，新版每张卡片单独随机副本类型，不再使用统一 type_name
     -- 但若 instance_order 为空则提前返回
     if not instance_order or #instance_order == 0 then
         player.print({'amap.instance_no_module'}, {r = 1, g = 0.5, b = 0})
@@ -664,7 +641,6 @@ function Public.show_difficulty_selection_gui(player, type_name, cache_key)
     })
     close_btn.style.minimal_width = 80
 
-    -- 横向卡片布局（参考 tianfu.lua choise_skill 第 943-949 行）
     local cards_flow = frame.add({
         type = 'flow',
         name = 'dungeon_cards_flow',
@@ -675,7 +651,6 @@ function Public.show_difficulty_selection_gui(player, type_name, cache_key)
 
     local player_data = Public.get_data(player.index)
     -- 选项缓存机制：同个木箱（cache_key = unit_number）重复点开时复用上次生成的选项，
-    -- 防止玩家关掉 GUI 重新刷选项；玩家点 enter 进入副本后会删除木箱，缓存也跟着失效
     if not player_data.epic_chest_options_cache then
         player_data.epic_chest_options_cache = {}
     end
@@ -684,7 +659,7 @@ function Public.show_difficulty_selection_gui(player, type_name, cache_key)
     local options  -- 三张卡片的预抽结果数组
 
     if cached_options then
-        -- 复用缓存：用上次生成的选项渲染卡片（玩家无法通过关掉 GUI 重开来刷新选项）
+        -- 复用缓存：用上次生成的选项渲染卡片
         options = cached_options
     else
         -- 首次点开此木箱：生成 3 张卡片选项，每张独立随机副本 + 难度 + 奖励
@@ -780,7 +755,7 @@ function Public.show_lounge_card_gui(player, unit_number)
     })
     close_btn.style.minimal_width = 80
 
-    -- 横向卡片布局（与三选一一致）
+    -- 横向卡片布局
     local cards_flow = frame.add({
         type = 'flow',
         name = 'dungeon_cards_flow',
@@ -806,8 +781,6 @@ end
 -- 进入副本
 --==============================================================================
 
--- 前向声明：clean_epic_chests / find_epic_chest_by_unit_number 是 local function，
--- 但 Public.enter 在它们定义之前就要调用，所以先声明 local 变量，定义在后面赋值
 local clean_epic_chests
 local find_epic_chest_by_unit_number
 
@@ -822,14 +795,12 @@ function Public.enter(player, type_name, difficulty, previewed_reward_id, previe
     local player_index = player.index
     local data = get_data(player_index)
 
-    -- 玩法定义提前获取：史诗木箱处理段需要判断 def.lounge_binding（休息室不删木箱、转绑定）
     local def = instance_registry[type_name]
     if not def then
         player.print({'amap.instance_unknown_type', tostring(type_name)}, {r = 1, g = 0, b = 0})
         return
     end
 
-    -- 史诗木箱处理（放在所有 return 之前，保证只要 enter 被调用就一定处理箱子）：
     --   1. 普通副本：立即删除对应木箱（不看玩家是否通关）
     --      同时支持两种史诗木箱：
     --      a. 系统生成（在 epic_chests 数组中）→ 调用 remove_epic_chest 同步销毁地图标签
@@ -842,20 +813,17 @@ function Public.enter(player, type_name, difficulty, previewed_reward_id, previe
         if ent and ent.valid then
             if def.lounge_binding then
                 -- 绑定木箱：保留在 epic_chests 注册数组（继续占同时上限名额），转为可摧毁
-                -- （玩家挖掉绑定木箱 → on_player_mined_entity 检测 → destroy_lounge 强制清理整个休息室）
                 ent.destructible = true
                 ent.minable_flag = true
                 data.lounge_unit_number = ent.unit_number
                 if not get_lounge_bindings()[ent.unit_number] then
-                    -- 首次进入：记录实体引用，surface 创建后写入绑定表（需要 surface_name）
+                    -- 首次进入：记录实体引用，surface 创建后写入绑定表
                     lounge_bind_entity = ent
                 end
             else
                 -- 先尝试 remove_epic_chest（同步销毁地图标签 + 从数组移除）
-                -- 如果不在数组中（玩家手动放），remove_epic_chest 会无操作，再直接 destroy
                 Public.remove_epic_chest(ent)
                 if ent.valid then
-                    -- remove_epic_chest 没匹配到（玩家手动放的木箱），直接销毁
                     ent.destroy()
                 end
             end
@@ -893,7 +861,6 @@ function Public.enter(player, type_name, difficulty, previewed_reward_id, previe
     data.victory_state = 'ongoing'
 
     -- 框架级钩子：on_difficulty_selected
-    -- 让玩法模块在 surface 创建前知道难度，便于在 on_surface_init 时根据难度调整地形
     if def.on_difficulty_selected then
         def.on_difficulty_selected(player, data, difficulty_key)
     end
@@ -902,7 +869,7 @@ function Public.enter(player, type_name, difficulty, previewed_reward_id, previe
                   {'amap.' .. difficulty_data.display_name_key}},
                  {r = 0, g = 1, b = 0})
 
-    -- 保存原状态（用 physical_surface：角色真实位置，而非视图所在图层）
+    -- 保存原状态
     data.original_surface = player.physical_surface.name
     data.original_character = player.character
     data.original_force = player.force.name
@@ -913,16 +880,11 @@ function Public.enter(player, type_name, difficulty, previewed_reward_id, previe
 
     if data.original_character then
         data.original_character.destructible = false
-        -- Factorio 2.1：物流备份改用 saved_logistic_filters（SavedLogisticFilters 读写）
         data.backup_logistic_filters = player.saved_logistic_filters
     end
 
     -- 创建/复用副本 force
     -- 休息室例外（def.lounge_binding）：永久建设区保持玩家原阵营（不切换 force）。
-    -- 原因：休息室没有敌人/平衡约束，切到 dungeon_force_* 反而带来退出/木箱摧毁时
-    -- 阵营还原的残留风险（2026-08-11 修复：从休息室退出后玩家阵营不恢复）。
-    -- 保持原阵营 → 玩家天然拥有主世界全部科技（含机器人科技），无需同步/补开；
-    -- 也跳过危险 recipe 禁用（避免污染主世界 player force）。
     local force = nil
     local force_name = nil
     if not def.lounge_binding then
@@ -934,18 +896,17 @@ function Public.enter(player, type_name, difficulty, previewed_reward_id, previe
 
     if force then
         -- 同步科技（仅挖币工厂等「需要主世界科技」的副本开启）
-        -- 其他副本（竞技/解谜/战斗类）一律不继承主世界科技，否则满科技会破坏副本平衡
         if def.needs_tech_sync then
             sync_technologies(force)
         end
-        -- 禁用危险 recipe（与科技同步无关，所有副本统一禁用，防止副本内手工搓武器/载具）
+        -- 禁用危险 recipe
         disable_dangerous_recipes(force)
     end
 
     -- 框架级钩子：on_force_created
     -- 在科技同步 + 危险 recipe 禁用之后、surface 创建之前
     -- 让玩法模块可以设置 force 属性（如禁用特定科技、设置 modifier）
-    -- 休息室跳过（无 dungeon force，玩家原 force 无需设置）
+    -- 休息室跳过
     if def.on_force_created and force then
         def.on_force_created(player, data, force)
     end
@@ -966,37 +927,35 @@ function Public.enter(player, type_name, difficulty, previewed_reward_id, previe
         end
     end
     local surface = create_dungeon_surface(surface_name)
-    -- 休息室不设置 spawn position（player force 的重生点不能被改到休息室 surface）
+    -- 休息室不设置 spawn position
     if force then
         force.set_spawn_position({0, 0}, surface)
     end
 
     data.surface_name = surface_name
 
-    -- 休息室首次进入：写入绑定表（surface 名在创建后才确定）
+    -- 休息室首次进入：写入绑定表
     if lounge_bind_entity and lounge_bind_entity.valid then
         get_lounge_bindings()[lounge_bind_entity.unit_number] = {
             surface_name = surface_name,
             entity = lounge_bind_entity,
-            tag = nil,            -- 预留：绑定后地图标签保持既有 'Epic Dungeon'，不重建
+            tag = nil,            
             created_tick = game.tick
         }
         player.print({'amap.lounge_bound_msg'}, {r = 0, g = 1, b = 0})
     end
 
     -- 调用玩法的 on_surface_init（生成地形、矿脉、市场、回收箱等）
-    -- 注意：休息室复用已有 surface 时跳过（地形/中心钢箱只生成一次）
     if def.on_surface_init and surface_is_new then
         def.on_surface_init(surface, player, data, difficulty_key)
     end
 
-    -- 让 player force 在副本 surface 上 chart 一块区域（与原 dungeon.lua 一致）
+    -- 让 player force 在副本 surface 上 chart 一块区域
     local player_force = game.forces["player"]
     player_force.chart(surface, {{-DUNGEON_HALF_SIZE, -DUNGEON_HALF_SIZE},
                                   {DUNGEON_HALF_SIZE,  DUNGEON_HALF_SIZE}})
 
     -- 创建新 character，切换 controller
-    -- 休息室中心 (0,0) 被钢箱占据：找非碰撞位置兜底（失败退回 {0,0}）
     -- 休息室无 dungeon force：角色用玩家原 force（player）
     local spawn_position = surface.find_non_colliding_position('character', {0, 0}, 4, 1, true) or {0, 0}
     local new_character = surface.create_entity({
@@ -1042,7 +1001,6 @@ end
 --==============================================================================
 
 -- 转移新角色背包到原角色，coin 受 max_coins 限制
--- 与原 dungeon.lua 逻辑一致，但抽离为独立函数
 local function transfer_inventory_to_original(data)
     if not (data.new_character and data.new_character.valid) then return end
     if not (data.original_character and data.original_character.valid) then return end
@@ -1050,7 +1008,7 @@ local function transfer_inventory_to_original(data)
     local new_character = data.new_character
     local old_character = data.original_character
 
-    -- coin 直接转（已通过 coins_earned 跟踪，不算入新角色转移）
+    -- coin 直接转
     local coins = new_character.get_item_count("coin")
     if coins > 0 then
         old_character.insert({name = "coin", count = coins})
@@ -1140,9 +1098,6 @@ function Public.exit(player, reason)
     end
 
     -- 无条件还原阵营：不依赖原角色/原表面/原 force 是否有效。
-    -- 原实现把 force 还原嵌套在 4 层 if 内（original_character.valid 等），
-    -- 玩家在副本期间主世界原角色被虫子击杀 → 还原被跳过 → force 残留
-    -- dungeon_force_* → 天赋（force=='player' 过滤）全失效 + 伤害加成丢失。
     if data.original_force then
         local original_force = game.forces[data.original_force]
         if original_force and original_force.valid then
@@ -1159,7 +1114,6 @@ function Public.exit(player, reason)
 
     -- 框架级钩子：on_surface_about_to_delete
     -- 在 surface 删除前触发，让玩法模块抢救数据（如统计产出、记录成就）
-    -- 注意：此时玩家已切回原角色，但 surface 和 data 仍然可用
     -- 休息室保留副本空间时（keep_surface）不触发（surface 未删除）
     if def and def.on_surface_about_to_delete then
         local surface = game.surfaces[data.surface_name]
@@ -1186,7 +1140,7 @@ function Public.exit(player, reason)
     -- 处理奖励发放（仅胜利时）
     local earned_coins = data.coins_earned or 0
 
-    -- 记录副本信息（data 即将被清空，先把公告需要的字段取出）
+    -- 记录副本信息
     local victory_state = data.victory_state
     local instance_name_key = def and def.display_name_key or 'amap.instance_unknown'
     local difficulty_name_key = 'amap.' .. ((def and def.difficulty_settings
@@ -1258,7 +1212,6 @@ function Public.exit(player, reason)
     end
 
     -- 全局公告：副本结果（成功/失败 + 奖励）
-    -- manual 退出不广播（玩家自己放弃）；error 不广播（异常，避免噪音）
     if reason == "victory" then
         if reward_granted then
             local reward_def = Rewards.get_reward(previewed_reward_id)
@@ -1283,8 +1236,8 @@ end
 --==============================================================================
 
 -- 绑定木箱被摧毁（玩家挖掘 / 机器人挖掘 / 爆炸 / 虫子）时调用：
---   1. 删除绑定表记录（先删再 remove_epic_chest：后者会 destroy 实体，需先解除绑定）
---   2. remove_epic_chest 同步清理 epic_chests 注册数组 + 地图标签（实体可能已失效，需容忍）
+--   1. 删除绑定表记录
+--   2. remove_epic_chest 同步清理 epic_chests 注册数组 + 地图标签
 --   3. 遍历 dungeons，把在该 surface 上的玩家逐个 Public.exit(player, 'lounge_destroyed')（强制删 surface）
 function Public.destroy_lounge(unit_number)
     local bindings = get_lounge_bindings()
@@ -1293,10 +1246,10 @@ function Public.destroy_lounge(unit_number)
 
     local surface_name = binding.surface_name
 
-    -- 1. 先删除绑定记录，再清理 epic_chest 注册（remove_epic_chest 内部会 destroy 实体）
+    -- 1. 先删除绑定记录，再清理 epic_chest 注册
     bindings[unit_number] = nil
 
-    -- 2. 同步清理 epic_chests 数组 + 地图标签（实体可能已失效：remove_epic_chest 已容忍）
+    -- 2. 同步清理 epic_chests 数组 + 地图标签
     if binding.entity then
         Public.remove_epic_chest(binding.entity)
     end
@@ -1319,8 +1272,7 @@ function Public.destroy_lounge(unit_number)
                             player.force = game.forces.player
                         end
                     end
-                    -- 还原原角色可摧毁（进入副本时 destructible=false 保护；
-                    -- 离线分支曾漏还原 → 玩家重连后主世界角色永久无敌，2026-08-11 修复）
+                    -- 还原原角色可摧毁
                     if data.original_character and data.original_character.valid then
                         data.original_character.destructible = true
                     end
@@ -1343,9 +1295,6 @@ end
 --   - 0：不给任何奖励
 --   - >0：弹 3 选 1 GUI，奖励内容不变，数值按系数缩放
 -- 副本不调用此接口时，默认系数为 0（不给奖励）
--- 注意：2026-08-10 用户决策「全部副本固定奖励系数 1」——本接口强制固定为 1.0，
---       忽略传入的 multiplier（模块层已同步去除加成计算，双保险）。
---       后续新增玩法模块无需再关心系数计算，直接调用本接口即可。
 function Public.set_reward_multiplier(player, multiplier)
     if not player or not player.valid then return end
     local this = WPT.get()
@@ -1368,8 +1317,7 @@ end
 --   time_limit_default (number, 可选): 默认时间上限（tick）
 --   difficulty_settings (table): { easy={...}, normal={...}, hard={...} }
 --       每档难度字段：display_name_key / recycling_efficiency / max_coins
---       （字段名沿用原 dungeon.lua，挖币玩法需要；其他玩法可在 module_data 中扩展）
---   钩子函数（详见项目设计文档 2.4）：
+--   钩子函数
 --       on_surface_init / on_enter / on_exit / on_tick / on_player_died
 --       check_victory / get_rewards / on_create_gui / on_cleanup_gui
 function Public.register(type_name, def)
@@ -1418,8 +1366,6 @@ end
 
 -- 清理失效项 + 返回当前列表（数组）
 -- 列表项结构：{entity = LuaEntity, tag = ChartTag|nil}
--- 注意 Factorio 2.x：add_chart_tag 返回 ChartTag 对象，销毁用 tag.destroy()
--- 已在文件开头前向声明为 local，这里赋值
 clean_epic_chests = function()
     local this = WPT.get()
     if not this.epic_chests then this.epic_chests = {} end
@@ -1427,7 +1373,7 @@ clean_epic_chests = function()
         local entry = this.epic_chests[i]
         local ent = entry and entry.entity
         if not ent or not ent.valid then
-            -- 实体失效时同步销毁地图标签（避免孤儿 tag）
+            -- 实体失效时同步销毁地图标签
             if entry and entry.tag and entry.tag.valid then
                 entry.tag.destroy()
             end
@@ -1459,15 +1405,10 @@ function Public.spawn_epic_chest(surface, position)
     if not entity or not entity.valid then return nil end
     entity.destructible = false      -- 不可摧毁
     entity.minable_flag = false      -- 不可挖掘
-    -- operable 必须为 true：否则 on_gui_opened 不会触发（Factorio 行为）
-    -- 改为在 on_gui_opened handler 内立刻 player.opened = nil 关闭官方箱子 GUI
     entity.operable = true
 
-    -- 添加地图标签（参考瓶子组装机 production.lua register_random_assembler 的实现）
-    -- 用 add_chart_tag 而非 rendering.draw_text：前者在远程地图上可见，玩家可远距离定位
+    -- 添加地图标签
     -- Factorio 2.x：add_chart_tag 的 text 参数接受纯字符串，不支持 LocalisedString table
-    -- 用 locale key 字符串形式传递（如 "amap.epic_chest_marker" 或其他已注册 locale 键名）
-    -- 但此处直接写明文以兼容：
     local tag = game.forces.player.add_chart_tag(surface, {
         position = entity.position,
         icon = {type = 'item', name = 'wooden-chest'},
@@ -1484,7 +1425,6 @@ end
 --   - 普通木箱：quality='normal' → 不匹配
 --   - 传说木箱（magic_wood）：quality='legendary' → 不匹配
 --   - 史诗木箱（系统生成或玩家手动放）：quality='epic' → 匹配
--- 用品质识别而非注册数组，让玩家手动放的史诗品质木箱也能触发副本面板
 function Public.is_epic_chest(entity)
     if not entity or not entity.valid then return false end
     if entity.name ~= 'wooden-chest' then return false end
@@ -1494,7 +1434,6 @@ function Public.is_epic_chest(entity)
 end
 
 -- 按 unit_number 在已注册列表中查找对应 entry {entity, text_id}
--- 已在文件开头前向声明为 local，这里赋值
 find_epic_chest_by_unit_number = function(unit_number)
     if not unit_number then return nil end
     local chests = clean_epic_chests()
@@ -1506,8 +1445,6 @@ end
 
 -- 删除指定史诗木箱（按 entity 引用）并从注册表中移除
 -- 同时销毁对应的地图标签（ChartTag）
--- 注意：容忍实体已失效（如休息室绑定木箱被摧毁后 destroy_lounge 清理时）——
---       失效实体仍可按引用匹配并移除注册数组项 + 销毁地图标签
 function Public.remove_epic_chest(entity)
     if not entity then return end
     local this = WPT.get()
@@ -1594,8 +1531,6 @@ local function on_nth_tick_timeout()
                     Public.exit(player, "timeout")
                 else
                     -- 玩家不在线，强制清理
-                    -- 先还原离线玩家 force（对象仍有效），避免重连后 force 残留 dungeon_force_*，
-                    -- 与 Public.exit 的无条件还原保持一致
                     if player then
                         if data.original_force then
                             local original_force = game.forces[data.original_force]
@@ -1605,8 +1540,7 @@ local function on_nth_tick_timeout()
                                 player.force = game.forces.player
                             end
                         end
-                        -- 还原原角色可摧毁（进入副本时 destructible=false 保护；
-                        -- 离线分支曾漏还原 → 玩家重连后主世界角色永久无敌，2026-08-11 修复）
+                        -- 还原原角色可摧毁
                         if data.original_character and data.original_character.valid then
                             data.original_character.destructible = true
                         end
@@ -1741,7 +1675,6 @@ local function on_gui_click(event)
     end
 
     -- 2. 副本难度卡片图标点击 'dungeon_card_icon_<card_index>'
-    -- 新版每张卡片单独随机 instance_type + difficulty + reward，按 card_index 取出
     local card_index_str = name:match('^dungeon_card_icon_(%d+)$')
     if card_index_str then
         local card_index = tonumber(card_index_str)
@@ -1828,7 +1761,6 @@ local function on_robot_built_entity(event)
 end
 
 -- 玩家挖实体：仅当玩家在副本里时分发
--- 注意：休息室绑定木箱被玩家挖掉 → 先强制清理整个休息室副本（绑定检查放在最开头）
 local function on_player_mined_entity(event)
     local player = game.players[event.player_index]
     if not player or not player.valid then return end
@@ -1922,7 +1854,6 @@ local function on_player_setup_blueprint(event)
 end
 
 -- 实体死亡：仅当实体在副本 surface 上时分发
--- 注意：休息室绑定木箱被摧毁（爆炸/虫子等）→ 先强制清理整个休息室副本（绑定检查放在最开头）
 local function on_entity_died(event)
     local entity = event.entity
     if not entity or not entity.valid then return end
@@ -2194,11 +2125,10 @@ local function on_entity_clicked(event)
     local player = game.players[event.player_index]
     if not player or not player.valid then return end
 
-    -- 仅处理史诗木箱（双重保险，on_gui_opened 已预判过）
+    -- 仅处理史诗木箱
     if not Public.is_epic_chest(entity) then return end
 
     -- 玩家物理位置与史诗箱子不在同一表面 → 不弹面板
-    -- 用 physical_surface（角色实体实际所在表面）而非 player.surface（图层/视角表面）
     if player.physical_surface.index ~= entity.surface.index then return end
 
     -- 玩家已在副本中或副本面板已开 → 不重复弹
@@ -2211,7 +2141,7 @@ local function on_entity_clicked(event)
         return
     end
 
-    -- 副本注册表非空校验（每张卡片单独随机副本，不再预选）
+    -- 副本注册表非空校验
     local order = instance_order
     if not order or #order == 0 then
         player.print({'amap.instance_no_module'}, {r = 1, g = 0.5, b = 0})
@@ -2219,9 +2149,6 @@ local function on_entity_clicked(event)
     end
 
     -- 记录玩家从哪个木箱点开，Public.enter 成功后删除该木箱
-    -- 同时保存 entity 引用：玩家手动放的史诗木箱不在 epic_chests 注册数组中，
-    -- 不能靠 find_epic_chest_by_unit_number 查找；直接用保存的引用 destroy 更可靠
-    -- （休息室绑定场景同样记录，供 enter 读取绑定 unit_number）
     local player_data = Public.get_data(player.index)
     player_data.epic_chest_unit_number = entity.unit_number
     player_data.epic_chest_entity = entity
@@ -2233,7 +2160,7 @@ local function on_entity_clicked(event)
     end
 
     -- 弹出副本选择面板：3 张卡片，每张单独随机副本 + 难度 + 奖励
-    -- 用 unit_number 作为 cache_key，同个木箱重复点开时复用上次选项（防止玩家关掉 GUI 刷选项）
+    -- 用 unit_number 作为 cache_key，同个木箱重复点开时复用上次选项
     Public.show_difficulty_selection_gui(player, nil, entity.unit_number)
     player.print({'amap.epic_chest_opened'}, {r = 0.84, g = 0.6, b = 0.2})
 end
@@ -2250,7 +2177,6 @@ local function on_gui_opened(event)
         local entity = event.entity
         if entity and entity.valid and Public.is_epic_chest(entity) then
             -- 先创建难度面板，再关闭官方箱子 GUI
-            -- （若先 player.opened = nil 会同步触发 on_gui_closed，可能干扰后续 GUI 创建）
             on_entity_clicked(event)
             player.opened = nil
             return
@@ -2275,7 +2201,6 @@ Event.on_nth_tick(600, on_nth_tick_timeout)
 Event.on_nth_tick(60, on_nth_tick)
 Event.on_nth_tick(5, on_nth_tick_fast)
 
--- 原有事件
 Event.add(defines.events.on_gui_click, on_gui_click)
 Event.add(defines.events.on_player_died, on_player_died)
 Event.add(defines.events.on_built_entity, on_built_entity)

@@ -26,10 +26,6 @@ local COEFF_LOW = {1, 1.2, 1.4, 1.6, 1.8}
 local COEFF_REG = {1, 1.2, 1.4, 1.6, 1.8}
 
 -- 回复效果系统级加成（泰坦之躯二段/求生本能共用出口）——前向声明
--- ★ Lua 作用域规则：local 仅在声明行【之后】的文本中生效。chifu/sglz/wolf/hushenfu/
---   xuexijinjie 五个技能的回复调用都在文件尾（~7160 行）定义之前，本声明必须保持
---   在文件头部（任何调用点之前），否则声明行之前的引用编译为全局访问 → nil →
---   "attempt to call global 'get_heal_mult'"（2026-09-12 修复，勿下移此声明）
 local get_heal_mult
 -- 成品类天赋：物品品质名（q_idx 1..5 → normal..legendary），用于 player.insert 的 quality 字段
 local QUALITY_NAMES = {'normal', 'uncommon', 'rare', 'epic', 'legendary'}
@@ -110,7 +106,6 @@ local function get_total_crafting_time(item_name, depth, q_idx)
     return total_time
 end
 
--- T3-B 战地补给：视为"弹药类物资"的物品集合（军火库系发放主通道覆盖面）
 local T3B_AMMO_SET = {
     ['firearm-magazine'] = true,
     ['piercing-rounds-magazine'] = true,
@@ -178,8 +173,6 @@ local function insert_item_to_player(player, item_name, count, q_idx)
 
     local inserted = target_character.insert(insert_opts)
 
-    -- T3-B 战地补给：获得弹药类物资时，20米内队友同得一份相同的补给
-    -- （品质：精良起概率双份 20%/40%/60%/80%/100%；覆盖走本统一发放通道的军火库系天赋）
     if inserted > 0 and T3B_AMMO_SET[item_name] then
         local main_table = WPT.get()
         local enabled = main_table.tianfu_enabled[player.index]
@@ -242,17 +235,6 @@ end
         return true, time_cost
     end
 
-    -- BA-GHOST：幽灵的 ghost_name 是「实体/地块原型名」，不是物品名（引擎原文 LuaEntity.ghost_name =
-    --   "Name of the entity or tile contained in this ghost."）。"建这个幽灵要哪个物品"的引擎取法 =
-    --   ghost.ghost_prototype（LuaEntityPrototype | LuaTilePrototype）的 items_to_place_this
-    --   （Array[ItemToPlace]，ItemToPlace = {name::string, count}），官方 doc 逐字：
-    --   "Items that when placed will produce this entity, if any. Construction bots will choose the
-    --    first item in the list to build this entity." ⇒ 取 [1]，与建造机器人同一口径。
-    -- 本机 2.1.19 build 87445（elevated-rails/quality/recycler/space-age 全开）全量实测：1028 个实体
-    -- 原型里 140 个可以成为 entity-ghost，其中 10 个的放置物品与原型名不同名，全是铁路族→物品 rail：
-    --   straight-rail x1 / half-diagonal-rail x2 / curved-rail-a x3 / curved-rail-b x3 /
-    --   elevated-straight-rail x1 / elevated-half-diagonal-rail x2 / elevated-curved-rail-a x3 /
-    --   elevated-curved-rail-b x3 / legacy-straight-rail x1 / legacy-curved-rail x4；其余 130 个同名。
     -- 返回 itemName, placeCount；itemName 为 nil ⇒ 没有物品能放置出该实体（引擎把该字段标了 optional），
     -- 即"不属于玩家库存可建造"这一类，由调用方按类别记账，不在这里吞掉。
     local function ghost_place_item(ghost)
@@ -283,7 +265,6 @@ end
     })
 end
 
--- T3-B 回响：延迟复读 token（前向声明，函数体内在伤害落地后调度）
 local huixiang_echo_token
 
 local function deal_damage_with_floating_text(target_entity, player, damage_amount, damage_type, q_idx, is_echo)
@@ -310,7 +291,6 @@ local function deal_damage_with_floating_text(target_entity, player, damage_amou
     create_damage_floating_text(target_entity, final_damage, damage_type, player)
     target_entity.damage(final_damage, 'player', damage_type, player.character)
 
-    -- T3-B 回响：周期性天赋伤害 1 秒后原地复读 30%×LOW，每次消耗 2 条鱼（回响不再回响）
     if not is_echo then
         local enabled = this.tianfu_enabled[player.index]
         if enabled and enabled['huixiang'] == true then
@@ -337,7 +317,6 @@ huixiang_echo_token = Token.register(function(data)
 end)
 local car_name = { 'car', 'tank', 'spidertron' }
 
--- 时间技能冷却配置表（已抽离至 tianfu_time_skills_data.lua）
 local time_skills = require 'maps.amap.tianfu_time_skills_data'.time_skills
 
 
@@ -415,10 +394,6 @@ local function tame_unit_effects(player, entity, q_idx)
     }
 end
 
--- 复用 rpg/spells.lua 的规范升级函数（Public.upgrade_spell）
--- 它已正确处理两种模式：阶段升级(need_list+upgrade_list) 与 连续升级(need_times+bonus+base)
--- 旧本地副本对连续升级技能会 pairs(nil) 崩溃（spell 无 need_list 时 need_upgrade_list=nil）
--- 同时也修正了旧副本忽略 up 参数导致 up=false 查询调用也被 +1 的隐藏 bug
 local function upgrade_spell(player, object_entityName, print_name, up, q_idx)
     return RPG_spee.spells.upgrade_spell(player, object_entityName, up)
 end
@@ -548,10 +523,6 @@ local function attack(position, group, player, q_idx)
         return false
     end
 end
--- 方案 C：桶调度接管冷却控制后，check_tick 退化为恒 true
--- 保留函数签名是为了避免修改 100+ 个 time_skill 函数中的 if check_tick(...) then 调用
--- AFK 检查、character 检查、冷却检查都由 on_tick 桶调度提前做了
--- 注：trigger_skill.lua 中的 check_tick 保持原样（事件驱动天赋不走桶调度）
 local function check_tick(player, skill, die, q_idx)
     return true
 end
@@ -602,7 +573,6 @@ local function jiansheche(player, q_idx)
                 local ghost_name = ghost.ghost_name
                 
                 if not ban_build_name[ghost_name] then
-                    -- BA-GHOST：查库存/扣库存一律用「能放置出这个幽灵的物品」，不再拿实体原型名当物品名
                     local place_item, place_count = ghost_place_item(ghost)
                     if place_item then
                         local player_have = player.get_item_count(place_item)
@@ -1204,7 +1174,6 @@ local function yanfayanjiuzhongxin(player, q_idx)
     return true
 end
 
--- 魔力之泉：受伤时正常回蓝（每 30 tick 一次，与正常回蓝频率一致）
 -- 触发条件：掉血（max > now）时，回蓝量与正常回蓝单次量相同
 local function mlzq(player, q_idx)
     if not player.character or not player.character.valid then
@@ -1995,8 +1964,6 @@ local function djrc(player, q_idx)
 
     if check_tick(player, 'djrc') then
         local point_count = ({1, 1, 2, 2, 3})[q_idx or 1]
-        -- nil 守卫：tianfu_count[player.index] 可能在玩家未选过天赋时为 nil
-        -- 不加守卫会导致算术错误，djrc 静默失败，玩家"过很久后才生效"
         if not main_table.tianfu_count[player.index] then
             main_table.tianfu_count[player.index] = 0
         end
@@ -2039,10 +2006,8 @@ local function pulu(player, q_idx)
                 -- 如果地砖阻挡了“水层”（它是水）
                 if mask["water-tile"] then return true end
                 
-                -- 【新增】：如果地砖阻挡了“玩家层”（玩家走不上去，多半是深水或岩浆）
                 if mask["player-layer"] then return true end
                 
-                -- 【新增】：如果地砖阻挡了“物品层”（通常意味着这里不能放东西）
                 if mask["item-layer"] then return true end
                 
                 -- Space Age 特有的层检测（如果存在）
@@ -2052,7 +2017,6 @@ local function pulu(player, q_idx)
             -- 3. 如果已经是石路了，就不用铺了（省性能）
             if name == "stone-path" then return true end
             
-            -- 4. 混凝土/精炼混凝土也不要覆盖（防止破坏玩家家里更好的路）
             if name == "concrete" or name == "hazard-concrete-left" or name == "refined-concrete" then 
                 return true 
             end
@@ -2158,7 +2122,6 @@ local function ylsgd(player, q_idx)
 
         -- 获取玩家的敏捷值
         local rpg_t = rpgtable.get('rpg_t')
-        -- 注意：原代码用了 dexterity，这里假设你是对的（如果用 agility 请自行修改）
         local attribute_val = rpg_t[player.index].dexterity or 0 
 
         -- 计算额外的建筑数量：每200点，额外多建造3个
@@ -2201,8 +2164,6 @@ local function ylsgd(player, q_idx)
                 
                 -- 检查是否在黑名单中
                 if not ban_build_name[ghost_name] then
-                    -- BA-GHOST：实体原型名与物品名并不总是一致（2.1.19 实测 10 个可幽灵化的原型不同名，
-                    -- 全是铁路族→rail×1~4），所以库存查询与扣除都用 ghost_place_item 映射出来的物品名，
                     -- 扣除件数 = 放置该实体所需件数（items_to_place_this[1].count）
                     local place_item, place_count = ghost_place_item(ghost)
                     if place_item then
@@ -2210,7 +2171,6 @@ local function ylsgd(player, q_idx)
                         
                         if player_have >= place_count then
                             -- 使用 revive() 复活实体
-                            -- revive 参数：{raise_revive = true} 会触发 script_raised_revive 事件，对其他Mod兼容性更好
                             if validate_ghost(ghost, place_item) then
                                 local success, _ = ghost.revive({raise_revive = true})
                                 
@@ -2239,8 +2199,6 @@ local function ylsgd(player, q_idx)
     end
 end
 
--- 辅助手批量复活：由复制态待办队列（Task → storage.callbacks）在注册后 ARM_EXEC_TICK(16) tick 调用
--- CH-12（M2）：待办与幽灵清单都落在复制态里（三端同序、进存档），不再揣在机械臂动画的闭包／本端局部队列里
 local function revive_pending_ghosts(player, ghosts)
     if not (player and player.valid) then return end
 
@@ -2250,11 +2208,9 @@ local function revive_pending_ghosts(player, ghosts)
         -- 前摇期间幽灵可能已被其他途径建造/清理，失效则跳过
         if ghost.valid and ghost.name == 'entity-ghost' then
             -- revive 返回 (溢出物品数组, 实体, ...)，实体是第 2 个返回值；
-            -- revive 后 ghost 引用立即失效，绝不能再访问 ghost
             local _, revived = ghost.revive({raise_revive = true})
             if revived and revived.valid then
                 built_count = built_count + 1
-                -- CH-12（M2）专属判读字段：复制态整数，每次真 revive 成功后 +1
                 this.revived_units_count = (this.revived_units_count or 0) + 1
             end
         end
@@ -2265,14 +2221,6 @@ local function revive_pending_ghosts(player, ghosts)
     end
 end
 
--- CH-12（M2）：建造待办的执行体号（Public.arm_exec_token）。DSC-F3（消红牌）：号**不在这里发**——
--- 这一发 Token.register 已挪到"全库加载序的最后一发"（执行体＝本文件末 Public.arm_exec_handler，
--- 发号＝control.lua 末段）。理由（勿改回就地注册）：
---   utils/token.lua:5/18-20 的 counter 是本 VM 加载顺序的纯函数、无持久化；该整数又被当数据写进
---   存档（utils/task.lua:110-116 的 func_token ⇒ storage.callbacks）。注册插在加载序中间 ⇒
---   其后所有号 +1 ⇒ 存量在途待办解到"前一个函数"上。本文件的加载点在全库中段（其后还有 45 发，
---   读数＝DSC-F3\scan\order_tree-pre.txt），所以"挪到本文件末尾"不够，必须挪到最后一发之后；
---   落在最后 ⇒ 既有序号一字不动，也就不用写任何旧档迁移/清洗（⛔ 铁律）。
 
 local function fuzhushou(player, q_idx)
     if check_tick(player, 'fuzhushou') then
@@ -2303,7 +2251,6 @@ local function fuzhushou(player, q_idx)
 
         -- 获取玩家的敏捷值
         local rpg_t = rpgtable.get('rpg_t')
-        -- 注意确认属性名是 dexterity 还是 agility，这里沿用你代码里的 dexterity
         local agility = math.min(rpg_t[player.index].dexterity or 0, 3000)
 
         -- 根据敏捷计算可生成的总价值
@@ -2350,7 +2297,6 @@ local function fuzhushou(player, q_idx)
                     -- 检查剩余价值是否足够
                     if (used_value + item_value) <= total_value then
 
-                        -- 只收集不复活：复活延迟到机械臂动画"抓取"时刻（见下方 token 回调）
                         if validate_ghost(ghost, g_name) then
                             pending_ghosts[#pending_ghosts + 1] = ghost
                             used_value = used_value + item_value
@@ -2361,9 +2307,6 @@ local function fuzhushou(player, q_idx)
         end
 
         if #pending_ghosts > 0 then
-            -- CH-12（M2）：真建造（复活这一批幽灵）以"复制态待办"的形式注册，注册这一步在
-            -- builder_arm_fx 里排在任何可抛错表达式之前 ⇒ 动画播不播、哪一端抛错，都不再决定它落不落地。
-            -- 取不到瞄准点只影响动画（无动画＝手臂不出现），不再影响建造。
             local first_ghost = pending_ghosts[1]
             local aim_position
             if first_ghost and first_ghost.valid then
@@ -2808,8 +2751,6 @@ end
 
 local function wlfs(player, q_idx)
     if check_tick(player, 'wlfs') then
-        -- 召唤消耗表（2026-09-12 排雷修复：原代码引用未定义的全局 t → pairs(nil) 运行时崩溃；
-        -- 数值取本项目既有先例 tianfu_trigger_skill.lua bug_value_map，策划如需调整请改此处）
         local t = {
             ['behemoth-biter'] = 128,
             ['behemoth-spitter'] = 128,
@@ -2857,7 +2798,7 @@ local function wlfs(player, q_idx)
             force = player.force
         })
         local attempts = 0
-        local max_attempts = 1000  -- 防止死循环的最大尝试次数
+        local max_attempts = 1000
         
         -- 检查t表是否为空
         local t_empty = true
@@ -3125,7 +3066,6 @@ local function chifu(player, q_idx)
         local now = player.character.health
         if max ~= now then
             max = math.min(max, 30000)
-            -- T3-B 泰坦之躯：回复效果系统级加成出口
             player.character.health = player.character.health + math.floor(max * 0.02 * COEFF_LOW[q_idx] * get_heal_mult(player) + 0.5)
         end
     end
@@ -3284,7 +3224,7 @@ local function keyan(player, q_idx)
         if mana_max >= 10 then
             local position = player.physical_position
             local attempts = 0
-            local max_attempts = 1000  -- 防止死循环的最大尝试次数
+            local max_attempts = 1000
             
             -- 检查pingzi表是否为空
             local pingzi_empty = true
@@ -3321,8 +3261,6 @@ end
  
 local function hmds(player, q_idx)
     if check_tick(player, 'hmds') then
-        -- 召唤消耗表（2026-09-12 排雷修复：原代码引用未定义的全局 t → pairs(nil) 运行时崩溃；
-        -- 数值取本项目既有先例 tianfu_trigger_skill.lua bug_value_map，策划如需调整请改此处）
         local t = {
             ['behemoth-biter'] = 128,
             ['behemoth-spitter'] = 128,
@@ -3349,7 +3287,7 @@ local function hmds(player, q_idx)
                 force = player.force
             })
             local attempts = 0
-            local max_attempts = 1000  -- 防止死循环的最大尝试次数
+            local max_attempts = 1000
             
             -- 检查t表是否为空
             local t_empty = true
@@ -3422,7 +3360,6 @@ local function sglz(player, q_idx)
         end
 
         splash_damage(player.physical_surface, player.physical_position, max * 0.10 * COEFF_LOW[q_idx], 10, true, player)
-        -- T3-B 泰坦之躯：回复效果系统级加成出口
         player.character.health = player.character.health + max * 0.15 * COEFF_LOW[q_idx] * get_heal_mult(player)
         new_print(player, { 'tianfu.sglz_over' })
     end
@@ -3612,7 +3549,6 @@ local function wolf(player, q_idx)
         if not player.character or not player.character.valid then
             return false
         end
-        -- T3-B 泰坦之躯：回复效果系统级加成出口
         player.character.health = player.character.health + (max - now) * 0.2 * COEFF_LOW[q_idx] * get_heal_mult(player)
     end
     return true
@@ -3739,9 +3675,6 @@ end
 local function ailunisi(player, q_idx)
     return true
 end
--- 艾露尼斯的结算在 deal_damage_with_floating_text 内（周期天赋伤害倍率＋每次消耗 3 条鱼），
--- 本函数只是 tick 占位。占位卡必须发布进 Public，否则桶调度取到 skill_func=nil 直接跳过
--- （tianfu.lua:1104），卡面冷却条永不刷新——与 huixiang/zhandibuju 等占位卡的写法对齐（TFL-1）。
 Public.ailunisi = ailunisi
 
 local function haiguanfang(player, q_idx)
@@ -4080,8 +4013,6 @@ local function hd(player, q_idx)
                 k = 0
             end
         end
-        -- all=100
-        -- game.print('all'..all)
         local count = math.floor(all * 0.05 * COEFF_REG[q_idx])
         if count >= 50000 then
             count = 50000
@@ -4793,15 +4724,12 @@ local function zishenzhuanjia(player, q_idx)
     end
     if upgraded_quality_index <= current_quality_index then return false end
 
-    -- --- 核心修复：保存所有状态 ---
     local b_name = target_building.name
     local b_pos = target_building.position
     local b_dir = target_building.direction
     local b_force = target_building.force
     
     -- 只保存配方名称（字符串），不保存对象
-    -- FIX-TIANFU-1：仅组装机需要/能够由脚本恢复配方（引擎 2.1 set_recipe 只支持 assembling-machine）；
-    -- furnace 的配方由输入物自动决定，脚本无法设置，故不保存、重建后也不恢复（冶炼随库存还原自动继续）。
     local recipe_name = nil
     if target_building.type == "assembling-machine" then
         local r = target_building.get_recipe()
@@ -4834,7 +4762,6 @@ local function zishenzhuanjia(player, q_idx)
     })
     
     if new_building and new_building.valid then
-        -- 在还原库存前设置配方（按类型分支：仅组装机；furnace 无脚本设配方 API，不得调用 set_recipe）
         if recipe_name and new_building.type == "assembling-machine" then
             new_building.set_recipe(recipe_name)
         end
@@ -4972,7 +4899,6 @@ local function hushenfu(player, q_idx)
         local actual_max_health = player.character.max_health
         local limited_max_health = math.min(actual_max_health, 30000)
         local current_health = player.character.health
-        -- T3-B 泰坦之躯：回复效果系统级加成出口
         local heal_amount = limited_max_health * 0.1 * COEFF_LOW[q_idx] * get_heal_mult(player) -- 10%限制后最大生命值
         local max_shield = limited_max_health * 0.5  -- 最大护盾为限制后最大生命值的50%
 
@@ -5185,7 +5111,6 @@ local function shui_dun(player, q_idx)
         return false
     end
     
-    -- 4. 获取属性 (使用与Code 2相同的安全方式，防止nil报错)
     local rpg_t = rpgtable.get('rpg_t')
     local magicka_bonus = rpg_t[player.index].magicka or 0
     
@@ -5308,11 +5233,6 @@ local function lidazhuanfei(player, q_idx)
     }
     
     -- 计算路径点（用于沿途伤害和特效）
-    -- HOTFIX-20261010（desync-report-2026-10-09_23-51-53 玩家报错）：原实现循环内每拍重读
-    --   closest_enemy.position——而循环中途 5337 的沿途伤害可能先把它打死，下一拍读失效引用
-    --   抛 "LuaEntity API call when LuaEntity was invalid"（线上实锤＝本文件 :5316 traceback），
-    --   函数当场中断＝击飞段与收尾伤害全部丢失。修法＝起点进循环前快照一次，循环内零实体读取。
-    --   行为面：敌人存活期间路径逐字不变（本来就以施放瞬间位置为起点）；死亡时不再崩、技能完整跑完。
     local steps = 20
     local base_damage = strength * 0.2 * COEFF_REG[q_idx]
     local start_x = closest_enemy.position.x
@@ -5517,9 +5437,7 @@ local function chuanqibaozang(player, q_idx)
         { name = "rare",      chance = 0.025 }, -- 5% 
         { name = "uncommon",  chance = 0.05 }  -- 10% 
     } 
-    -- 注意：这里使用数组(table)来保证遍历顺序，因为普通的kv table遍历顺序是不确定的 
     
-    -- 假设的基础概率加成（防止报错，这里设为0） 
     local base_chance = base_chance or 0 
     
     local upgraded_quality = nil -- 默认为 nil (即 Normal) 
@@ -5573,10 +5491,6 @@ actual_chance=actual_chance-base_chance/2
         return false
     end
     
-    -- 显示当前物品品质信息（调试用）
-    -- if current_quality ~= "normal" then
-    --     game.print("当前物品品质: " .. current_quality .. ", 目标品质: " .. upgraded_quality)
-    -- end
     --逻辑：1.计算提升总价值 =玩家魔力*敏捷
     local total_upgrade_value = magic * dexterity
 
@@ -5707,8 +5621,6 @@ local function xuyiyiquan(player, q_idx)
     return true
 end
 
--- 新增天赋（自动消化需求）：挂机成圣 / 越钓越肉 / 领航
--- #8 挂机成圣（通用/其他）：挂机（不移动）时每分钟获取金币，品质作用于金币
 local function guajichengsheng(player, q_idx)
     local this = WPT.get()
     local index = player.index
@@ -5745,7 +5657,6 @@ local function guajichengsheng(player, q_idx)
     new_print(player, { 'tianfu.guajichengsheng_over', coin })
 end
 
--- #13 越钓越肉（法师）：每分钟获得鱼，每累积 100 条鱼 +1 活力；品质作用于鱼数量
 local function yuediaoyuerou(player, q_idx)
     if check_tick(player, 'yuediaoyuerou') then
         local this = WPT.get()
@@ -5769,7 +5680,6 @@ local function yuediaoyuerou(player, q_idx)
     end
 end
 
--- #16 领航（通用/其他）：每分钟为等级低于你的在线玩家提供等同于你等级的经验，每经验值扣你 6 金币
 local function linghang(player, q_idx)
     if check_tick(player, 'linghang') then
         local rpg_t = rpgtable.get('rpg_t')
@@ -5824,9 +5734,6 @@ local function linghang(player, q_idx)
     end
 end
 
--- #14 多多益善（战士）：每30秒召唤 等级*10 只随机敌方虫子在身边（单轮封顶 DUODUO_SPAWN_CAP 只），金币按「实际召唤数量」×0.35 结算（品质作用于金币）。
--- 单轮安全闸：每轮实际生成的实体数量封顶 DUODUO_SPAWN_CAP，从源头压住每轮虫海（玩家单轮最高只拿到封顶数的虫与对应金币）；
--- 场上总量不做硬上限（旧虫不自动清理，会随游戏时长累积），仅通过单轮封顶降低每轮爆发量。
 local DUODUO_ENEMY_POOL = {
     'small-biter', 'small-spitter',
     'medium-biter', 'medium-spitter',
@@ -5873,13 +5780,10 @@ local function duoduoyishan(player, q_idx)
     new_print(player, { 'tianfu.duoduoyishan_over', spawned, gold })
 end
 
--- #21 自动贩卖机（法师）：每5秒检测一次，当背包中鱼数量超过「1000」时，
 -- 超出部分的鱼自动按商店价格贩卖成金币。
 -- 不应用品质：q_idx 不参与任何数值计算（阈值、售价、超出量均与品质无关）。
--- 商店收购价取 basic_markets.lua:62 market.caspules['raw-fish'].value = 7（每条鱼7金币）。
 -- 复用项目标准加币接口 insert_item_to_player(player, 'coin', n) 发放金币；鱼移除用 player.remove_item。
--- 错误不可掩盖：鱼不足阈值、未学会等均正常 return，不 try-catch 兜底。
-local FISH_SHOP_PRICE = 4        -- 商店收购价：每条鱼固定 4 金币（用户确认）
+local FISH_SHOP_PRICE = 4
 local FISH_BASE_THRESHOLD = 1000 -- 卖鱼阈值 = 1000
 
 local function zidongfanmai(player, q_idx)
@@ -5902,8 +5806,6 @@ local function zidongfanmai(player, q_idx)
     new_print(player, { 'tianfu.zidongfanmai_over', excess, coins })
 end
 
--- #52 活力鱼（法师）：每1分钟被动触发，消耗背包85条鱼为自身换活力；每450魔力多触发一次
--- 性能安全闸：触发次数封顶 20（正常玩家远达不到；仅物理执行加帽，保留「每450魔法多触发一次」收益意图）
 local function huoliyu(player, q_idx)
     if not check_tick(player, 'huoliyu') then
         return
@@ -5919,7 +5821,7 @@ local function huoliyu(player, q_idx)
     for i = 1, triggers do
         local fish_count = player.get_item_count('raw-fish')
         if fish_count < 85 then
-            break  -- 鱼不足则跳过剩余触发（不报错、不卡死）
+            break
         end
         player.remove_item({ name = 'raw-fish', count = 85 })
         rpg_t[player.index].vitality = rpg_t[player.index].vitality + vit_each
@@ -6392,8 +6294,6 @@ local function yelianche(player, q_idx)
         for _, entity in pairs(nearby_resources) do
             if entity.valid and resource_to_product[entity.name] then
                 table.insert(available_products, resource_to_product[entity.name])
-                -- 3. 可选：如果你希望它是真正的“挖掘”，需要扣除地上的矿资源
-                -- if entity.amount > 0 then entity.amount = entity.amount - 1 end
                
             end
         end
@@ -6429,8 +6329,6 @@ local function weilai(player, q_idx)
         return false
     end
 
-    -- 物品的标准名称（请确保你玩的是2.0 Space Age，或者是添加了该物品的MOD）
-    -- 绝大多数情况下是带连字符的
     local gun_name = 'teslagun'   
     local ammo_name = 'tesla-ammo'
 
@@ -6475,17 +6373,12 @@ end
 Public.weilai = weilai
 
 local function jidiche(player, q_idx)
-    -- 检查 tick 频率，不需要每 tick 都运行，例如每 10 tick 运行一次
-    -- 注意：你需要自己调整 check_tick 的逻辑来适配积累池，或者直接在这里处理
     if not check_tick(player, 'jidiche') then
         return
     end
     local this = WPT.get()
     local car = get_player_car_entity(player)
   
-    -- 初始化玩家的劳动力积累池 (建议放在 global 表里，这里用临时变量演示逻辑)
-    -- 实际代码中，请用 global.build_buffer[player.index] 来存储，否则每次函数结束就清零了
-    -- 这里假设你已经有了 global 表结构
 
     this.build_buffer[player.index] = this.build_buffer[player.index] or 0
     
@@ -6502,7 +6395,6 @@ local function jidiche(player, q_idx)
     -- 累加到池子
     this.build_buffer[player.index] = this.build_buffer[player.index] + time_income
     
-    -- 设置最大积累上限，防止挂机一晚上瞬间秒建全图
     local max_buffer = 50000 -- 最多积累600秒的工作量
     if this.build_buffer[player.index] > max_buffer then
         this.build_buffer[player.index] = max_buffer
@@ -6715,7 +6607,7 @@ local function beibaozhengli(player, q_idx)
         local c_name, c_qual = cursor.name, cursor.quality.name
         player_total[c_name] = player_total[c_name] or {}
         player_total[c_name][c_qual] = (player_total[c_name][c_qual] or 0) + cursor.count
-        cursor_info = {name = c_name, quality = c_qual} -- 标记手持，防止误动
+        cursor_info = {name = c_name, quality = c_qual}
     end
 
     -- 3. 合并处理：遍历坦克里的物品 + 玩家原本有的物品
@@ -6758,7 +6650,6 @@ local function beibaozhengli(player, q_idx)
         if current_owned > target_count and inv_free_ratio < 0.1 then
             -- 情况 A: 玩家拿多了，往车里放
             local to_move = current_owned - target_count
-            -- 注意：只能从背包拿，不能动鼠标上的。所以要看背包里实际有多少
             local in_inv = 0
             for _, v in pairs(p_contents) do 
                 if v.name == name and (v.quality or "normal") == quality then 
@@ -7157,13 +7048,9 @@ Public.linghang = linghang
 Public.duoduoyishan = duoduoyishan
 
 -- ===================================================================
--- T3-B 新卡落地（设计真值：策划案-真树设计-v1.md §6 + 策划案-天赋设计v3-B批-新卡设计.md）
 -- ===================================================================
 
--- 回复效果系统级加成（泰坦之躯二段共用出口）：声明已上提到文件头
--- （require 区之后），此处只留注释；定义见下方批2代码块 ~7160 行
 
--- 学习进阶（血线档2·受击驱动，先例：荆棘甲受击/水护符充能层）
 -- 受伤时 +1 层「感悟」（受伤事件由 tianfu.lua 调 Public.xuexijinjie_hit）；
 -- 每秒结算：每层恢复 {0.3,0.4,0.5,0.6,0.8}% 生命上限，最多10层；10秒未受伤后每2秒消退1层
 Public.xuexijinjie = function(player, q_idx)
@@ -7190,7 +7077,6 @@ Public.xuexijinjie = function(player, q_idx)
     end
     local max_health = player.character.max_health
     local heal_amount = math.floor(max_health * ({0.3, 0.4, 0.5, 0.6, 0.8})[q_idx or 1] / 100) * state.n
-    -- T3-B 泰坦之躯：回复效果系统级加成出口
     heal_amount = math.floor(heal_amount * get_heal_mult(player))
     if heal_amount > 0 then
         player.character.health = math.min(player.character.health + heal_amount, max_health)
@@ -7214,7 +7100,6 @@ Public.xuexijinjie_hit = function(player, q_idx)
     new_print(player, { 'tianfu.xuexijinjie_gain', state.n })
 end
 
--- 焚身秘法（燃料线档3·真扣当前生命，先例：献祭已损计量/聚气成剑烧蓝）
 -- 每5秒燃烧当前生命值的 8%×品质 作为燃料，对8米内敌人造成 燃料×{1.5,2.0,2.5,3.0,3.5}
 -- + 法力20% 的伤害；单次总伤害不超过生命上限2倍；血量不足以支付燃料时本次不发动
 Public.fenshenmifa = function(player, q_idx)
@@ -7242,13 +7127,11 @@ Public.fenshenmifa = function(player, q_idx)
 end
 
 -- ===================================================================
--- T3-B 新卡落地（批2：平档纵深头部 17 张）
 -- ===================================================================
 
 -- 回复效果系统级加成（泰坦之躯二段/求生本能共用出口）
 -- 泰坦之躯：生命上限每超过10000点 → 回复效果+3%（封顶+30%）
 -- 求生本能：生命低于30%时 → 所有回复效果+100%
--- 覆盖面：chifu/wolf/sglz/hushenfu 四张回血引擎主回复 + T3-B 新增回复卡（回执已记覆盖面）
 get_heal_mult = function(player)
     local this = TPT.get()
     local mult = 1
@@ -7270,8 +7153,6 @@ get_heal_mult = function(player)
 end
 Public.get_heal_mult = get_heal_mult
 
--- 泰坦之躯（体格线档2·活力直加，B 裁决翻译回活力线：先例=小强 rs 同构，档位跃迁 ×2）
--- 活力+160×品质（一次性，学习即得）；二段回复联动走 get_heal_mult 不变
 Public.taitanzhiqu = function(player, q_idx)
     if not player.character or not player.character.valid then
         return true
@@ -7289,7 +7170,6 @@ Public.taitanzhiqu = function(player, q_idx)
     return true
 end
 
--- 渔汛期（鱼枝开采档4·乘法批量，先例：钓鱼佬定时供鱼）
 -- 每10分钟收网一次：获得等同法力 20%×品质 的鱼（单网上限300条）
 Public.yuxunqi = function(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
@@ -7305,7 +7185,6 @@ Public.yuxunqi = function(player, q_idx)
     return true
 end
 
--- 车载暖棚（列车枝车载档2·双资源自维持，先例：海景房/垃圾佬量级）
 -- 每3分钟收获 矿石×{150×品质}（铁矿100+铜矿50）与石砖×{50×品质}；车内同类资源超过2000份停止生长
 Public.chezaiduannpeng = function(player, q_idx)
     local main_table = WPT.get()
@@ -7337,7 +7216,6 @@ Public.chezaiduannpeng = function(player, q_idx)
     return true
 end
 
--- 千川归海（能源枝单项流档3·守恒再分配，先例：漫步者覆盖赋值）
 -- 每 {60,50,40,32,25} 秒：四维中最低两项各-1、最高一项+2（总和守恒；有并列时本次跳过）
 Public.qianchuanguihai = function(player, q_idx)
     local interval = ({60, 50, 40, 32, 25})[q_idx or 1] * 60
@@ -7367,8 +7245,6 @@ Public.qianchuanguihai = function(player, q_idx)
     if not (attrs[1].value < attrs[2].value and attrs[2].value < attrs[3].value and attrs[3].value < attrs[4].value) then
         return true
     end
-    -- FIX-TIANFU-1（2026-09-13 用户裁定）：下限保护——最低两维任一点数 ≤10 直接跳过（不触发），
-    -- 均 ≥11 才执行 -1/+2 转移；保证任何维度不跌破 10，总和守恒不变。
     if attrs[1].value <= 10 or attrs[2].value <= 10 then
         return true
     end
@@ -7380,7 +7256,6 @@ Public.qianchuanguihai = function(player, q_idx)
     return true
 end
 
--- 天使投资（经济枝流向档2·投资双向流，先例：领航经验↔金币6:1）
 -- 每分钟资助等级最低玩家 {20,30,50,80,120} 点经验（每点消耗6金币，不足则跳过），自得其中50%
 Public.tianshitouzi = function(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
@@ -7409,7 +7284,6 @@ Public.tianshitouzi = function(player, q_idx)
     return true
 end
 
--- 血酬宝库（军需档4·击杀利息，先例：投资专家周期结算）
 -- 击杀所得20%入池（上限5000，分流在 grant_kill_coin）；每10分钟按存量 {3,4,5,6,8}% 结息，本金不清空
 Public.xiechoubaoku = function(player, q_idx)
     local this = TPT.get()
@@ -7426,7 +7300,6 @@ Public.xiechoubaoku = function(player, q_idx)
     return true
 end
 
--- 食腐提炼（亡灵枝回收工段·尸体→工业矿材，先例：猎狗尸体清除/垃圾佬产板量级）
 -- 每10秒提炼33米内尸体（会被消耗）：每100具产出 200铁板+100铜板+50石砖 ×{1,1.25,1.5,1.75,2.2} 倍
 Public.shifutilian = function(player, q_idx)
     local corpses = player.physical_surface.find_entities_filtered({
@@ -7456,7 +7329,6 @@ Public.shifutilian = function(player, q_idx)
     return true
 end
 
--- 孤注一掷（幸运枝赌注档3·资产比例赌局，先例：小本生意/赌徒手瘾）
 -- 每45分钟押上当前金币的5%（最多5000）：50%血本无归，50%赢得赌注×{3,3.5,4,4.5,5} 倍
 Public.guzhuyizhi = function(player, q_idx)
     local coins = player.get_item_count('coin')
@@ -7475,9 +7347,7 @@ Public.guzhuyizhi = function(player, q_idx)
     return true
 end
 
--- 筑垒术（建设枝工事档3·防御工事，先例：铺路机地表铺设/维修师建筑扫描）
 -- 每 {30,25,20,15,12} 秒：检测20米内我方墙体缺口（空位且相邻墙≥2段）自动放置石墙；
--- 背包内有石材时每放置1段消耗1块石板（升级语义，混凝土墙无原版原型，见回执）
 Public.zhuleishu = function(player, q_idx)
     local interval = ({30, 25, 20, 15, 12})[q_idx or 1] * 60
     local this = TPT.get()
@@ -7547,10 +7417,8 @@ Public.zhuleishu = function(player, q_idx)
 end
 
 -- ===================================================================
--- T3-B 新卡落地（批3）
 -- ===================================================================
 
--- 机械师（军团⇄装甲车站·单位维护，先例：维修师建筑维修/贴身护卫召唤物扫描）
 -- 每10秒为24米内生命值最低的召唤物（战斗无人机/炮塔）恢复 8%×LOW 生命
 Public.jixieshi = function(player, q_idx)
     local robots = player.physical_surface.find_entities_filtered({
@@ -7576,8 +7444,6 @@ Public.jixieshi = function(player, q_idx)
     return true
 end
 
--- 发薪日（军需结算·延迟结算加成，先例：投资专家周期结算）
--- 击杀金币不再即时入袋（分流在 grant_kill_coin），每5分钟一次性结算，结算总额+30%×REG
 Public.faxinri = function(player, q_idx)
     local this = TPT.get()
     local pool = this.faxinri_pool and this.faxinri_pool[player.index] or 0
@@ -7591,19 +7457,16 @@ Public.faxinri = function(player, q_idx)
     return true
 end
 
--- 转运（幸运枝保底档，先例：集卡计数/神秘礼物抽奖源）
 -- 效果在开箱抽奖处结算（loot.cool/cool_with_quality：连续未出最高两档→下次必出），此处为 tick 占位
 Public.zhuanyun = function(player, q_idx)
     return true
 end
 
--- 超频电网（干T4·全树枢纽，先例：泰坦之躯面板反哺/封印卷轴法力上限）
 -- 法力上限每100点→全部周期天赋触发间隔-1%（封顶30%×LOW）；结算在 tianfu.lua 桶调度冷却计算处
 Public.chaopindianwang = function(player, q_idx)
     return true
 end
 
--- 起灵消散回调（与亡者征募消散语义一致：destroy 不触发 died，不引发亡语）
 local qiling_expire = Token.register(function(entity)
     if entity and entity.valid then
         local this = TPT.get()
@@ -7614,7 +7477,6 @@ local qiling_expire = Token.register(function(entity)
     end
 end)
 
--- 起灵（亡灵枝档1∥，先例：掘墓人尸体复活亡语）
 -- 每 {30,25,20,16,12} 秒：从33米内一具尸体上唤起一具最弱的虫子残骸（小型虫），为你作战15秒；
 -- 它死亡时炸开，对3米内造成等同法力10%的伤害（复用亡者征募亡语登记表）
 Public.qiling = function(player, q_idx)
@@ -7668,7 +7530,6 @@ Public.qiling = function(player, q_idx)
         alignment = 'center',
         scale_with_zoom = false
     }
-    -- 15秒后消散（destroy 不触发 died 事件，不引发亡语爆炸）
     Task.set_timeout_in_ticks(60 * 15, qiling_expire, e)
     new_print(player, { 'tianfu.qiling_over' })
     return true
@@ -7694,20 +7555,6 @@ Public.qiushengbenneng = function(player, q_idx)
     return true
 end
 
--- CH-12（M2）建造待办的执行体 ＋ 它的号位。DSC-F3（消 DSC-V2A 红牌 1）：
---   号不在本文件发，由 control.lua 末段（全部 require 之后）Token.register(本函数) 一次，
---   并把号写回 Public.arm_exec_token 给上面的调用点用。
---   为什么必须"全库最后一发"：Token.register 的号＝本 VM 加载顺序的纯函数
---   （utils/token.lua:5/18-20，无持久化无恢复），而该号被当整数写进存档
---   （utils/task.lua:110-116 ⇒ storage.callbacks.func_token）。新注册插在加载序中间 ⇒
---   其后所有号 +1 ⇒ 存量在途待办解到"前一个函数"上。本文件加载点在全库中段，
---   其后还有 tianfu_trigger_skill／instance 小游戏／wave_defense／tank 等注册
---   （逐发读数＝DSC-F3\scan\order_tree-pre.txt：基线 98 发里本文件的末发是第 53 发（号 253），
---   其后还有 45 发）⇒ "只挪到本文件末尾"仍然移位，只有挪到最后一发之后才既有序号一字不动。
---   不写任何旧档迁移/清洗/重映射（⛔ 铁律）：新号比存量用过的任何号都大，解不到别处。
---   纪律：只在 control stage 发一次（Token.register 在 on_init/on_load 之后会 error）。
--- 待办走复制态队列 ⇒ 只接可序列化参数（player_index ＋ 幽灵引用清单），不再接闭包；
--- player 由 index 现取，失效判定沿用 revive_pending_ghosts 开头那条既有语句（不新增守卫）。
 Public.arm_exec_handler = function(params)
     revive_pending_ghosts(game.get_player(params.player_index), params.ghosts)
 end

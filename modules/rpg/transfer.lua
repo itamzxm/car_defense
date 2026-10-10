@@ -1,7 +1,5 @@
 -- transfer.lua
--- 属性点/天赋转移系统（从 rpg/functions.lua 抽取）
 -- create_transfer_gui + execute_transfer：105 级玩家可将一半属性点和随机一半天赋转移给另一在线玩家
--- 挂载到 modules.rpg.table 的 Public 表（与原行为一致，gui.lua 经 Public.create_transfer_gui 调用不变）
 
 local Public = require 'modules.rpg.table'
 local Gui = require 'utils.gui'
@@ -140,7 +138,6 @@ function Public.execute_transfer(source_player, target_player)
    local main_table = WPT.get()
    local tianfu = tianfu_table.get()
    local source_skills = main_table.skill and main_table.skill[source_player.name]
-   -- ★ 方案 D 简化版：字典存储 skill_name -> q_idx，用 next 判断非空（# 对字典恒为 0）
    if source_skills and next(source_skills) then
      -- 确保目标玩家的skill表存在
      if not main_table.skill[target_player.name] then
@@ -168,7 +165,6 @@ function Public.execute_transfer(source_player, target_player)
            local skill_id = source_keys[r]
            local quality = source_skills[skill_id]
 
-           -- 从待抽列表中移除，避免重复抽取
            table.remove(source_keys, r)
 
            -- 检查目标玩家是否已经学习了这个天赋
@@ -178,9 +174,6 @@ function Public.execute_transfer(source_player, target_player)
            local source_enable_value = source_enabled and source_enabled[skill_id]
 
            -- 转出方彻底摘卡：学习表 + 启用位 + 执行索引（周期触发链 / 事件倒排索引）一起撤。
-           -- 只撤前两张表的旧实现会留下幽灵天赋：卡从天赋列表消失了，桶调度仍按
-           -- player_time_skills 在册续链并调用、事件 handler 仍按 skill_owners 遍历到它。
-           -- （TFL-1 根因；索引口径见 maps/amap/tianfu_table.lua「天赋执行索引契约」）
            source_skills[skill_id] = nil
            if source_enabled then
              source_enabled[skill_id] = nil
@@ -202,8 +195,6 @@ function Public.execute_transfer(source_player, target_player)
              end
              target_enabled[skill_id] = (source_enable_value == nil) and true or source_enable_value
 
-             -- 接收方必须同时拿到执行索引，否则会出现「卡在手上有图标有品质、永远不触发」
-             -- （周期天赋不进桶调度、触发天赋不进事件倒排）——TFL-1 修的就是这一步缺失
              tianfu_table.grant_execution_indexes(target_player, skill_id)
 
              -- 转移天赋执行表（tianfu[skill_id] = {玩家名...}）

@@ -1,44 +1,27 @@
--- maps/amap/game_coin_shop.lua — 局外商店面板（施工规格-B：三分栏「类别目录＋图标网格＋检视台」）＋游戏币换经验口子
--- 版式唯一设计依据＝局外成长/验收返工B-设计/施工规格-B.md（UAT-GC-D 工单）。逻辑层（账本/买/兑/入口/事件注册）
---   与 R3/A 票版逐字保持，不回归：层级前置（prev≥1层）、扣币原子性（先查顶后扣币、不足不部分扣）、
---   属性点零入口、/shop 命令与顶栏按钮入口、加载期两参事件注册（零新增 Token/事件注册面）。
--- 性质：消费侧 GUI＋函数级逻辑。自建 frame、字面量 snake_case 元素名、tags 字典、加载期注册事件、两参不带
---   filters、尾 return。不取用 utils/token 与 utils/global 的任何登记与计数器设施；无旧存档迁移；无端判定分支；无随机。
--- 账本（diff.lua reset_table 三键＋ECON-IMPL 新键 game_coin_spent）：
---   map.game_coin[玩家名]＝余额（枚）；map.game_coin_nodes[玩家名][id]＝已购次数（＝层数，整型形状不变）；
---   map.game_coin_spent[玩家名][id]＝该件累计实付枚数（ECON-IMPL 新键；解锁判定唯一依据；消费点 or {} 兜底，零迁移）。
--- ECON-IMPL 商店模型（制作人 2026-10-08 15:0x 多退少补定形，账本＝requirements.md 背景节）：
---   公式族＝付币→得 floor(实付金币/现价) 件＋找零（实付−件数×现价）金币；层解锁＝该件累计实付满 10 枚；
---   记波门槛 100 波/枚（diff.lua）；兑换 1 枚＝15 经验；属性点零入口不变。
--- ECON-IMPL2A 整付改造（制作人 2026-10-08 19:5x 整付裁决，原话「B是正确的算法」；账本＝唯一真值）：
---   购买 K 从代码固定档 ceil(现价/50) 改＝玩家一次自选 K 枚（下限＝ceil(单价/50) 保证到手≥1 件；上限＝余额；整枚）；
---   所得＝floor(K×50/现价) 件＋找零 (K×50−件数×现价) 金币；game_coin_spent 记增量 K（解锁线仍累计满 10 枚）；
---   每次所得（件＋找零）累进新账本键 map.game_coin_granted[玩家名][id]={items,gold}（＝发放包货账，
---   成交时定格、调价不回改；消费点 or {} nil 兜底，⛔铁律零迁移）；发放段（tank.lua）读该累计值。
---   K 缺省＝下限档（分次版回归面：旧 QA 直调 M.buy(p,id) 两参＝ECON-IMPL 行为逐字不变）。
--- 函数入口（QA 经 package.loaded['__level__/maps/amap/game_coin_shop.lua'] 直调；GUI handler 只解析参数后调同名函数）：
---   M.open_or_refresh(player) / M.close(player) / M.refresh(player) / M.buy(player, node_id, k) / M.exchange_xp(player)
---   M.paid_deal(k, 现价)＝整付派生纯函数（静态断言直调面）；M.min_pay(node)＝该件下限枚数。
---   返回 (ok, code)：code＝OK/PREV/NO_MONEY/K_SMALL/BAD_AMOUNT/DISABLED/CAPPED/CAPPED_SEASON 供断言与提示分派。
--- 经验兑换：一次固定消耗 1 枚得 15 经验（制作人 2026-10-08 13:5x 重锚，问答裁定原话「同步降到 1 枚＝15 经验」；
---   XP_COST_COINS=1 不动，载入标记行 xp_cost=1 xp_gain=15＝身份自证锚），调 Public.gain_xp(player, amount, added_to_pool, text)。
--- 属性点：本模块不提供任何属性点分配入口（零出现），页脚声明之。
--- 命令：/shop（不变）。顶栏入口按钮 game_coin_shop_top_button 在 gui.lua（R4，本票禁碰）；其按名路由必须仍在
---   tags 守卫之前（R4 施工注记，别挪）。
--- 版式要点（规格-B）：
---   * 三分栏＝左类别目录（rail，点击挂 sprite-button——flow/label 不触发 on_gui_click 实证）＋
---     中图标网格（table column_count=6，按链分行）＋右检视台（键值表＋本链横条＋下单钮）。
---   * 账本条钉滚动区外：余额大字＋全局进度 progressbar（achievement_progressbar，wave_defense/gui.lua:30 实证，
---     元素类型名＝'progressbar'，非规格示意里的 'progress-bar'）＋兑换 1 枚＝15（ECON-IMPL 重锚）。
---   * 状态四表达：灰图＝锁定（draw_grayscale_picture）、number 角标＝已购层数、tooltip＝状态句、
---     检视台＝决策详情。选中高亮按规格-B §4 不硬追描边（逐元素边框可控性弱，SKILL.md:65）。
---   * 类目录＝14 类（偏差回执：规格-B 写 15 类是 146 件 mock 读数；C 票定稿 135 件/45 链按链头件在
---     basic_markets 的文件序类归属实算收敛为 14 类，logistic_2_0 的成员全部作为他链高层级挂进别的类。
---     尺＝_scratch/UAT-GC-D/derive_chain_cat.py：135 件/45 链/买满 810 枚闭合）。
---   * item_display 按 node.loc 发键（A 票根因修复，保留）；45 链标题键已在盘（保留）。运行期无 prototypes API，
---     物品名只能静态按组发键（三探全灭实证，别走回头路）。
--- 刷新路径（规格-B §6）：点类/筛选/买/兑＝整帧 clear 重建（单类≤41 格，重建极快）；点格选中＝只重建右栏
---   检视台＋改选中角标（网格不闪）。面板数值全部现读账本，不缓存。
+-- maps/amap/game_coin_shop.lua — 局外商店面板（三分栏「类别目录＋图标网格＋检视台」）＋游戏币换经验口子。
+-- 性质：消费侧 GUI＋函数级逻辑。零 utils/token 与 utils/global 设施（加载不占位次）；零旧档迁移；
+--   零端判定分支；零随机；零运行期 require；事件面＝加载期两参 Event.add（不带 filters）。
+-- 接口契约（QA 经 package.loaded['__level__/maps/amap/game_coin_shop.lua'] 直调；GUI handler 解析参数后调同名函数）：
+--   M.open_or_refresh / M.refresh / M.close (player) → 无意义返回（无效 player／无帧静默）
+--   M.buy(player, node_id, k) → ok, code（k 缺省＝该件下限档＝两参回归面）
+--     码＝INVALID／DISABLED（不存在∨enabled 假∨取价 nil）／BAD_AMOUNT（非数/非整枚/<1，含 GUI 非法文本送 0）
+--     ／K_SMALL／PREV／NO_MONEY／OK
+--   M.exchange_xp(player) → ok, code＝INVALID／NO_MONEY／NO_RPG（rpg 表未就绪＝拒兑不扣，静默+log）
+--     ／CAPPED／CAPPED_SEASON／OK
+--   M.paid_deal(k, value) → { k, paid_gold, qty, change } | nil（纯函数＝静态断言直调面）
+--   原子性＝任一拒码＝零扣币零入账；全部闸门排在扣与账之前，结构上不存在「扣了币没到账」半态。
+-- 商店模型（可执行真值唯一＝M.paid_deal，别处只引用不重述公式）：整付＝付 K 枚（下限＝ceil(现价÷50)
+--   保证到手≥1 件；上限不钳，由预览 k_over 与 buy 拒单表达）→ 得 floor(K×50÷现价) 件＋找零金币；
+--   累计实付记 K＝解锁判据（每件满 10 枚，一次付满即一次解锁）；所得成交时按现价定格进货账，调价不回改。
+-- 账本（Diff.get() 现读＋or {} 回填骨架＝零迁移形状；只读面 nil 兜底不回填）：
+--   game_coin[玩家名]＝余额枚；game_coin_nodes[名][id]＝层数；game_coin_spent[名][id]＝累计实付枚
+--   （唯一解锁谓词判定源）；game_coin_granted[名][id]＝{items,gold}（货账，外部读者＝tank.lua 发放段）；
+--   game_coin_ui[player.index]＝{ cat, sel, filter, k_sel, k_bad }（跨帧交互态，索引＝index 非 name）。
+-- 界面态一律存 game_coin_ui（复制账本），零模块级可变 local：面板每次交互 frame.clear 全量重建＝把可见树
+--   写进进哈希的 GUI 序列化面，状态源若为端私有 local 则两端 VM 各持各值＝同一次复制点击建出两棵不同的树
+--   ＝CRC 分叉。引擎控件自身状态（输入框文本等）只写不读，文本语义经 k_sel/k_bad 收编进复制账本后才驱动复制写。
+-- 顶栏入口钮 game_coin_shop_top_button 在 gui.lua（无 tags）：按名拦截必须排在 tags 归属守卫之前，否则被守卫
+--   吃掉。
 
 local Event = require 'utils.event'
 local GameCoinNodes = require 'maps.amap.game_coin_nodes'
@@ -46,44 +29,27 @@ local Diff = require 'maps.amap.diff'
 local Rpg = require 'modules.rpg.functions'
 
 local SHOP_FRAME = 'game_coin_shop_frame'
--- 制作人 2026-10-08 13:5x 重锚（问答裁定「同步降到 1 枚＝15 经验」）：XP_GAIN 150→15；XP_COST=1 不动。
--- 载入标记行自动变 xp_cost=1 xp_gain=15＝本票身份自证锚。
 local XP_COST_COINS = 1
 local XP_GAIN_AMOUNT = 15
 
--- 面板落点（G 票并入：制作人原话「他把顶部的一排GUI全部挡掉了…要下滑一些的」）。
--- 顶栏实际高度＝真机截图实测（本票截图轮验收判据＝面板打开态顶栏完整可见）：mod_gui 顶栏行底缘 y≈40，
---   与 gui.lua:298-299 主信息框既有钉法（location y=40、高 40 对齐顶栏按钮）互证；此处取 40＋2px 缝＝42。
---   ⚠ 2.1.21 无 get_positioned_rect（那是 2.2 API，docs 实读），控件尺寸拿不到 ⇒ 只能 location＋截图实证。
+-- 面板落点：控件坐标/尺寸 API 在 2.1 恒 nil（无 get_positioned_rect）⇒ 定位只能 location＋观感实证；
+-- y＝顶栏之下（顶栏底缘实测 y≈40，＋2px 缝）；x 按 display_resolution 居中估算（2.1.21 LuaPlayer 实证成员）。
 local PANEL_TOP_Y = 42
-local PANEL_EST_WIDTH = 900   -- 版式宽≈ 220 rail＋328 网格最小宽＋320 检视＋间距边距（x 居中估算用）
--- 记波门槛读数（账本条 sub 行展示；结算唯一真值在 diff.lua settle_game_coin 的 /100——
---   ⚠ diff.lua :120 的 1000＝野 Factorio 解锁阈值与本链无关，此处展示的不是它。两值同改需人工对撞，回执登记）。
-local WAVE_PER_COIN = 100
--- 记波门槛读数（面板 sub 行展示用；唯一真值在 diff.lua settle_game_coin 的 /100，本行只做展示、禁作逻辑源）
+local PANEL_EST_WIDTH = 900   -- 版式宽≈ rail 220＋网格最小宽＋检视 320＋间距边距（仅 x 居中估算用）
+-- 记波门槛展示值（账本条 sub 行）：结算唯一真值在 diff.lua settle_game_coin 的 /100，本行只做展示、禁作逻辑源。
 local WAVE_PER_COIN = 100
 
 local M = {}
 
--- 每玩家界面态（HOTFIX-20261010 根修：原＝模块 local ⇒ 端私有态，本面板每次交互 frame.clear
---   全量重建＝把它写进进哈希的 GUI 树（level.dat 序列化面）；服务端 VM 跨重连持旧值、客户端 VM
---   重建即空 ⇒ 同一发复制点击两端各建各的树＝CRC 分叉。实锤＝desync-report-2026-10-09_23-51-53：
---   两变体唯一内容差＝+14,921B logistic-vs-armor 商店子树，引爆 tick＝复制的 GuiClick(37367410)。
---   现改存 diff 账本键 game_coin_ui（＝Global 注册复制表，两端同读＝同树；先例＝本文件
---   game_coin_granted 的 or {} 零迁移形状；GUI 态入账本的项目模式＝ic/gui.lua WPT.get()、
---   rpg/gui.lua rpg_t、utils/gui.lua Global.register）。形状不变：
---   game_coin_ui[player_index] = { cat = <类符号>, sel = <节点id>, filter = 'all'|'ok'|'own'|'lock',
---                      k_sel = <整付草稿枚数（整型，build_inspect 期钳到 [下限,余额]）>,
---                      k_bad = <输入框文本非法标记（true＝预览/下单钮走非法态）> }
-
--- ===================== 类/链结构（构建期常量，真值尺见头部注释） =====================
--- 类展示序＝候选 B mock（data.json cat_order）的类序，滤掉 135 件表后无成员的 logistic_2_0。
+-- ===================== 类/链结构（加载期常量：内容＝nodes 表已复制数据＋确定性 require 序的纯函数，
+-- 全 VM 同值⇒作为重建输入不分叉；加载完成后零写入，构建期常量不入复制面＝安全且必须不入） =====================
 local CAT_ORDER = {
     'logistic', 'ammo', 'armor', 'defense', 'wire', 'weapons', 'vehicles',
     'caspules', 'equipment', 'equipment_2_0', 'quality_modules', 'new_weapons',
     'space_platform', 'planetary_buildings',
 }
--- 链→类：链头件（tier1）在 basic_markets market 15 类价表中按文件序首现的类（caspules 拼写＝market 原键，勿"修正"）。
+-- 链→类：链头件在 basic_markets market 价表中按文件序首现的类。caspules 拼写＝market 价表原键名
+-- ＋locale 键 game_coin_cat_caspules 同名＝三处咬合，改任一处＝断链，勿"修正"。
 local CHAIN_CAT = {
     mag = 'ammo', shot = 'ammo', cannon = 'ammo', hcannon = 'ammo', rocket = 'ammo',
     flame = 'ammo', arty = 'ammo', expl = 'ammo',
@@ -105,15 +71,11 @@ local CHAIN_CAT = {
     vulcanus = 'planetary_buildings', fulgora = 'planetary_buildings', gleba = 'planetary_buildings',
 }
 
--- 类→链序（链序＝节点表出现序＝本体科技拓扑序）＋链→件序（tier 升序）＋静态聚合数
 local cat_chains = {}      -- cat -> { chain 符号，链首出现序 }
 local chain_items = {}     -- chain -> { node, ... }（tier 升序）
 local CAT_N = {}           -- cat -> 件数
 local TOTAL_NODES = 0
--- 全局进度新口径（ECON-IMPL2A 整付版）：买满一遍＝每件解锁一遍的**最低累计花销**之和。
---   整付下 K 自选（K≥下限 任意整枚）⇒ 单件解锁一遍最低＝max(10, 下限档)：低价件一次递满 10 枚即跨线
---   （旧固定档模型＝ceil(10/pay)×pay 的 10 之上最小 pay 倍数，随"每次只能付 pay"作废）；高价件付不起低于
---   其下限的单，一次付清即跨线。取价失败件不计。旧 nodes.unlock_spend 保留不再消费（本票写域外，字节冻结）。
+-- 买满一遍的最低累计花销（显示用）：每件＝max(UNLOCK_SPEND, 下限档)；取价失败件不计。
 local TOTAL_UNLOCK_COST = 0
 for _, node in ipairs(GameCoinNodes.list) do
     TOTAL_NODES = TOTAL_NODES + 1
@@ -123,6 +85,7 @@ for _, node in ipairs(GameCoinNodes.list) do
     end
     local cat = CHAIN_CAT[node.chain]
     if not cat then
+        -- 结构性不一致＝内部逻辑错误：加载期抛、不静默（运行期外部数据缺失才走兜底面）
         error('[game_coin_shop] node ' .. node.id .. ' chain ' .. node.chain .. ' has no category mapping')
     end
     local items = chain_items[node.chain]
@@ -139,7 +102,7 @@ for _, items in pairs(chain_items) do
     table.sort(items, function(a, b) return a.tier < b.tier end)
 end
 
--- 前置件反查（检视台/状态句用；节点表只读，链内 prev 即上一级——链内 tier 连续性由构建期尺闭合验证）
+-- 前置件反查（检视台/状态句/拒单话术共用）
 local prev_node_of = {}
 for _, node in ipairs(GameCoinNodes.list) do
     if node.prev then
@@ -147,17 +110,13 @@ for _, node in ipairs(GameCoinNodes.list) do
     end
 end
 
--- ===================== 账本读取（全部 nil 兜底；写回前先 or {} 回填——diff.lua :57-58 注释） =====================
+-- ===================== 账本读取（写回前先 or {} 回填；只读面 nil 兜底不回填） =====================
 local function ledger()
     local map = Diff.get()
     map.game_coin = map.game_coin or {}
     map.game_coin_nodes = map.game_coin_nodes or {}
     map.game_coin_spent = map.game_coin_spent or {}
-    -- ECON-IMPL2A 新键：[玩家名][id] = { items=累计得件, gold=累计找零金币 }（整付成交时定格＝发放包货账；
-    --   ⛔铁律零迁移：不进 diff.lua reset_table 骨架（本票禁碰 diff），消费点 or {} 兜底自然消化。）
     map.game_coin_granted = map.game_coin_granted or {}
-    -- HOTFIX-20261010 新键：[player_index] = 面板界面态（见 :68 注释块；同 or {} 零迁移形状。
-    --   进 Global＝进 script.dat＝随地图快照下发给新客户端 ⇒ 两端同值 ⇒ 重建同树＝不分叉。）
     map.game_coin_ui = map.game_coin_ui or {}
     return map
 end
@@ -171,28 +130,31 @@ local function layers_table(map, pname)
     return map.game_coin_nodes[pname]
 end
 
--- 累计实付表（ECON-IMPL 新键；只读面 nil 兜底、不回填——写面只在 buy 内）
 local function spent_table(map, pname)
     map.game_coin_spent[pname] = map.game_coin_spent[pname] or {}
     return map.game_coin_spent[pname]
 end
 
--- 单次交易派生（下限档真值源＝game_coin_nodes.store_deal，ECON-IMPL 保留：下限＝max(1,ceil(现价/50))）
+-- 下限档真值源＝game_coin_nodes.store_deal（pay＝max(1,ceil(现价/50))）
 local function deal_of(node)
     return GameCoinNodes.store_deal(GameCoinNodes.get_item_value(node.item))
 end
 
-function M.min_pay(node)
-    local d = deal_of(node)
-    return d and d.pay or nil
+-- 解锁进度钳值对（min(spent,线), 线）：全文件判定/话术同源，解锁线变更只动 UNLOCK_SPEND 一处。
+local UNLOCK_LINE = GameCoinNodes.UNLOCK_SPEND
+local function prog_clamp(spent_k)
+    return math.min(spent_k, UNLOCK_LINE)
 end
 
--- 整付派生（ECON-IMPL2A，制作人 2026-10-08 19:5x 裁决「B是正确的算法」＝公式为准）：
---   M.paid_deal(k, 现价) → { k=实付枚, paid_gold=k×50, qty=floor(k×50÷现价), change=k×50−qty×现价 }
---   纯函数、零引擎依赖＝静态断言直调面；成交定格与面板预览同源，防两处漂移。
---   无效入参（k 非整枚/≤0/inf/NaN、现价缺失/≤0）⇒ nil；下限/余额闸在 M.buy（min_pay＝deal.pay）。
---   ⚠ 有界闸：k==math.huge 时 floor(huge)==huge 能穿过整枚判定，后续 huge*50→inf、inf−inf*64→NaN
---     会写脏货账＝静默错账（比报错更坏），故显式挡（外部输入边界容错，非吞内部错）。
+-- ===================== 纯逻辑 =====================
+-- 整付派生：M.paid_deal(k, 现价) → { k=实付枚, paid_gold=k×50, qty=floor(k×50÷现价), change=k×50−qty×现价 }
+-- 预览与成交共用本函数＝两处防漂移收口；无效入参 ⇒ nil。
+-- 有界闸（外部输入边界容错，非吞内部错）：
+--   ① k==math.huge 必须显式挡——floor(huge)==huge 能穿过整枚判定，后续 huge*50→inf、inf−inf*64→NaN
+--     写脏货账＝静默错账（比报错更坏）；
+--   ② 结果 NaN/inf（x~=x 判法）拒；
+--   ③ paid_gold/qty/change 任一 ≥ 2^53（IEEE-754 双精度精确整数上界）拒——超界后不再是精确整数，
+--     写进货账＝静默错账；超界 K 本无余额可付，buy 余额闸同挡，此处是纯函数自守。
 function M.paid_deal(k, value)
     if type(k) ~= 'number' or k ~= math.floor(k) or k < 1 or k == math.huge then
         return nil
@@ -203,31 +165,68 @@ function M.paid_deal(k, value)
     local paid_gold = k * GameCoinNodes.FACE_VALUE
     local qty = math.floor(paid_gold / value)
     local change = paid_gold - qty * value
-    -- 有限且整数精确闸（外部输入边界容错，非吞内部错）：非有限数（NaN/inf）或超出 IEEE-754 双精度
-    --   精确整数上界 2^53 时，qty/change 不再是精确整数——写进货账＝静默错账（比报错更坏），故显式拒。
-    --   依据＝IEEE-754 数学界（非玩法数值），超界 K（如 1e306）本无余额可付，M.buy 的余额闸同挡。
-    local INT_SAFE_LIMIT = 2 ^ 53
     if paid_gold ~= paid_gold or change ~= change then
         return nil
     end
-    if paid_gold >= INT_SAFE_LIMIT or qty >= INT_SAFE_LIMIT or change >= INT_SAFE_LIMIT then
+    if paid_gold >= 2 ^ 53 or qty >= 2 ^ 53 or change >= 2 ^ 53 then
         return nil
     end
     return { k = k, paid_gold = paid_gold, qty = qty, change = change }
 end
 
--- 该件是否已解锁下一级＝累计实付满 10 枚线（低价件多次买攒；单次≥10 枚的高价值件买一次即解锁）。
--- 唯一解锁谓词：state_of／M.buy／账本条／类目录／检视台 五处判定全走本函数（旧「层数<1」五处随新语义收口）。
--- 依据＝历史实付而非 层数×当次价：人工调价后 ceil(现价/50) 会漂移，用当次价反推会让已解锁随涨价
---   退回锁定／随降价凭空点亮——违反"已购与花费不回改"（requirements.md 要点 4）。
+-- 唯一解锁谓词：该件累计实付满线＝点亮下一级。判定依据＝历史实付（非 层数×当次价）：人工调价后
+-- 下限档会漂移，用当次价反推会让已解锁随涨价退回锁定／随降价凭空点亮——违反「成交定格不回改」。
 local function unlocked_by(spent, node_id)
-    return (spent[node_id] or 0) >= GameCoinNodes.UNLOCK_SPEND
+    return (spent[node_id] or 0) >= UNLOCK_LINE
 end
 
--- K 预览话术（ECON-IMPL2A 整付）：build_inspect 首绘与 text_changed 活刷新共用＝两处逐字同源不漂移。
---   态序（判定即态、态序＝优先级）：非法文本→k_bad；无 deal→na；K<下限→k_below；K>余额→k_over（如实读数、
---   预览仍给件数/找零，点击被 buy 拒）；其余→k_preview（付 K→+件＋找零·进度 spent+K 对 10 钳值）。
---   返回 (LocalisedString, payable_bool)：payable＝可成交态（驱动绿/橙与下单钮形态）。
+-- 物品显示名：运行期无 prototypes/本地化查询 API（实证）⇒ 静态按 node.loc 发引擎内建键组
+-- （item-name / entity-name / equipment-name，映射真值＝_build/locale_prefix_map.json）；loc 缺按 item-name 兜底。
+-- node 为 nil＝调用方违约（内部不变量）：直接索引暴露，不静默兜底。
+local function item_display(node)
+    local fam = node.loc or 'item-name'
+    return { fam .. '.' .. node.item }
+end
+
+-- 五态判定序：取价失败/件禁用→na；前置件未满解锁线→lock；余额低于下限档→poor；else ok。
+local function state_of(node, spent, bal, deal)
+    if not node.enabled or not deal then
+        return 'na'
+    end
+    if node.prev and not unlocked_by(spent, node.prev) then
+        return 'lock'
+    end
+    if bal < deal.pay then
+        return 'poor'
+    end
+    return 'ok'
+end
+
+local function state_sentence(node, spent, bal, deal)
+    local st = state_of(node, spent, bal, deal)
+    if st == 'lock' then
+        local prev = prev_node_of[node.id]
+        return { 'amap.game_coin_state_lock', item_display(prev),
+            prog_clamp(spent[prev.id] or 0), UNLOCK_LINE }
+    elseif st == 'poor' then
+        return { 'amap.game_coin_state_poor', deal.pay }
+    elseif st == 'na' then
+        return { 'amap.game_coin_state_na' }
+    end
+    return { 'amap.game_coin_state_ok' }
+end
+
+local function row_tip(node, owned, deal, spent_k, sentence)
+    if not deal then
+        return { 'amap.game_coin_row_tip_na', item_display(node), owned, sentence }
+    end
+    return { 'amap.game_coin_row_tip', item_display(node), deal.pay, deal.qty, deal.change,
+        prog_clamp(spent_k), UNLOCK_LINE, owned, sentence }
+end
+
+-- K 预览话术状态机（面板重建与文本活刷新共用＝单一真值源）：
+-- 态序＝判定序＝优先级：非法文本→k_bad；无 deal→na；K 缺或<下限→k_below；K>余额→k_over（如实读数，
+-- 点击被 buy 拒）；派生缺→k_below；else k_preview（payable＝驱动绿/橙与下单钮形态）。
 local function k_preview_ls(u, deal, k, pd, spent_k, bal)
     if u.k_bad then
         return { 'amap.game_coin_k_bad' }, false
@@ -245,55 +244,16 @@ local function k_preview_ls(u, deal, k, pd, spent_k, bal)
         return { 'amap.game_coin_k_below', deal.pay }, false
     end
     return { 'amap.game_coin_k_preview', k, pd.qty, pd.change,
-        math.min(spent_k + k, GameCoinNodes.UNLOCK_SPEND), GameCoinNodes.UNLOCK_SPEND }, true
+        prog_clamp(spent_k + k), UNLOCK_LINE }, true
 end
 
--- ===================== 发键与状态（A 票收口面保留） =====================
--- 物品显示名键族：运行期无 prototypes API（2.1.21 三探实证）⇒ 静态按节点 loc 字段发内建键
--- （item-name / entity-name / equipment-name，键组映射尺＝_build/locale_prefix_map.json）。缺字段按 item-name 兜底。
-local function item_display(node)
-    local fam = (node and node.loc) or 'item-name'
-    return { fam .. '.' .. node.item }
-end
-
--- 状态口径（ECON-IMPL 新语义）：取价失败 ⇒ 'na'；prev 件累计未满 10 枚 ⇒ 'lock'；
---   bal < 单次付（max(1,ceil(现价/50))）⇒ 'poor'；else 'ok'。
--- 五处解锁判定统一走 unlocked_by（历史累计实付），不再用「层数 < 1」旧式。
-local function state_of(node, spent, bal, deal)
-    if not node.enabled or not deal then
-        return 'na'
+-- 预览派生单一函数（重建路径与 text_changed 路径共用一个表达式＝防两处漂移；
+-- 件数/找零公式对任何合法 K 都成立，即便超余额态也照实读数——所见即所输，拒单真值源唯一在 M.buy）。
+local function k_deal_preview(u, deal, k_sel, value)
+    if u.k_bad or not deal or type(k_sel) ~= 'number' or k_sel < deal.pay then
+        return nil
     end
-    if node.prev and not unlocked_by(spent, node.prev) then
-        return 'lock'
-    end
-    if bal < deal.pay then
-        return 'poor'
-    end
-    return 'ok'
-end
-
--- 状态句（检视台/tooltip 共用）：ok/poor/lock/na；lock 句带前置物品名＋其累计进度 k/10；poor 带单次付枚数
-local function state_sentence(node, spent, bal, deal)
-    local st = state_of(node, spent, bal, deal)
-    if st == 'lock' then
-        local prev = prev_node_of[node.id]
-        return { 'amap.game_coin_state_lock', item_display(prev),
-            math.min(spent[prev.id] or 0, GameCoinNodes.UNLOCK_SPEND), GameCoinNodes.UNLOCK_SPEND }
-    elseif st == 'poor' then
-        return { 'amap.game_coin_state_poor', deal.pay }
-    elseif st == 'na' then
-        return { 'amap.game_coin_state_na' }
-    end
-    return { 'amap.game_coin_state_ok' }
-end
-
--- 行 tooltip（新口径：名称·单次付→得件＋找零·累计进度·已购次数＋状态句）
-local function row_tip(node, owned, deal, spent_k, sentence)
-    if not deal then
-        return { 'amap.game_coin_row_tip_na', item_display(node), owned, sentence }
-    end
-    return { 'amap.game_coin_row_tip', item_display(node), deal.pay, deal.qty, deal.change,
-        math.min(spent_k, GameCoinNodes.UNLOCK_SPEND), GameCoinNodes.UNLOCK_SPEND, owned, sentence }
+    return M.paid_deal(k_sel, value)
 end
 
 local function ui_of(player)
@@ -307,61 +267,53 @@ local function ui_of(player)
     return u
 end
 
--- ===================== 写操作（ECON-IMPL2A 整付商店逻辑：自选 K 枚→得件＋找零定格货账→累计满 10 枚解锁） =====================
--- 整付（制作人 2026-10-08 19:5x 裁决「B是正确的算法」＝公式为准，账本＝requirements.md 背景节整付裁决段）：
---   玩家一次自选付 K 枚（下限＝ceil(现价÷50) 保证到手 ≥1 件；上限＝余额；整枚）→
---   所得＝floor(K×50÷现价) 件＋找零 (K×50−件数×现价) 金币；game_coin_spent 记增量 K（解锁线仍累计满 10 枚）；
---   成交时件数/找零定格并入 game_coin_granted 货账（发放包内容＝历史成交累计，人工调价不回改——要点 4）。
---   K 缺省（旧两参直调）＝下限档 ⇒ ECON-IMPL 分次版行为逐字回归（枪炮塔 2 枚→1 塔＋36 金 不变）。
--- 前置判定：node.prev 件累计实付满 10 枚方可购本级（五处解锁判定同源＝game_coin_spent 历史实付）。
--- 扣币原子性保持：K 合法性/顶/前置/余额任一不满足⇒拒、零扣（不部分扣）；K 超余额拒整单。
+-- ===================== 写操作（闸序即契约：任一拒码＝零扣币零入账；拒单话术与码同处收口） =====================
+local function refuse(player, ls, code)
+    player.print(ls)
+    return false, code
+end
+
 function M.buy(player, node_id, k)
     if not player or not player.valid then
         return false, 'INVALID'
     end
     local node = GameCoinNodes.by_id[node_id]
     if not node or not node.enabled then
-        player.print({ 'amap.game_coin_disabled', node_id or '?' })
-        return false, 'DISABLED'
+        return refuse(player, { 'amap.game_coin_disabled', node_id or '?' }, 'DISABLED')
     end
     local value = GameCoinNodes.get_item_value(node.item)
     local deal = GameCoinNodes.store_deal(value)
     if not deal then
-        player.print({ 'amap.game_coin_disabled', node_id or '?' })
-        return false, 'DISABLED'
+        return refuse(player, { 'amap.game_coin_disabled', node_id or '?' }, 'DISABLED')
     end
-    -- K 定形：缺省＝下限档（回归面）；非 nil 则必须整枚 ≥1（非数/小数/≤0＝BAD_AMOUNT，拒且不扣）。
+    -- K 定形：缺省＝下限档（两参直调回归面）；非 nil 则必须整枚≥1（非数/小数/<1＝BAD_AMOUNT，拒且不扣）。
+    -- GUI 非法文本路送 0：0<1 先命中 BAD_AMOUNT（在 K_SMALL 闸之前）。
     local kk = k
     if kk == nil then
         kk = deal.pay
     end
     if type(kk) ~= 'number' or kk ~= math.floor(kk) or kk < 1 then
-        player.print({ 'amap.game_coin_bad_amount', tostring(k) })
-        return false, 'BAD_AMOUNT'
+        return refuse(player, { 'amap.game_coin_bad_amount', tostring(k) }, 'BAD_AMOUNT')
     end
     if kk < deal.pay then
-        player.print({ 'amap.game_coin_k_small', kk, deal.pay })
-        return false, 'K_SMALL'
+        return refuse(player, { 'amap.game_coin_k_small', kk, deal.pay }, 'K_SMALL')
     end
-    -- 整付派生（先算后扣：paid_deal 对 NaN/异常入参回 nil＝闸门，绝不出「扣了币没到账」的半态）
+    -- 先算后扣：paid_deal 对异常入参回 nil＝闸门，绝无「扣了币没到账」半态
     local pd = M.paid_deal(kk, value)
     if not pd then
-        player.print({ 'amap.game_coin_bad_amount', tostring(k) })
-        return false, 'BAD_AMOUNT'
+        return refuse(player, { 'amap.game_coin_bad_amount', tostring(k) }, 'BAD_AMOUNT')
     end
     local map = ledger()
     local pname = player.name
     local spent = map.game_coin_spent[pname] or {}
     if node.prev and not unlocked_by(spent, node.prev) then
         local prev = prev_node_of[node.id]
-        player.print({ 'amap.game_coin_prev_locked', item_display(prev),
-            math.min(spent[node.prev] or 0, GameCoinNodes.UNLOCK_SPEND), GameCoinNodes.UNLOCK_SPEND })
-        return false, 'PREV'
+        return refuse(player, { 'amap.game_coin_prev_locked', item_display(prev),
+            prog_clamp(spent[node.prev] or 0), UNLOCK_LINE }, 'PREV')
     end
     local bal = balance_of(map, pname)
     if kk > bal then
-        player.print({ 'amap.game_coin_no_money', bal, kk })
-        return false, 'NO_MONEY'
+        return refuse(player, { 'amap.game_coin_no_money', bal, kk }, 'NO_MONEY')
     end
     map.game_coin[pname] = bal - kk
     local layers = layers_table(map, pname)
@@ -369,33 +321,33 @@ function M.buy(player, node_id, k)
     local spent_t = spent_table(map, pname)
     local spent_before = spent_t[node.id] or 0
     spent_t[node.id] = spent_before + kk
-    -- 货账定格（ECON-IMPL2A 新键 game_coin_granted）：本次所得件数/找零永久累进每局发放包；
-    --   成交时读现价一次，此后调价不回改（requirements.md 要点 4「整付下每次购买的件数/找零随 K 不同，账本记累计值」）。
+    -- 货账定格：本次所得件数/找零永久累进每局发放包；成交时读现价一次，此后调价不回改
     map.game_coin_granted[pname] = map.game_coin_granted[pname] or {}
     local gt = map.game_coin_granted[pname]
     gt[node.id] = gt[node.id] or { items = 0, gold = 0 }
     gt[node.id].items = gt[node.id].items + pd.qty
     gt[node.id].gold = gt[node.id].gold + pd.change
-    -- ⚠ was/now 都从 spent_before 与写入值算，不回读表（spent 与 spent_t 可能同引用＝读后失真）
-    local was_unlocked = spent_before >= GameCoinNodes.UNLOCK_SPEND
-    local now_unlocked = spent_t[node.id] >= GameCoinNodes.UNLOCK_SPEND
+    -- 解锁瞬间判定：was/now 都从局部变量算、不回读表——spent 与 spent_t 可能同引用，写回后读表＝拿到新值，
+    -- was 失真⇒「下一级已点亮」话术永不触发。
+    local was_unlocked = spent_before >= UNLOCK_LINE
+    local now_unlocked = spent_t[node.id] >= UNLOCK_LINE
     local unlocked_now = unlocked_by(spent_t, node.id)   -- 面板统一显示口径＝账本现值（与 state_of/账本条同源）
     if (not was_unlocked) and now_unlocked then
-        -- 解锁瞬间话术（ECON-IMPL 键复用）：该件累计实付跨过 10 枚线，下一级补给点亮
         player.print({ 'amap.game_coin_chain_unlocked', item_display(node) })
     end
-    -- 到账话术（bought_ok 整付模板，11 参数≤20；与 locale 模板严格对位：
-    --   __1__=物品 __2__=本次付 K __3__=得件 __4__=找零 __5__=累计次数 __6__/__7__=进度钳值
-    --   __8__=解锁句 __9__=余额 __10__/__11__=货账累计件/金）
+    -- 到账话术（11 参数，与 locale 模板严格对位：__1__=物品 __2__=付K __3__=得件 __4__=找零 __5__=累计次数
+    --   __6__/__7__=进度钳值 __8__=解锁句 __9__=余额 __10__/__11__=货账累计件/金）
     player.print({ 'amap.game_coin_bought_ok', item_display(node), kk, pd.qty, pd.change,
         layers[node.id],
-        math.min(spent_t[node.id], GameCoinNodes.UNLOCK_SPEND), GameCoinNodes.UNLOCK_SPEND,
+        prog_clamp(spent_t[node.id]), UNLOCK_LINE,
         (unlocked_now and { 'amap.game_coin_bought_unlocked' } or { 'amap.game_coin_bought_locked' }),
         bal - kk, gt[node.id].items, gt[node.id].gold })
     return true, 'OK'
 end
 
--- 经验兑换：先查顶（硬顶/赛季软顶，到顶不扣币），后扣币调 gain_xp（added_to_pool＝true 保证一次固定 15 经验）。
+-- 经验兑换：rpg 表未就绪＝NO_RPG（拒兑不扣币——两顶闸判据依赖 level，缺 level 时放行＝扣币后 gain_xp
+-- 行为不可知，扣与不扣都无依据，故拒；文案走静默+log，不新增 locale 键）；到顶（硬顶/赛季软顶）任一
+-- 命中＝拒且未扣；余额不足拒、不部分扣。
 function M.exchange_xp(player)
     if not player or not player.valid then
         return false, 'INVALID'
@@ -404,19 +356,18 @@ function M.exchange_xp(player)
     local pname = player.name
     local bal = balance_of(map, pname)
     if bal < XP_COST_COINS then
-        player.print({ 'amap.game_coin_no_money', bal, XP_COST_COINS })
-        return false, 'NO_MONEY'
+        return refuse(player, { 'amap.game_coin_no_money', bal, XP_COST_COINS }, 'NO_MONEY')
     end
     local rpg_t = Rpg.get_value_from_player(player.index)
-    if type(rpg_t) == 'table' and rpg_t.level then
-        if not Rpg.experience_levels[rpg_t.level + 1] then
-            player.print({ 'amap.game_coin_xp_capped' })
-            return false, 'CAPPED'
-        end
-        if Rpg.level_limit_exceeded(player) then
-            player.print({ 'amap.game_coin_xp_capped_season', Rpg.level_limit_exceeded(player, true) })
-            return false, 'CAPPED_SEASON'
-        end
+    if type(rpg_t) ~= 'table' or not rpg_t.level then
+        log('[game_coin_shop] exchange_xp NO_RPG player=' .. pname .. ' rpg_table=' .. type(rpg_t))
+        return false, 'NO_RPG'
+    end
+    if not Rpg.experience_levels[rpg_t.level + 1] then
+        return refuse(player, { 'amap.game_coin_xp_capped' }, 'CAPPED')
+    end
+    if Rpg.level_limit_exceeded(player) then
+        return refuse(player, { 'amap.game_coin_xp_capped_season', Rpg.level_limit_exceeded(player, true) }, 'CAPPED_SEASON')
     end
     map.game_coin[pname] = bal - XP_COST_COINS
     Rpg.gain_xp(player, XP_GAIN_AMOUNT, true, true)
@@ -424,37 +375,33 @@ function M.exchange_xp(player)
     return true, 'OK'
 end
 
--- ===================== 版式常量与小样闸（施工规格-B §4；⚠ 项经真客户端探针 UATD 轮验证） =====================
+-- ===================== 版式常量 =====================
 local GOLD = { r = 1.0, g = 0.81, b = 0.36 }    -- 大字金（余额/链名）
 local YELLOW = { r = 1.0, g = 0.83, b = 0.47 }  -- 黄（账本小标/选中类名）
 local GREY = { r = 0.55, g = 0.56, b = 0.58 }
-local DIMMER = { r = 0.42, g = 0.43, b = 0.45 }
+local DIMER = { r = 0.42, g = 0.43, b = 0.45 }
 local GREEN = { r = 0.49, g = 0.88, b = 0.49 }
 local ORANGE = { r = 1.0, g = 0.62, b = 0.25 }
 local RED = { r = 1.0, g = 0.42, b = 0.42 }
 local BLUE = { r = 0.56, g = 0.78, b = 1.0 }
-local STATE_FONT = { ok = GREEN, poor = RED, lock = ORANGE, na = DIMMER }
+local STATE_FONT = { ok = GREEN, poor = RED, lock = ORANGE, na = DIMER }
 
-local GRID_COLS = 6           -- 网格列数（规格-B：table column_count=6）
-local RAIL_W = 220            -- 左栏宽
-local INSP_W = 320            -- 右栏宽
-local MAIN_H = 560            -- 主体高（规格-B：gcs_main minimal_height）
--- ===== 小样实证记录（真客户端 UATD 诊断轮＋U 验证轮 2026-10-08，逐元素二分原文，回执附全文） =====
--- T02 定罪：horizontal flow 设 vertical_spacing＝报错 "Expected ... but was HorizontalFlow" ⇒ gcs_ledger 不设该属性
--- T06 定罪：sprite-button.badge_text＝报错 "Only callable on tab."（badge_text 属 tab 专用）⇒ 选中角标不可用
--- U01 定罪：内建样式 inner_slot_button 不存在（"Unknown style inner_slot_button"）⇒ 选中态走规格-B §4 零风险
---   降级：不加网格高亮，"当前在看谁"由右栏检视台集中呈现（点格＝选中＝右栏即变）；网格内状态区分＝灰图（锁定）
---   ＋number（已购）＋tooltip（状态句），与规格-B §4"不硬追描边"明训一致（SKILL.md:65）。
--- T09/U04 定罪：resize_to_sprite 在 add 之后设＝报错 "Expected sprite."；U02 实证 add 期内设安全
---   ⇒ 检视台大图标＝slot_button 钉 72＋resize_to_sprite=false 写进 add 参数表。
--- U03 定罪：stretch_image_to_widget_size 设 sprite-button＝报错 "Expected Image style type but was Button."（仅 Image 可用）
---   ⇒ 大图标不用 stretch（图标按原生尺寸居中于 72 槽＝Factorio 常规观感，mock 的撑满效果降级）。
--- 全绿项：T07 number、T08/T10 灰图（slot/transparent 皆可）、T11/T13/T14 progressbar 赋值 style＋height=6 接受、
---   T15/T16 深浅 frame、T17~T28 文字/字体/嵌套 LS/组合 tooltip、T29 40 格、T30/T31 定位与 tags。
-local RAIL_MINI_BAR = true    -- 左栏迷你进度条开关（T13/T14 实证可建可设高）
-local MINI_BAR_H = 6          -- 迷你条高（height 赋值实证接受；视觉以截图为准）
+local GRID_COLS = 6
+local RAIL_W = 220
+local INSP_W = 320
+local MAIN_H = 560
+local RAIL_MINI_BAR = true
+local MINI_BAR_H = 6
 
--- ===================== 绘制小工具 =====================
+-- GUI 实证约束（违背＝建帧中断或观感塌陷）：
+--   sprite-button 的 resize_to_sprite 只能写进 add 参数表（add 后设＝报错）；stretch_image_to_widget_size
+--     仅 Image 可用；badge_text 仅 tab 可用；内建样式 inner_slot_button 不存在；
+--   horizontal flow 不可设 vertical_spacing（spacing 属性与 flow 方向强绑定）；
+--   元素类型名＝'progressbar'（非 'progress-bar'），style='achievement_progressbar' 实证可用；
+--   on_gui_click 只在可交互元素触发（裸 flow/label 收不到点击）⇒ 行级点击一律挂带 tags 的按钮；
+--   选中态不追像素级描边（逐元素描边可控性弱）＝灰图（draw_grayscale_picture）＋number 角标＋tooltip 状态句
+--     ＋右栏检视台集中呈现，四表达已验收；
+--   取控件走 frame['a']['b'] 逐级字面量（player.gui[名] 不递归深层）；事件 handler 直接消费 event.element。
 local function add_label(parent, name, key, opts)
     local l = parent.add({ type = 'label', name = name, caption = key })
     if opts then
@@ -468,7 +415,27 @@ local function add_label(parent, name, key, opts)
     return l
 end
 
--- 账本条（钉滚动区外，规格-B §1；ECON-IMPL 新口径：点亮＝累计满 10 枚解锁，总花费＝历史实付求和）
+-- 钉尺寸＝min/max 同值（不钉＝内建样式默认宽撑破栏宽）
+local function square(el, n)
+    el.style.minimal_width = n; el.style.maximal_width = n
+    el.style.minimal_height = n; el.style.maximal_height = n
+    return el
+end
+
+local function setw(el, w)
+    el.style.minimal_width = w; el.style.maximal_width = w
+    return el
+end
+
+local function setbar(el, w, h)
+    el.style.minimal_width = w; el.style.maximal_width = w
+    el.style.height = h
+    return el
+end
+
+-- ===================== 面板构建（重建数据源恒＝账本＋加载期常量；不读引擎控件自身状态） =====================
+
+-- 账本条（钉滚动区外；横排 flow 只设 horizontal_spacing）
 local function build_ledger(player, frame, map, bal)
     local pname = player.name
     local spent = map.game_coin_spent[pname] or {}
@@ -477,8 +444,7 @@ local function build_ledger(player, frame, map, bal)
 
     local f_bal = bar.add({ type = 'frame', direction = 'horizontal', name = 'gcs_bal', style = 'inside_shallow_frame' })
     local num = add_label(f_bal, 'gcs_bal_num', { 'amap.game_coin_balance_num', bal }, { font = 'default-large-bold', color = GOLD })
-    num.style.left_padding = 6
-    num.style.right_padding = 6
+    num.style.left_padding = 6; num.style.right_padding = 6
     local txt = f_bal.add({ type = 'flow', direction = 'vertical' })
     add_label(txt, 'gcs_bal_lab', { 'amap.game_coin_balance_lab' }, { font = 'default-bold', color = YELLOW })
     add_label(txt, 'gcs_bal_sub', { 'amap.game_coin_balance_sub', WAVE_PER_COIN, GameCoinNodes.FACE_VALUE }, { font = 'default-small', color = GREY })
@@ -487,7 +453,7 @@ local function build_ledger(player, frame, map, bal)
     f_prog.style.horizontally_stretchable = true
     local prow = f_prog.add({ type = 'flow', direction = 'horizontal', name = 'gcs_prog_row' })
     add_label(prow, 'gcs_prog_lab', { 'amap.game_coin_prog_lab' }, { font = 'default-bold' })
-    -- 点亮＝该件累计实付满 10 枚（新解锁线）；总花费＝历史实付求和（spent 表），不随调价回改
+    -- 点亮＝该件累计实付满线（唯一谓词 unlocked_by 同源）；总花费＝历史实付求和，不随调价回改
     local lit, total_spent = 0, 0
     for _, node in ipairs(GameCoinNodes.list) do
         local s = spent[node.id] or 0
@@ -498,16 +464,12 @@ local function build_ledger(player, frame, map, bal)
             lit = lit + 1
         end
     end
-    local cnt = add_label(prow, 'gcs_prog_cnt', { 'amap.game_coin_prog_cnt', lit, TOTAL_NODES }, { color = GREEN })
-    cnt.style.left_padding = 4
+    add_label(prow, 'gcs_prog_cnt', { 'amap.game_coin_prog_cnt', lit, TOTAL_NODES }, { color = GREEN }).style.left_padding = 4
     local cost = add_label(prow, 'gcs_prog_cost', { 'amap.game_coin_prog_cost', TOTAL_UNLOCK_COST, total_spent }, { font = 'default-small', color = GREY })
-    cost.style.horizontally_stretchable = true
-    cost.style.horizontal_align = 'right'
-    cost.style.right_padding = 6
+    cost.style.horizontally_stretchable = true; cost.style.horizontal_align = 'right'; cost.style.right_padding = 6
     local pb = f_prog.add({ type = 'progressbar', name = 'gcs_prog_bar', value = (TOTAL_NODES > 0) and (lit / TOTAL_NODES) or 0 })
     pb.style = 'achievement_progressbar'
-    pb.style.horizontally_stretchable = true
-    pb.style.minimal_width = 240
+    pb.style.horizontally_stretchable = true; pb.style.minimal_width = 240
 
     local f_xp = bar.add({ type = 'frame', direction = 'horizontal', name = 'gcs_xp', style = 'inside_shallow_frame' })
     add_label(f_xp, 'gcs_xp_lab', { 'amap.game_coin_xp_label', XP_COST_COINS, XP_GAIN_AMOUNT }, { color = GREY })
@@ -517,15 +479,13 @@ local function build_ledger(player, frame, map, bal)
     })
 end
 
--- 左栏类别目录（§3.1）：每类一行＝图标 sprite-button（点击挂它，flow 不触发 click）＋名/计数文字＋迷你条
+-- 左栏类别目录：每类一行＝图标 sprite-button（点击挂它——flow/label 不触发 click）＋名/计数文字＋迷你条
 local function build_rail(player, frame, map)
     local spent = map.game_coin_spent[player.name] or {}
     local u = ui_of(player)
     local rail = frame.add({ type = 'scroll-pane', name = 'gcs_rail' })
-    rail.style.minimal_width = RAIL_W
-    rail.style.maximal_width = RAIL_W
-    rail.style.minimal_height = MAIN_H
-    rail.style.maximal_height = MAIN_H
+    rail.style.minimal_width = RAIL_W; rail.style.maximal_width = RAIL_W
+    rail.style.minimal_height = MAIN_H; rail.style.maximal_height = MAIN_H
     local list = rail.add({ type = 'flow', direction = 'vertical', name = 'gcs_rail_list' })
     list.style.vertical_spacing = 2
     for _, cat in ipairs(CAT_ORDER) do
@@ -541,18 +501,13 @@ local function build_rail(player, frame, map)
         local selected = (cat == u.cat)
         local row = list.add({ type = 'flow', direction = 'horizontal', name = 'gcs_rail_' .. cat })
         row.style.horizontal_spacing = 4
-        local head_item = chain_items[chains[1]][1]
-        local icon = row.add({
+        square(row.add({
             type = 'sprite-button', name = 'gcs_railico_' .. cat,
             style = selected and 'slot_button' or 'transparent_slot',
-            sprite = 'item/' .. head_item.item,
+            sprite = 'item/' .. chain_items[chains[1]][1].item,
             tooltip = { 'amap.game_coin_rail_tip' },
             tags = { game_coin_shop = true, gcs_cat = cat }
-        })
-        icon.style.minimal_width = 40
-        icon.style.maximal_width = 40
-        icon.style.minimal_height = 40
-        icon.style.maximal_height = 40
+        }), 40)
         local txt = row.add({ type = 'flow', direction = 'vertical' })
         txt.style.horizontally_stretchable = true
         add_label(txt, 'gcs_railname_' .. cat, { 'amap.game_coin_cat_' .. cat },
@@ -562,9 +517,7 @@ local function build_rail(player, frame, map)
         if RAIL_MINI_BAR then
             local b = row.add({ type = 'progressbar', name = 'gcs_railbar_' .. cat, value = (CAT_N[cat] > 0) and (lit / CAT_N[cat]) or 0 })
             b.style = 'achievement_progressbar'
-            b.style.minimal_width = 44
-            b.style.maximal_width = 44
-            b.style.height = MINI_BAR_H
+            setbar(b, 44, MINI_BAR_H)
         end
     end
 end
@@ -580,7 +533,7 @@ local function filter_match(node, filter, purchased, spent, bal, deal)
     return true
 end
 
--- 中栏：当前类标题＋筛选片＋按链分行图标网格（§3.2）
+-- 中栏：当前类标题＋筛选片＋按链分行图标网格。返回过滤后件数（页脚读数＝局部传参，派生可重算值不落账本）。
 local function build_center(player, frame, map)
     local purchased = map.game_coin_nodes[player.name] or {}
     local spent = map.game_coin_spent[player.name] or {}
@@ -604,7 +557,7 @@ local function build_center(player, frame, map)
         end
     end
 
-    -- 先算过滤后的链分组（纯数据），页脚计数与网格共用
+    -- 先算过滤后的链分组（纯数据），页脚计数与网格共用＝一处计算两处同值
     local groups = {}
     local shown = 0
     for _, ck in ipairs(cat_chains[u.cat]) do
@@ -621,8 +574,7 @@ local function build_center(player, frame, map)
     end
 
     local scroll = center.add({ type = 'scroll-pane', name = 'gcs_grid_scroll' })
-    scroll.style.horizontally_stretchable = true
-    scroll.style.vertically_stretchable = true
+    scroll.style.horizontally_stretchable = true; scroll.style.vertically_stretchable = true
     scroll.style.minimal_height = MAIN_H - 60
     local grid = scroll.add({ type = 'flow', direction = 'vertical', name = 'gcs_grid' })
     grid.style.vertical_spacing = 6
@@ -650,18 +602,19 @@ local function build_center(player, frame, map)
             end
         end
     end
-    u.shown = shown   -- 页脚读数（build_foot 用；端私有 UI 态，非账本）
+    return shown
 end
 
--- 右栏检视台（§3.3；ECON-IMPL 新信息架构）：选中件大图标＋键值表（单次价→得件＋找零／累计 k/10 解锁进度）
---   ＋解锁进度条＋本链横条＋下单钮。只读账本，现读现画。
+-- 右栏检视台：选中件大图标＋键值表＋解锁进度条＋K 选择器＋本链横条＋下单钮。只读账本，现读现画。
+-- K 草稿钳形＝不抬不压：重建只把「非数值草稿」初始化到下限档（缺省值非抬手）；上下限越界一律
+-- 如实保留，由预览 k_below/k_over 如实表达、buy 拒单兜底（拒单真值源唯一在 M.buy，UI 不另立判定）。
 local function build_inspect(player, insp, map)
     local purchased = map.game_coin_nodes[player.name] or {}
     local spent = map.game_coin_spent[player.name] or {}
     local bal = balance_of(map, player.name)
     local u = ui_of(player)
     local node = GameCoinNodes.by_id[u.sel] or chain_items[cat_chains[u.cat][1]][1]
-    u.sel = node.id
+    u.sel = node.id   -- 选中件非法（换世界/异常残留）＝自愈回写当前类首件
     local cat = CHAIN_CAT[node.chain]
     local deal = deal_of(node)
     local st = state_of(node, spent, bal, deal)
@@ -679,32 +632,25 @@ local function build_inspect(player, insp, map)
     body.style.vertical_spacing = 6
 
     local irow = body.add({ type = 'flow', direction = 'horizontal', name = 'gcs_iiconrow' })
-    -- 大图标＝72 槽位；resize_to_sprite 必须写进 add 参数表（U02 实证；add 后设＝U04 定罪报错）；
-    -- 不用 stretch_image_to_widget_size（U03 定罪＝仅 Image 元素可用）。
-    local big = irow.add({ type = 'sprite-button', name = 'gcs_insp_icon', style = 'slot_button',
-        sprite = 'item/' .. node.item, enabled = false, resize_to_sprite = false })
-    big.style.minimal_width = 72
-    big.style.maximal_width = 72
-    big.style.minimal_height = 72
-    big.style.maximal_height = 72
+    -- 大图标＝72 槽；resize_to_sprite 进 add 参数表（add 后设＝报错）；不用 stretch（仅 Image 可用）
+    local big = square(irow.add({ type = 'sprite-button', name = 'gcs_insp_icon', style = 'slot_button',
+        sprite = 'item/' .. node.item, enabled = false, resize_to_sprite = false }), 72)
     if st == 'lock' then
         big.style.draw_grayscale_picture = true
     end
     local inamof = irow.add({ type = 'flow', direction = 'vertical' })
     add_label(inamof, 'gcs_iname', item_display(node), { font = 'default-large-bold' })
-    add_label(inamof, 'gcs_iinternal', node.item, { font = 'default-small', color = DIMMER })
+    add_label(inamof, 'gcs_iinternal', node.item, { font = 'default-small', color = DIMER })
 
     local kf = body.add({ type = 'frame', direction = 'vertical', style = 'deep_frame_in_shallow_frame' })
     local kv = kf.add({ type = 'table', name = 'gcs_insp_kv', column_count = 2 })
     kv.style.cell_padding = 2
+    -- 两列各钉 maximal_width＋折行：value 列不钉＝长文案右缘被裁（真机教训）
     local function kv_row(key_name, key_ls, val_name, val_ls, color)
         local kl = kv.add({ type = 'label', name = key_name, caption = key_ls })
         kl.style.font = 'default-small'
         kl.style.font_color = GREY
         kl.style.left_padding = 2
-        -- D-2B-1 同根连带修复（en「Minimum deal」行右缘截断）：value 列长文案单行不折字＝超栏被裁。
-        --   两列各钉 maximal_width（key 84＋value 180＋间距/框边距 ≈280 < 320 右栏可用宽），
-        --   并开折行（single_line=false＝本文件既有实证属性，add_label opts.multiline 同款）。
         kl.style.single_line = false
         kl.style.maximal_width = 84
         local vl = kv.add({ type = 'label', name = val_name, caption = val_ls })
@@ -719,126 +665,79 @@ local function build_inspect(player, insp, map)
     local prev = prev_node_of[node.id]
     kv_row('k_pre', { 'amap.game_coin_inspect_prereq_lab' }, 'v_pre',
         prev and { 'amap.game_coin_inspect_prereq', item_display(prev),
-            math.min(spent[prev.id] or 0, GameCoinNodes.UNLOCK_SPEND), GameCoinNodes.UNLOCK_SPEND }
+            prog_clamp(spent[prev.id] or 0), UNLOCK_LINE }
         or { 'amap.game_coin_inspect_none' },
         st == 'lock' and ORANGE or nil)
     kv_row('k_sta', { 'amap.game_coin_inspect_status_lab' }, 'v_sta', state_sentence(node, spent, bal, deal), STATE_FONT[st])
-    -- 明码标价行（新键 deal）：付 pay 枚(paid_gold 金) → 得 qty 件/局＋找零 change 金。
-    -- 参数序与 locale 模板严格对位：__1__=pay __2__=实付金币 __3__=件数 __4__=找零
+    -- 明码标价行：付 pay 枚(paid_gold 金) → 得 qty 件/局＋找零 change 金（参数序与模板严格对位）
     kv_row('k_price', { 'amap.game_coin_inspect_price_lab' }, 'v_price',
         deal and { 'amap.game_coin_inspect_deal', deal.pay, deal.paid_gold, deal.qty, deal.change }
             or { 'amap.game_coin_grant_na' }, GREEN)
-    -- 累计解锁进度行（新键）：k/10 枚（钳到线；满＝已解锁下一级）
     kv_row('k_prog', { 'amap.game_coin_inspect_prog_lab' }, 'v_prog',
-        { 'amap.game_coin_inspect_prog', math.min(spent_k, GameCoinNodes.UNLOCK_SPEND), GameCoinNodes.UNLOCK_SPEND,
-            owned },
+        { 'amap.game_coin_inspect_prog', prog_clamp(spent_k), UNLOCK_LINE, owned },
         unlocked and GREEN or (spent_k > 0 and BLUE or nil))
     local anchor = GameCoinNodes.get_item_value(node.item)
     kv_row('k_anchor', { 'amap.game_coin_inspect_anchor_lab' }, 'v_anchor',
         anchor and { 'amap.game_coin_inspect_anchor', anchor } or { 'amap.game_coin_grant_na' })
 
-    -- 累计进度条（k/10 枚；achievement_progressbar 实证可建可设高＝T13/T14）
     local prow2 = body.add({ type = 'flow', direction = 'horizontal', name = 'gcs_unlock_row' })
     local ub = prow2.add({ type = 'progressbar', name = 'gcs_unlock_bar',
-        value = math.min(spent_k, GameCoinNodes.UNLOCK_SPEND) / GameCoinNodes.UNLOCK_SPEND })
+        value = prog_clamp(spent_k) / UNLOCK_LINE })
     ub.style = 'achievement_progressbar'
-    ub.style.horizontally_stretchable = true
-    ub.style.minimal_width = 200
-    ub.style.height = 8
+    ub.style.horizontally_stretchable = true; ub.style.minimal_width = 200; ub.style.height = 8
 
-    -- ===== 整付数量选择（ECON-IMPL2A：递一把钱、拿回货和找零）=====
-    -- K 定形：端私草稿态 u.k_sel（整枚）。重建检视台时钳 [deal.pay, bal]（bal<下限⇒取下限＝poor 态可见拒单）；
-    --   text_changed 不钳（用户所见即所输，非法/低于下限在预览行如实表达，拒单闸唯一在 M.buy）。
+    -- ===== K 选择器（整付数量草稿）=====
     u.k_bad = false
     if not deal then
         u.k_sel = nil
-    else
-        if type(u.k_sel) ~= 'number' then
-            u.k_sel = deal.pay
-        end
-        if u.k_sel > bal then
-            u.k_sel = bal
-        end
-        if u.k_sel < deal.pay then
-            u.k_sel = deal.pay
-        end
+    elseif type(u.k_sel) ~= 'number' then
+        u.k_sel = deal.pay
     end
-    -- 件数/找零预览＝成交事实（公式对任何合法 K 都成立），即便超余额态也照实读数——所见即所输，
-    --   拒单只在 M.buy（真实下单路径唯一真值源，UI 不另立判定）。可成交性由 kpv_ok 统一驱动（下方预览＋钮面）。
-    local k_pd = (not u.k_bad and deal and type(u.k_sel) == 'number' and u.k_sel >= deal.pay) and M.paid_deal(u.k_sel, GameCoinNodes.get_item_value(node.item)) or nil
+    local k_pd = k_deal_preview(u, deal, u.k_sel, GameCoinNodes.get_item_value(node.item))
     local krow = body.add({ type = 'flow', direction = 'horizontal', name = 'gcs_k_row' })
     krow.style.horizontal_spacing = 4
     add_label(krow, 'gcs_k_lab', { 'amap.game_coin_k_lab' }, { font = 'default-small', color = YELLOW })
-    local kdown = krow.add({
-        type = 'button', name = 'gcs_k_down', caption = '-', tooltip = { 'amap.game_coin_k_step_tip' },
-        tags = { game_coin_shop = true, gcs_kstep = -1 }
-    })
-    -- D-2B-1 修复：步进钮钉宽 34（内建 button 默认 minimal_width=80，钮面只有 ± 一字＝纯浪费；
-    --   原行 −/输入/+ 已贴满 320 栏缘）。钉宽法＝本文件既有实证（rail 钮 44/链格 30 同式）。
-    kdown.style.minimal_width = 34
-    kdown.style.maximal_width = 34
-    -- field_flags 不设：'numeric' 在本场景既有工装零实证先例（SKILL 控件属性纪律），
-    --   非法文本（空/小数/非数字）已由 k_bad 闸全权处理＝所见即所输＋如实拒单。
-    local kinput = krow.add({
-        type = 'textfield', name = 'gcs_k_input',
+    setw(krow.add({ type = 'button', name = 'gcs_k_down', caption = '-', tooltip = { 'amap.game_coin_k_step_tip' },
+        tags = { game_coin_shop = true, gcs_kstep = -1 } }), 34)
+    -- field_flags 不设：'numeric' 无场景内实证先例（LuaStyle/控件属性纪律），非法文本已由 k_bad 闸全权处理。
+    setw(krow.add({ type = 'textfield', name = 'gcs_k_input',
         text = u.k_sel and tostring(u.k_sel) or '',
-        tags = { game_coin_shop = true, gcs_k_input = true }
-    })
-    kinput.style.minimal_width = 56
-    kinput.style.maximal_width = 56
-    local kup = krow.add({
-        type = 'button', name = 'gcs_k_up', caption = '+', tooltip = { 'amap.game_coin_k_step_tip' },
-        tags = { game_coin_shop = true, gcs_kstep = 1 }
-    })
-    kup.style.minimal_width = 34
-    kup.style.maximal_width = 34
-    -- D-2B-1 修复（ECON-IMPL2C）：预设档四钮挪至独立第二行。
-    --   病因＝单条 horizontal flow 不折行，标签+−/输入/+ 与四预设档共挤一行，预设档整体落在面板
-    --   右缘之外＝真人看不见点不到（2B 截图定罪）。逻辑零改动：元素 name/tags.gcs_kset 值/
-    --   handler 派发逐字不变，仅父容器换行。
-    --   钮钉宽 62＝四钮 62×4＋间距 4×3＝260 < 320 栏内宽（内建 button 默认宽 80，不钉则
-    --   4×80＋12＝332 仍溢出）。zh「最低/全干」两字、en「Min/All」均在 62px 宽内。
+        tags = { game_coin_shop = true, gcs_k_input = true } }), 56)
+    setw(krow.add({ type = 'button', name = 'gcs_k_up', caption = '+', tooltip = { 'amap.game_coin_k_step_tip' },
+        tags = { game_coin_shop = true, gcs_kstep = 1 } }), 34)
+    -- 预设档独立第二行：单条 horizontal flow 不折行，与第一行共挤＝右侧钮落面板缘外不可点（真机实证）。
+    -- 钮钉宽 62：四钮 62×4＋间距 4×3＝260 < 320 栏内宽（内建 button 默认 80，不钉溢出）。
     local krow2 = body.add({ type = 'flow', direction = 'horizontal', name = 'gcs_k_preset_row' })
     krow2.style.horizontal_spacing = 4
-    local function preset_btn(name, caption, val)
-        local b = krow2.add({
-            type = 'button', name = name, caption = caption,
-            tags = { game_coin_shop = true, gcs_kset = val }
-        })
-        b.style.minimal_width = 62
-        b.style.maximal_width = 62
-        return b
+    for _, p in ipairs({
+        { name = 'gcs_k_preset_min', caption = { 'amap.game_coin_k_preset_min' }, val = 'min' },
+        { name = 'gcs_k_preset_5', caption = '5', val = 5 },
+        { name = 'gcs_k_preset_10', caption = '10', val = 10 },
+        { name = 'gcs_k_preset_all', caption = { 'amap.game_coin_k_preset_all' }, val = 'all' },
+    }) do
+        setw(krow2.add({ type = 'button', name = p.name, caption = p.caption,
+            tags = { game_coin_shop = true, gcs_kset = p.val } }), 62)
     end
-    preset_btn('gcs_k_preset_min', { 'amap.game_coin_k_preset_min' }, 'min')
-    preset_btn('gcs_k_preset_5', '5', 5)
-    preset_btn('gcs_k_preset_10', '10', 10)
-    preset_btn('gcs_k_preset_all', { 'amap.game_coin_k_preset_all' }, 'all')
     local kpv_ls, kpv_ok = k_preview_ls(u, deal, u.k_sel, k_pd, spent_k, bal)
-    local kpv = add_label(body, 'gcs_k_preview', kpv_ls,
-        { font = 'default-semibold', color = kpv_ok and GREEN or ORANGE, multiline = true })
-    kpv.style.left_padding = 2
+    add_label(body, 'gcs_k_preview', kpv_ls,
+        { font = 'default-semibold', color = kpv_ok and GREEN or ORANGE, multiline = true }).style.left_padding = 2
 
     -- 本链横条：链内每件 30×30 sprite-button＋箭头；点击＝选中（tags.gcs_select）
     local line = body.add({ type = 'flow', direction = 'horizontal', name = 'gcs_chainline' })
     line.style.horizontal_spacing = 2
     for i, cn in ipairs(chain_items[node.chain]) do
         if i > 1 then
-            local arrow = line.add({ type = 'label', caption = '›' })
-            arrow.style.font_color = GREY
+            line.add({ type = 'label', caption = '›' }).style.font_color = GREY
         end
         local cowned = purchased[cn.id] or 0
         local cdeal = deal_of(cn)
         local cst = state_of(cn, spent, bal, cdeal)
-        local mini = line.add({
+        local mini = square(line.add({
             type = 'sprite-button', name = 'gcs_cline_' .. cn.id, style = 'slot_button',
             sprite = 'item/' .. cn.item,
             tooltip = row_tip(cn, cowned, cdeal, spent[cn.id] or 0, state_sentence(cn, spent, bal, cdeal)),
             tags = { game_coin_shop = true, gcs_select = cn.id }
-        })
-        mini.style.minimal_width = 30
-        mini.style.maximal_width = 30
-        mini.style.minimal_height = 30
-        mini.style.maximal_height = 30
+        }), 30)
         if cowned > 0 then
             mini.number = cowned
         end
@@ -847,9 +746,8 @@ local function build_inspect(player, insp, map)
         end
     end
 
-    -- 下单钮（ECON-IMPL2A 整付新口径：钮面随当前 K 现读「付 K 枚 → +qty 件＋找零 change 金」；
-    --   非可成交态（deal 缺失/文本非法/低于下限/超余额）⇒ 钮面回落下限档旧口径 buy1，na 置灰照旧。
-    --   点击＝M.buy(player, node.id, u.k_sel)：拒单真值源全在 buy（poor 保持可点、点后拒＋聊天提示，契约不变）。
+    -- 下单钮：钮面随当前 K 现读；非可成交态回落下限档口径；仅 lock/na 置灰。
+    -- poor/超余额/非法文本保持可点——点击进 M.buy 真拒＋聊天提示（真实下单路径唯一真值源在 buy）。
     local buy_caption
     if not deal then
         buy_caption = { 'amap.game_coin_buy1_na' }
@@ -864,26 +762,25 @@ local function build_inspect(player, insp, map)
         tags = { game_coin_shop = true, gcs_buy = node.id }
     })
     buy.style.font = 'default-bold'
-    -- 行为契约（R3 版语义保留）：仅 lock/na 置灰钮；poor 保持可点，点击仍走 M.buy 被拒＋聊天提示
-    -- （"不足不部分扣"由 buy 内部保证＝真实下单路径的唯一真值源，不在 UI 层另立第二套判定）。
     if st == 'lock' then
         buy.enabled = false
-        -- st=='lock' 由 node.prev 未满解锁线推出 ⇒ prev 必非 nil（state_of 判定序为证），直接取
+        -- st=='lock' 由 node.prev 未满解锁线推出 ⇒ prev 必非 nil（state_of 判定序为证）
         buy.tooltip = { 'amap.game_coin_prev_locked', item_display(prev),
-            math.min(spent[prev.id] or 0, GameCoinNodes.UNLOCK_SPEND), GameCoinNodes.UNLOCK_SPEND }
+            prog_clamp(spent[prev.id] or 0), UNLOCK_LINE }
     elseif st == 'na' then
         buy.enabled = false
     end
 
+    -- 尾提示：声明属性点零入口（本模块无任何属性点分配/出售路径）
     add_label(body, 'gcs_ihint', { 'amap.game_coin_inspect_hint' }, { font = 'default-small', color = GREY, multiline = true })
 end
 
--- 页脚（§1 同 A）：计数＋提示＋关闭钮
-local function build_foot(player, frame, map, u)
+-- 页脚：shown＝build_center 局部传参（派生可重算值，不进账本）
+local function build_foot(player, frame, map, u, shown)
     local bal = balance_of(map, player.name)
     local foot = frame.add({ type = 'flow', direction = 'horizontal', name = 'gcs_foot' })
-    add_label(foot, 'gcs_foot_cnt', { 'amap.game_coin_shown', u.shown or 0, CAT_N[u.cat] }, { font = 'default-small', color = GREY })
-    local tip = add_label(foot, 'gcs_foot_tip', { 'amap.game_coin_foot_b' }, { font = 'default-small', color = DIMMER })
+    add_label(foot, 'gcs_foot_cnt', { 'amap.game_coin_shown', shown, CAT_N[u.cat] }, { font = 'default-small', color = GREY })
+    local tip = add_label(foot, 'gcs_foot_tip', { 'amap.game_coin_foot_b' }, { font = 'default-small', color = DIMER })
     tip.style.horizontally_stretchable = true
     tip.style.left_padding = 8
     add_label(foot, 'gcs_foot_bal', { 'amap.game_coin_balance', bal }, { font = 'default-small', color = GREY })
@@ -898,7 +795,7 @@ local function build_body(player, frame)
     local bal = balance_of(map, player.name)
     local u = ui_of(player)
 
-    -- 标题栏（comfy_panel/main.lua:162-184 同款：frame_title＋draggable_space＋frame_action_button 关闭钮）
+    -- 标题栏：frame_title＋draggable_space＋frame_action_button 关闭钮（项目同款观感）
     local titlebar = frame.add({ type = 'flow', direction = 'horizontal', name = 'gcs_titlebar' })
     titlebar.add({ type = 'label', name = 'gcs_title', style = 'frame_title', caption = { 'amap.game_coin_shop_title' }, ignored_by_interaction = true })
     local drag = titlebar.add({ type = 'empty-widget', style = 'draggable_space', ignored_by_interaction = true })
@@ -914,16 +811,14 @@ local function build_body(player, frame)
     build_ledger(player, frame, map, bal)
 
     local main = frame.add({ type = 'flow', direction = 'horizontal', name = 'gcs_main' })
-    main.style.minimal_height = MAIN_H
-    main.style.horizontal_spacing = 6
+    main.style.minimal_height = MAIN_H; main.style.horizontal_spacing = 6
     build_rail(player, main, map)
-    build_center(player, main, map)
+    local shown = build_center(player, main, map)
     local insp = main.add({ type = 'frame', direction = 'vertical', name = 'gcs_insp', style = 'inside_shallow_frame' })
-    insp.style.minimal_width = INSP_W
-    insp.style.maximal_width = INSP_W
+    insp.style.minimal_width = INSP_W; insp.style.maximal_width = INSP_W
     build_inspect(player, insp, map)
 
-    build_foot(player, frame, map, u)
+    build_foot(player, frame, map, u, shown)
 end
 
 function M.refresh(player)
@@ -938,9 +833,7 @@ function M.refresh(player)
     build_body(player, frame)
 end
 
--- 选中件局部刷新（§6：点格只重建右栏检视台，网格不闪＝B 相对 A 的刷新优势）。
--- 取控件走字面量逐级路径 frame→gcs_main→gcs_insp（每级＝上一级直接子；SKILL 硬约束：player.gui[名] 不递归深层）。
--- 网格内不加选中高亮（T06/U01 实证逐元素角标/描边不可用，规格-B §4 降级：选中态由右栏集中呈现）。
+-- 选中件局部刷新：点格只重建右栏（网格不闪）。取控件走字面量逐级路径（player.gui[名] 不递归深层）。
 local function refresh_selection(player)
     local frame = player.gui.screen[SHOP_FRAME]
     if not frame or not frame.valid then
@@ -964,9 +857,7 @@ function M.open_or_refresh(player)
         return
     end
     frame = player.gui.screen.add({ type = 'frame', name = SHOP_FRAME, direction = 'vertical' })
-    -- 面板下移（G 票并入，制作人原话「他把顶部的一排GUI全部挡掉了…要下滑一些的」）：
-    --   y＝顶栏之下（顶栏底缘实测 40→落点 42，见 PANEL_TOP_Y 注释；验收截图＝面板打开态顶栏完整可见）；
-    --   x＝按玩家 display_resolution 居中（2.1.21 LuaPlayer 成员实证存在），钳 ≥0；窄屏取 0。
+    -- 面板下移：y＝顶栏之下；x＝按玩家 display_resolution 居中，钳 ≥0（窄屏取 0）
     local res = player.display_resolution
     local x = math.max(0, math.floor(((res and res.width or 1440) - PANEL_EST_WIDTH) / 2))
     frame.location = { x = x, y = PANEL_TOP_Y }
@@ -983,15 +874,75 @@ function M.close(player)
     end
 end
 
--- ===== GUI 事件（加载期注册、两参、不带 filters；先例 comfy_panel/main.lua:311-312。=====
--- ⚠ 前向声明：on_gui_click 内调用 step_k/set_k（Lua local 可见性＝定义在后则编译成全局引用，运行 nil 调用崩）。
+-- ===================== GUI 事件（加载期注册、两参、不带 filters；分派序＝契约：
+-- 顶栏入口钮按名拦截（无 tags）必须排 tags 归属守卫之前，其余 tags 面顺序即行为） =====================
+-- ⚠ 前向声明：on_gui_click 内调用 step_k/set_k（Lua local 可见性＝定义在后则编译成全局引用，运行 nil 调用崩）
 local step_k, set_k
+
+-- 重建右栏共用前置/后置（step_k/set_k 两入口取数与重建同形＝防漂移收口；中段语义各异不合并）
+local function k_draft_prepared(player)
+    local frame = player.gui.screen[SHOP_FRAME]
+    if not frame or not frame.valid then
+        return nil
+    end
+    local u = ui_of(player)
+    local node = GameCoinNodes.by_id[u.sel]
+    if not node then
+        return nil
+    end
+    local deal = deal_of(node)
+    if not deal then
+        return nil
+    end
+    return frame, u, deal, ledger()
+end
+
+local function rebuild_right_column(frame, player, map)
+    local insp = frame['gcs_main'] and frame['gcs_main']['gcs_insp']
+    if insp and insp.valid then
+        insp.clear()
+        build_inspect(player, insp, map)
+    end
+end
+
+step_k = function(player, delta)
+    local frame, u, deal, map = k_draft_prepared(player)
+    if not frame then
+        return
+    end
+    -- 基准＝数值草稿否则下限档；结果不钳上下限（越界由预览如实表达、buy 拒单兜底）
+    local base = (type(u.k_sel) == 'number') and u.k_sel or deal.pay
+    u.k_sel = base + delta
+    u.k_bad = false
+    rebuild_right_column(frame, player, map)
+end
+
+set_k = function(player, preset)
+    local frame, u, deal, map = k_draft_prepared(player)
+    if not frame then
+        return
+    end
+    local bal = balance_of(map, player.name)
+    local nk
+    if preset == 'min' then
+        nk = deal.pay
+    elseif preset == 'all' then
+        -- 如实取余额（bal<下限时落 bal）：所见即所输，点击被 buy 拒（NO_MONEY），不偷偷抬到下限
+        nk = bal
+    else
+        nk = tonumber(preset) or deal.pay
+    end
+    u.k_sel = nk
+    u.k_bad = false
+    rebuild_right_column(frame, player, map)
+end
+
 local function on_gui_click(event)
     local element = event.element
     if not element or not element.valid then
         return
     end
-    -- 顶栏入口按钮（报批单 R4 §2.2）：按名寻址（无 tags，须在下方 tags 守卫之前拦截），点一下开/关面板
+    -- 顶栏入口按钮（gui.lua 建、无 tags）：按名寻址开/关面板。此分支必须在 tags 守卫之前。
     if element.name == 'game_coin_shop_top_button' then
         local player = game.get_player(event.player_index)
         if not (player and player.valid) then
@@ -1022,7 +973,7 @@ local function on_gui_click(event)
         u.cat = tags.gcs_cat
         u.filter = 'all'
         u.sel = chain_items[cat_chains[u.cat][1]][1].id
-        u.k_sel = nil   -- 换类＝选中件复位到链首，草稿同步复位（与换件同纪律：不同件下限各异）
+        u.k_sel = nil   -- 换类＝选中件复位链首、草稿复位（不同件下限各异，带旧 K 无意义）
         M.refresh(player)
         return
     end
@@ -1036,7 +987,7 @@ local function on_gui_click(event)
         local u = ui_of(player)
         if u.sel ~= tags.gcs_select then
             u.sel = tags.gcs_select
-            u.k_sel = nil   -- 换件＝草稿复位（build_inspect 钳形回填新件下限；不同件下限各异，带旧 K 无意义）
+            u.k_sel = nil   -- 换件＝草稿复位（下限档随件变）
             refresh_selection(player)
         end
         return
@@ -1050,8 +1001,8 @@ local function on_gui_click(event)
         return
     end
     if tags.gcs_buy then
-        -- 整付（ECON-IMPL2A）：K＝检视台当前草稿（build_inspect 已钳形/文本期未钳＝buy 内闸兜底）；
-        --   文本非法态（k_bad）下单＝如实送 0 枚被拒（K_SMALL），不偷偷回落成下限档成交（所见即所买）。
+        -- 文本非法态下单＝如实送 0 枚 ⇒ BAD_AMOUNT 拒（所见即所买，不偷偷回落下限档成交）；
+        -- 合法草稿＝当前 K。
         local u2 = ui_of(player)
         M.buy(player, tags.gcs_buy, u2.k_bad and 0 or u2.k_sel)
         M.refresh(player)
@@ -1059,91 +1010,12 @@ local function on_gui_click(event)
     end
 end
 
--- K 步进（±1 枚）：以检视台当前草稿为基准钳到 [deal.pay, bal]；文本非法＝视为草稿不动、标记清除后回钳。
-step_k = function(player, delta)
-    local frame = player.gui.screen[SHOP_FRAME]
-    if not frame or not frame.valid then
-        return
-    end
-    local u = ui_of(player)
-    local node = GameCoinNodes.by_id[u.sel]
-    if not node then
-        return
-    end
-    local deal = deal_of(node)
-    if not deal then
-        return
-    end
-    local map = ledger()
-    local bal = balance_of(map, player.name)
-    local base = (type(u.k_sel) == 'number' and u.k_sel >= deal.pay) and u.k_sel or deal.pay
-    local nk = base + delta
-    if nk > bal then
-        nk = bal
-    end
-    if nk < deal.pay then
-        nk = deal.pay
-    end
-    u.k_sel = nk
-    u.k_bad = false
-    local insp = frame['gcs_main'] and frame['gcs_main']['gcs_insp']
-    if insp and insp.valid then
-        insp.clear()
-        build_inspect(player, insp, map)
-    end
-end
-
--- K 预设档（min/5/10/all）：all＝余额（<下限也如实设，拒单在 buy）；其余钳 [deal.pay, bal]。
-set_k = function(player, preset)
-    local frame = player.gui.screen[SHOP_FRAME]
-    if not frame or not frame.valid then
-        return
-    end
-    local u = ui_of(player)
-    local node = GameCoinNodes.by_id[u.sel]
-    if not node then
-        return
-    end
-    local deal = deal_of(node)
-    if not deal then
-        return
-    end
-    local map = ledger()
-    local bal = balance_of(map, player.name)
-    local nk
-    if preset == 'min' then
-        nk = deal.pay
-    elseif preset == 'all' then
-        nk = math.max(deal.pay, bal)
-    else
-        nk = tonumber(preset) or deal.pay
-    end
-    if bal < deal.pay then
-        -- 余额低于下限：如实取余额（面板可点、点击被 buy 拒＝真实下单路径唯一真值源，UI 不另立判定）
-        nk = bal
-    elseif nk > bal then
-        nk = bal
-    end
-    if nk < deal.pay and bal >= deal.pay then
-        nk = deal.pay
-    end
-    u.k_sel = math.floor(nk)
-    u.k_bad = false
-    local insp = frame['gcs_main'] and frame['gcs_main']['gcs_insp']
-    if insp and insp.valid then
-        insp.clear()
-        build_inspect(player, insp, map)
-    end
-end
-
--- K 输入框实时校验＋预览（ECON-IMPL2A；加载期两参注册、零新增 Token）。
--- ⚠ 取值不递归深层：直接消费 event.element（引擎给源控件）＋tags 判定，不 player.gui[名] 寻址（SKILL 硬约束）。
---   整枚解析＝tonumber＋floor(num+0.5)（round-half-up，版本无关写法：'6'→6、'6.9'→7、'-1'→钳 0、'abc'/''→非法；
---   不用 string.format('%d')——其取整行为随 Lua 版本漂移，Factorio 内嵌 5.2 与静态尺 5.4 不同形，禁踩）。
---   文本非法（空/非数字）＝k_bad 标记＋预览行更新，不动草稿 K 值（拒单闸唯一在 M.buy）。
---   超余额＝如实预览 k_over（所见即所输，不硬钳），点击被 buy 拒。
---   节流（放权项·依据）：不防抖——text_changed 只在字符实变时触发、活刷新面＝预览行＋下单钮两控件、
---   成本远低于一次 refresh_selection（既有惯例），加计时器＝新增 Token 注册面（禁区）。
+-- K 输入框实时校验＋活刷新。取值直接消费 event.element（引擎给源控件），不 player.gui[名] 反查。
+-- 整枚解析＝tonumber＋floor 相等判定：不用 string.format('%d')——其取整行为随 Lua 版本漂移
+-- （Factorio 内嵌 5.2 与静态尺 5.4 不同形）；小数/非数/NaN 一律非法（k_bad），不静默四舍五入。
+-- 合法＝max(0, num) 落草稿、不钳上下限（所见即所输；负数整枚 floor 相等⇒落 0）。
+-- 活刷新只改预览行＋下单钮 caption 两控件、不重建右栏：重建＝输入框失焦＝打字中断；
+-- 面成本远低于一次 refresh_selection，无需防抖（text_changed 只在字符实变时触发；加计时器＝新增注册面）。
 local function on_gui_text_changed(event)
     local element = event.element
     if not element or not element.valid then
@@ -1167,17 +1039,14 @@ local function on_gui_text_changed(event)
         return
     end
     local deal = deal_of(node)
-    local raw = element.text
-    local num = tonumber(raw)
+    local num = tonumber(element.text)
     if not num or num ~= num or num ~= math.floor(num) then
-        -- 非数/NaN/小数＝非法（需整枚）。不静默四舍五入：预览 K 与框内文本必须一致（所见即所输）。
         u.k_bad = true
     else
         u.k_bad = false
         u.k_sel = math.max(0, num)
     end
-    -- 活刷新预览行＋下单钮 caption（不重建整个右栏：输入框持焦点，重建＝打字中断＝体验坏；
-    --   逐控件引用走字面量逐级路径 insp→gcs_ibody→（build_inspect 内 body 直属子；SKILL：深层不递归）。
+    -- 逐控件引用走字面量逐级路径 frame→gcs_main→gcs_insp→gcs_ibody（深层不递归）
     local insp = frame['gcs_main'] and frame['gcs_main']['gcs_insp']
     if not (insp and insp.valid) then
         return
@@ -1194,8 +1063,7 @@ local function on_gui_text_changed(event)
     local bal = balance_of(map, player.name)
     local spent = map.game_coin_spent[player.name] or {}
     local spent_k = spent[node.id] or 0
-    local value = GameCoinNodes.get_item_value(node.item)
-    local k_pd = (not u.k_bad and deal and type(u.k_sel) == 'number' and u.k_sel >= deal.pay) and M.paid_deal(u.k_sel, value) or nil
+    local k_pd = k_deal_preview(u, deal, u.k_sel, GameCoinNodes.get_item_value(node.item))
     local pv_ls, pv_ok = k_preview_ls(u, deal, u.k_sel, k_pd, spent_k, bal)
     pv.caption = pv_ls
     pv.style.font_color = pv_ok and GREEN or ORANGE
@@ -1204,7 +1072,7 @@ local function on_gui_text_changed(event)
         if not deal then
             buy.caption = { 'amap.game_coin_buy1_na' }
         elseif u.k_bad then
-            -- 钮面＝非法输入话术（与预览行同句）：点击送 0＝BAD_AMOUNT 拒——钮讲什么、点了就拒什么。
+            -- 钮面＝非法输入话术（与预览行同句）：点击送 0＝BAD_AMOUNT 拒——钮讲什么、点了就拒什么
             buy.caption = { 'amap.game_coin_k_bad' }
         elseif pv_ok then
             buy.caption = { 'amap.game_coin_buy_k', u.k_sel, k_pd.qty, k_pd.change }
@@ -1214,7 +1082,7 @@ local function on_gui_text_changed(event)
     end
 end
 
--- ESC/关闭：本 frame 无遮挡恢复项；若引擎未销毁则补销毁，重开走 open_or_refresh 重建，全程不报错。
+-- ESC/关帧：若引擎尚未销毁则补销毁（幂等）；重开走 open_or_refresh 全重建。
 local function on_gui_closed(event)
     local element = event.element
     if not element or not element.valid then
@@ -1233,23 +1101,11 @@ local function on_gui_closed(event)
     end
 end
 
--- 命令入口：/shop 开/刷面板（无 admin 门槛；game.player＝打命令的玩家，SKILL 契约 :53；RCON 场景为 nil⇒无操作）。
-commands.add_command('shop', { 'amap.game_coin_cmd_help' }, function()
-    local player = game.player
-    if not player or not player.valid then
-        return
-    end
-    M.open_or_refresh(player)
-end)
-
 Event.add(defines.events.on_gui_click, on_gui_click)
 Event.add(defines.events.on_gui_closed, on_gui_closed)
--- ECON-IMPL2A 整付 K 输入实时预览（加载期两参注册、不带 filters；同事件已有他模块注册先例＝comfy_panel/admin.lua:805，
---   event_core 多播安全，零新增 Token 编号面）。
 Event.add(defines.events.on_gui_text_changed, on_gui_text_changed)
 
--- 载入取证行（身份自证，R2 同款管线：log 进 factorio-current.log。ECON-IMPL 锚＝xp_cost=1 xp_gain=15：
---   13:5x 重锚问答裁定「同步降到 1 枚＝15 经验」覆盖 A 票 150 锚；本行读数＝本票身份自证）
+-- 载入取证行（模块身份自证锚：读数＝frame 名/节点数/兑换率）
 log('[game_coin_shop] loaded frame=' .. SHOP_FRAME .. ' nodes=' .. tostring(#GameCoinNodes.list) .. ' xp_cost=' .. XP_COST_COINS .. ' xp_gain=' .. XP_GAIN_AMOUNT)
 
 return M

@@ -38,7 +38,7 @@ Global.register(
 
 local Public = {}
 
--- 注入 RPG 引用给 spells 模块，避免运行时 require（Factorio 禁止）
+-- 注入 RPG 引用给 spells 模块
 Spells.set_rpg_ref(Public)
 
 Public.points_per_level = 5
@@ -243,7 +243,7 @@ function Public.set(key)
     end
 end
 
---- Toggle debug - when you need to troubleshoot.
+--- Toggle debug.
 function Public.toggle_debug()
     if this.rpg_extra.debug then
         this.rpg_extra.debug = false
@@ -254,7 +254,7 @@ function Public.toggle_debug()
     return this.rpg_extra.debug
 end
 
---- Toggle debug - when you need to troubleshoot.
+--- Toggle debug.
 function Public.toggle_debug_one_punch()
     if this.rpg_extra.debug_one_punch then
         this.rpg_extra.debug_one_punch = false
@@ -265,7 +265,7 @@ function Public.toggle_debug_one_punch()
     return this.rpg_extra.debug_one_punch
 end
 
---- Debug only - when you need to troubleshoot.
+--- Debug only.
 ---@param str <string>
 function Public.debug_log(str)
     if not this.rpg_extra.debug then
@@ -311,7 +311,6 @@ function Public.enable_mana(value)
     return this.rpg_extra.enable_mana
 end
 
---- This should only be enabled if wave_defense is enabled.
 --- It boosts the amount of xp the players get after x amount of waves.
 ---@param value <boolean>
 function Public.enable_wave_defense(value)
@@ -504,8 +503,7 @@ function Public.set_new_spell(tbl)
     end
 end
 
---- This rebuilds all spells. Make sure to make changes on_init if you don't
---  want all spells enabled.
+--- This rebuilds all spells.
 function Public.rebuild_spells(rebuild)
     local spells = this.rpg_spells
 

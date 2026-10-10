@@ -1,10 +1,5 @@
 -- control.lua
 -- 场景入口
---
--- 原则：
---   1. 本文件是唯一可含事件 filters 的文件
---   2. 可开关模块通过 config.lua 决定是否加载（替代注释开关）
---   3. 核心基础设施（utils/chatbot/commands）始终启用
 
 -- 生命周期与调试开关
 require 'utils.data_stages'
@@ -95,15 +90,14 @@ if config.map.amap_tank.enabled then
 end
 
 -- =============================================================================
--- 更多模块（RPG，需在地图后加载）
+-- 更多模块（RPG）
 -- =============================================================================
 if config.modules.rpg.enabled then
     require 'modules.rpg.main'
 end
 
 -- =============================================================================
--- 顶栏按钮顺序（必须在所有按钮模块之后加载，否则玩家加入时按钮未创建完、
--- 重排会漏掉，按钮从末尾闪现到正确位置）
+-- 顶栏按钮顺序
 -- =============================================================================
 if config.gui.top_button_order.enabled then
     require 'utils.top_button_order'
@@ -111,7 +105,7 @@ end
 
 
 -- =============================================================================
--- QA headless 自检钩子（默认关闭；qa/Run-TankHeadlessCase.ps1 经 config 变体启用）
+-- QA headless 自检钩子
 -- =============================================================================
 if config.debug.instance_selfcheck and config.debug.instance_selfcheck.enabled then
     require 'qa.instance_selfcheck'
@@ -130,17 +124,7 @@ if _DUMP_ENV then
     require 'utils.dump_env'
 end
 
--- =============================================================================
--- DSC-F3（消 DSC-V2A 红牌 1）：全库加载序最后一发 Token.register 的落点 —— 本文件是 require 的根，
--- 所以本行之后不可能再有别的注册 ⇒ 这一发拿到的号比存量用过的任何号都大。
--- 为什么要有这一格：Token.register 返回的整数＝本 VM 加载顺序的纯函数（utils/token.lua:5/18-20，
--- 无持久化无恢复），而该整数被当数据写进存档（utils/task.lua:110-116 ⇒ storage.callbacks.func_token）。
--- 新注册插在加载序中间 ⇒ 其后所有号 +1 ⇒ 存量在途待办解到"前一个函数"上（DSC-V2A §1.2）。
--- 上面 qa.*／utils.dump_env 两段在本配置下不加载、且实测其文件内零 Token.register ⇒ 不影响"最后一发"。
--- 执行体留在归属模块：maps/amap/tianfu_time_skill.lua 末 Public.arm_exec_handler；
--- 号写回该模块的 Public.arm_exec_token 给它自己的调用点读（本文件不揣业务逻辑）。
--- 不写任何旧档迁移/清洗/重映射（⛔ 铁律）。
--- =============================================================================
+-- 执行体留在归属模块：maps/amap/tianfu_time_skill.lua 末 Public.arm_exec_handler。
 if config.map.amap_main.enabled then
     local Token = require 'utils.token'
     local TianfuTimeSkill = require 'maps.amap.tianfu_time_skill'

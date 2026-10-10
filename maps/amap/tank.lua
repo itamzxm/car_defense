@@ -30,13 +30,10 @@ local car_name = {
 }
 
 local car_items = {
-    -- ['defender-capsule'] = 100,
-   --  ['power-armor-mk2'] = 1,
     ['gun-turret'] = 16,
     ['firearm-magazine'] = 240,
     ['stone-wall'] = 144,
     ['burner-mining-drill'] = 34,
-    -- ['electric-mining-drill'] = 8,
     ['stone-furnace'] = 20,
     ['steam-engine'] = 2,
     ['boiler'] = 1,
@@ -142,11 +139,9 @@ local function item_build_car(player)
         player.print({"", "[color=0, 255, 200]", {"amap.world14_coin_bonus", bonus_coins}, "[/color]"})
       end
       
-      -- 不再 return，继续执行下方通用物资发放
     end
 
     -- 车载开局物资钩子：由世界框架按世界提供（部分世界仅发战斗物资 + 金币）。
-    -- 返回 true 表示已处理，跳过下方通用物资循环；其它世界保持原逻辑不变。
     local car_hook = World.get_field(map.world, 'on_car_placed')
     local car_handled = false
     if car_hook then
@@ -242,25 +237,6 @@ local function item_build_car(player)
         player.print({"", "[color=255, 215, 0]", {"magic_wood.world_13_reward_chest"}, "[/color]"})
     end
 
-    -- ===== 局外成长·节点发放段（施工报批单 R2；ECON-IMPL 2026-10-08 商店模型重做）=====
-    -- 世界无关统一段，置于本函数全部既有发放（世界14特判、on_car_placed 钩子分支、通用循环、
-    --   世界 3/7/10/13/12 特判与各奖励段）走完之后的函数出口前。实查 item_build_car 无早退 return、唯一出口
-    --   即此处 end ⇒ 正常放车（三处调用点）必经本段；first_build_car 置位在调用侧，
-    --   每局每人只发一次 ⇒ 当局放车后新购层不追发，天然满足。
-    -- 账本（diff.lua reset_table＋shop 成交回填）：map.game_coin_nodes[玩家名][id]＝已购次数（层数，整型永久）；
-    --   map.game_coin_spent[玩家名][id]＝该件累计实付枚数（解锁判定源）；
-    --   map.game_coin_granted[玩家名][id]={items,gold}＝该件成交时定格的累计货账（ECON-IMPL2A 整付）。
-    -- 新公式（ECON-IMPL2A 整付裁决，制作人 2026-10-08 19:5x「B是正确的算法」）：每局汽车包＝Σ 货账累计值
-    --   （items 件本体＋gold 找零金币入 coin）。货账＝历史成交定格（每次购买所得随自选 K 不同，
-    --   requirements.md 要点 4「账本记累计值」、人工调价不回改）＝发放唯一真值源，本段不再按现价重派生。
-    --   （旧 ECON-IMPL 分次版＝store_deal(现价)×层数：固定单次档时与货账累计逐值恒等——每层成交即按当次价
-    --    定格 1 层货，累计＝floor(价×层数)…整付后 K 任意，仅当次价派生不再成立，故收口到货账。）
-    --   取价失败/成交前的旧形状无货账键⇒该节点不发（or {} 后 items 缺＝0；⛔铁律零迁移，消费点 nil 兜底）。
-    -- 双保险（新语义同源）：本级层数>0 且 prev 件「累计实付满 10 枚」才发本级——
-    --   正常路径 M.buy 已挡（prev 未满不入本级账），本段再挡直改账本的注入形状（孤儿注入不发）。
-    --   ⚠ 判定源用 spent 表（＝解锁唯一真值），不是旧「prev 层数≥1」：注入 prev 层数 1 但累计 1 枚 <10 时本级不发。
-    -- 同物品累计合并后一次 insert（coin 同规）；封顶 MAX_GRANT_PER_ITEM 对每物品名生效。
-    -- 段内只读表＋insert：无随机、不读引擎时间/客户端本地状态、不 chat/print；返回值处理照本函数既有惯例。
     local gcn = diff.game_coin_nodes
     local purchased = map.game_coin_nodes and map.game_coin_nodes[player.name]
     if gcn and purchased then
@@ -281,10 +257,6 @@ local function item_build_car(player)
                 end
             end
         end
-        -- 发放自证行（ECON-IMPL）：本段实发逐件（＝截断后 insert 真值）进服务器日志＝对账主判据。
-        --   运行期 log 先例＝本目录 tianfu_time_skill.lua:635 [BA-GHOST]；不 chat/print、不改引擎状态。
-        --   背包容量截断（insert 溢出即丢）与既有天赋/塔防链后续消耗（auto_put_turret 抽弹匣入塔等）不改写本行——
-        --   本行＝发放段决策真值；客户端背包与日志差值属既有行为面（UAT 对账时逐件登记归因）。
         local parts = {}
         for give_name, give_count in pairs(give) do
             if give_count > gcn.MAX_GRANT_PER_ITEM then
@@ -364,11 +336,6 @@ local function check_silo_and_car_status()
         else
             game.print({'amap.ready_to_reset'}, {255, 0, 0})
         end
-        -- 重开倒计时置位＝强制结算一发游戏币（制作人裁定：本局新达到的波数最迟在
-        -- 倒计时开始时刻到账）。此刻 WD.get('wave_number') 仍是本局最终值——唯一清零点
-        -- 在倒计时走完后 game_over→Reset_map（main.lua:538→wave_defense/table.lua:366），
-        -- map.world 也仍是刚结束这局的世界号（改写在 game_over :741-755），这一刀正好入账。
-        -- 只在「本次真的把状态从非 3 置为 3」的本分支里发一次广播（:299 分支门控），不刷屏。
         local coin_earned = diff.settle_game_coin()
         if coin_earned > 0 then
             game.print({'amap.game_coin_notice', coin_earned})
@@ -543,9 +510,6 @@ local function on_player_build_entity(event)
 
     local surface = entity.surface
 
-    -- if not (surface.index == game.surfaces[this.active_surface_index].index) then
-    --     return
-    -- end
 
     if car_name[entity.name] then
         if this.tank[index] and not this.tank[index].valid then
@@ -615,7 +579,6 @@ local function on_player_build_entity(event)
 
         local unit_number = entity.unit_number
         local position = entity.position
-        -- 如果放的是坦克，并且没有放过坦克
         if car_name[entity.name] then
             if entity.name == "spidertron" then
                 this.had_sipder[index] = true
@@ -627,7 +590,6 @@ local function on_player_build_entity(event)
                 wave_defense_table.target.destructible = true
             end
         end
-        -- 如果没有放过坦克
     end
     if not this.have_been_put_tank[index] then
         if not this.silo or not this.silo.valid then
@@ -679,7 +641,6 @@ local function on_player_build_entity(event)
     end
     if entity.name == "tank" and this.tank[index].name == "car" then
         local surface = entity.surface
-        --    local entities = surface.find_entities_filtered{position=player.physical_position, radius = 15 , force = game.forces.enemy}
         local entities = surface.find_entities_filtered {
             position = player.physical_position,
             radius = 7,
@@ -796,7 +757,6 @@ local function game_over()
 
     map.sum = map.sum + 1
 
-    -- 保存投票结果，防止Reset_map清空
     local saved_vote_map_number = this.vote_map_number
 
     if this.pass == true then
@@ -820,8 +780,6 @@ local function game_over()
         end
         map.world = valid_worlds[math.random(1, #valid_worlds)]
     end
-    -- map.world=math.random(1, 9)
-    -- map.world=8
     map.rocket_diff = true
     
     for _, player in pairs(game.connected_players) do
@@ -888,12 +846,6 @@ local function on_player_mined_entity(event)
         return
     end
     local this = WPT.get()
-    -- if entities_that_earn_coins[entity.name] then
-    --     if not this.gun_turret then
-    --         this.gun_turret = {}
-    --     end
-    --     this.gun_turret[entity.unit_number] = nil
-    -- end
 
     if event.player_index then
         local player = game.players[event.player_index]
@@ -901,13 +853,11 @@ local function on_player_mined_entity(event)
         if entity.name == 'linked-chest' then
             if this.link_player[entity.unit_number].name ~= player.name then
 
-                -- game.print(player.name..'试图抢'..this.link_player[entity.unit_number].name..'的关联箱，已被扣除1000经验')
                 player.remove_item {
                     name = 'linked-chest',
                     count = 1
                 }
                 local rpg_t = RPG.get('rpg_t')
-                -- rpg_t[player.index].xp = rpg_t[player.index].xp -1000
                 this.link_player[entity.unit_number].insert {
                     name = 'linked-chest',
                     count = 1
@@ -992,7 +942,6 @@ local function on_entity_died(event)
             local distance_from_origin =(entity.position.x ^ 2 + entity.position.y ^ 2)
             if distance_from_origin >= 120 * 120 then
             if entity.type == 'unit-spawner' or entity.type == 'turret' then
-                -- 计算区块ke
                 
                 -- 检查是否已被世界8机制保存过
                 if not this.chunk_layout_data then
@@ -1071,7 +1020,6 @@ local function on_entity_died(event)
             this.whos_tank[index] = nil
             this.have_been_put_tank[index] = false
             
-            -- 销毁渲染对象（Factorio 2.0新方式）
             if this.draw_circle[index] then
                  this.draw_circle[index].destroy()
                 this.draw_circle[index] = nil
@@ -1176,7 +1124,6 @@ local function on_pre_player_left_game(event)
     local player = game.players[event.player_index]
     local this = WPT.get()
     local index = player.index
-        -- 销毁渲染对象（Factorio 2.0兼容性）
     
     
     if player.online_time <= 60 * 60 * 30 then
@@ -1206,8 +1153,6 @@ local function on_pre_player_left_game(event)
     car.disabled_by_script = true
 
 end
--- 这里可能要把无敌设置改为每35波一次
--- 上面的要检验有效性！
 
 local function clean_invalid_car()
     get_car_number()
@@ -1222,13 +1167,8 @@ local entity=event.entity
         return
     end
     local cause = event.cause
-    -- if (cause and cause.force == game.forces.player ) and event.damage_type.name=='explosion' then 
 
-    -- entity.health=event.final_damage_amount+event.final_health 
-    -- game.print('[gps=' .. entity.position.x .. ',' .. entity.position.y .. ',' .. entity.surface.name .. ']'..'检测到有人在试图炸车！')
-    -- return 
 
-    -- end
     if cause then
         if cause.valid then
             if (cause and cause.force == game.forces.player) then
@@ -1363,7 +1303,6 @@ local function on_player_respawned(event)
 
     -- 移除重生后装备栏中的所有物品
     if player.character and player.character.valid then
-        -- 清空主背包
         
         -- 清空武器栏
         local guns_inv = player.get_inventory(defines.inventory.character_guns)
@@ -1378,8 +1317,6 @@ local function on_player_respawned(event)
         end
     end
 
-    -- player.character.destructible=false
-    -- Task.set_timeout_in_ticks(60*6, no_wudi, player)
 end
 
 local function on_marked_for_deconstruction(event)
@@ -1441,7 +1378,6 @@ local function daojishi()
         return
     end
 
-    -- 创建控制投票地图窗口
     if this.reset_time <= 0 then
         game_over()
     end
@@ -1471,9 +1407,6 @@ local function check_reset_conditions()
     check_silo_and_car_status()
 end
 
-------------------------------------------------------------
--- 世界13：玩家打开关联箱时弹出连接选择 GUI
-------------------------------------------------------------
 ------------------------------------------------------------
 -- 世界14：禁止在太空平台建造石墙
 ------------------------------------------------------------
@@ -1535,17 +1468,14 @@ Event.on_nth_tick(60 * 60, function()
     if this.world_number == 1 then
         start_number=2100
     end
-    -- 如果波数小于等于10，则不执行伤害削弱
     if wave_number <= start_number then
         return
     end
     
     
     reduce_player_damage_over_time()
-end) -- 每分钟检查一次，如果波数大于10则削弱玩家阵营5%伤害
--- Event.add(defines.events.on_equipment_inserted, on_equipment_inserted)
+end) 
 Event.add(defines.events.on_player_respawned, on_player_respawned)
---Event.add(defines.events.on_entity_damaged, on_entity_damaged)
 Event.add(defines.events.on_player_mined_entity, on_player_mined_entity,{
     {filter = "type", type = 'simple-entity'},
     {filter = "type", type = 'linked-chest'},

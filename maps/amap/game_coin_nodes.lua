@@ -1,39 +1,9 @@
--- maps/amap/game_coin_nodes.lua — 局外成长·节点定义表（全量版＝工单 UAT-GC-C；制作人 2026-10-08 追加裁定：节点池＝商店（market）的全部物品）
--- 性质：纯数据表＋建表期取价校验。无 Token/Global.register、无事件注册、无世界特判、不改引擎状态；
---       节点增删只动本文件。消费点＝maps/amap/tank.lua item_build_car 尾部发放段（经 diff.lua :21 require＋:962 透传），
---       面板＝maps/amap/game_coin_shop.lua。消费侧读取面＝id/item/N/tier/chain/prev（与 R2 表形状一致）；
---       新增字段 loc/tech 为只读附加（loc＝引擎内建 locale 键组 item-name|entity-name|equipment-name，供面板按组发键；
---       tech＝所依本体科技，仅供人读与工具追溯）。旧 25 条 id（a1..j3）整体作废＝未上线无存量玩家，不做迁移（⛔铁律）。
--- 账本契约（R1 骨架，diff.lua :315-320）：map.game_coin_nodes[玩家名][节点id] = 已购层数（整数，永久累加）。
--- 语义（requirements.md 要点 3/4，冻结）：节点＝一份「每局汽车给的固定资源」增项；每购一层耗 N 枚游戏币（标称币价固定，不随市价改）；
---       每局放车时每层实发 floor(N×500 ÷ 现行单价)（最小 1 件），同节点 k 层叠发 k 份；
---       单价＝basic_markets.Public.get_item_value(item) 实时值（人工/改版调价只影响此后数量，已购层数与 N 不回改）。
--- 全量口径（2026-10-08 实算，尺可复跑）：basic_markets.lua market 15 类去重 146 件＝本表 135 条 ＋ 货架黑名单件 11 件无补给位
---       （cargo-wagon/locomotive/fluid-wagon/artillery-wagon/artillery-turret/discharge-defense-equipment/discharge-defense-remote/
---       car/tank/atomic-bomb/flamethrower-turret：在游戏内 market 货架被 blacklist 永不上架，入局外池＝绕过货架既有闸门并顶穿商店定价；
---       制作人一句话可推翻，逐件理由与补位行见 局外成长/节点清单-全量过目件.md §5）。spidertron 在黑名单且无价，不在 146 内；
---       land-mine 的黑名单行（basic_markets.lua:16）系注释＝未生效、货架可买 ⇒ 已入本表（expl2）。
--- 层级依据（制作人 2026-10-07 12:56 裁定）＝Factorio 本体科技解锁顺序：由本机官方数据文件（base+elevated-rails+quality+recycler+space-age，
---       与 qa/mod-pin.json 钉死的实机 mod 集同代）跑科技 DAG 拓扑序实算（尺＝_scratch/UAT-GC-C/tech_derive.py→tech_derived.json，
---       278 科技零环零缺前置）；链内按解锁科技拓扑序，同科技按现价升序。无凭记忆条目；仅 6 件人工补锚（证据行号注在 tech，过目件 §6）。
--- N 规则（可辩护锚）：N ＝ max(1, ceil(参考价 ÷ 500)) ⇒ 每层付出 N×500 金币购买力、到手价值 ≥ N×500−500（欠账恒小于 1 枚币），
---       且 floor(N×500÷价) ≥ 1（高价件不被「最小 1 件」兜底偷工）；参考价取跨类重复件各类最大值（bulk-inserter：logistic=32/logistic_2_0=48，
---       get_item_value 以 pairs 遍历取值不确定 ⇒ 按大值定 N 保守；调价后实发随价自动增减，N 不回改）。
--- 买满本表一遍（每件 1 层）合计＝810 枚；其中 N=1 的链首/低价档占 95 条（参考价 ≤500 一律单币）。
--- 取价断言（机制沿用 R2 报批单 §五）：建表期逐条 get_item_value~=nil ⇒ enabled；取不到记名回报（log disabled=…），不猜价、不改表结构。
 local BasicMarkets = require 'maps.amap.basic_markets'
 
--- 每物品单次发放上限（件）：防撑爆背包的自保值，发放段封顶用；超出取上限（不追加落地）。
 local MAX_GRANT_PER_ITEM = 10000
 
--- ===== ECON-IMPL（2026-10-08 制作人 15:0x 多退少补定形）：商店派生 =====
--- 本表逐条 N 字段（旧模型＝一次付清 max 币解锁一层、每层发 floor(N×500÷价)）随新模型整体弃用：
---   运行期单次付/得件/找零一律按 basic_markets 现价派生（store_deal），链结构（id/item/chain/tier/prev/loc）一字不动；
---   N 保留为只读历史参考（无消费点）。面值 F=50 金币/枚、解锁线 L=每件累计实付 10 枚——账本定稿参数。
--- 消费点：game_coin_shop.lua（购买/面板）、tank.lua item_build_car 尾部发放段。两消费点共用本函数＝单一真值源，
---   防买/发两套公式漂移（制作人亲算例＝gun-turret 64 金→付 2 枚(100)→1 塔＋36 金）。
-local FACE_VALUE = 50    -- 1 游戏币 ＝ 50 金币购买力（制作人重锚原话「游戏币价值下降10倍」）
-local UNLOCK_SPEND = 10  -- 层解锁线＝该件累计实付满 10 枚（原话「每一层最少花费10个游戏币（防止过快解锁高级物品）」）
+local FACE_VALUE = 50    
+local UNLOCK_SPEND = 10  
 
 -- store_deal(现价) → { pay=单次付(枚), paid_gold=实付金币, qty=每次得(件), change=找零(金币) }；无有效价 ⇒ nil
 function store_deal(value)
@@ -46,7 +16,6 @@ function store_deal(value)
     return { pay = pay, paid_gold = paid_gold, qty = qty, change = paid_gold - qty * value }
 end
 
--- 单次付 × 攒满解锁线所需次数（＝ceil(10/pay)）→ 该件解锁一遍的累计实付（备料尺 lead_store_calc.py 同式）
 function unlock_spend(value)
     local d = store_deal(value)
     if not d then
@@ -332,15 +301,12 @@ local by_id = {}
 local disabled = {}
 for _, node in ipairs(list) do
     by_id[node.id] = node
-    -- 建表期逐条断言可取价（basic_markets.lua :434-442，market 为装载期静态表，require 时即可取）。
-    -- 取不到 ⇒ enabled=false 并记名（不许猜价）；回报逐条点名。发放段运行期另有 qty=1 兜底（报批单 §五）。
     node.enabled = BasicMarkets.get_item_value(node.item) ~= nil
     if not node.enabled then
         table.insert(disabled, node.id .. '(' .. node.item .. ')')
     end
 end
 
--- 载入取证行（自检 2 用）：表长＋取价失败清单，落 factorio-current.log。
 log('[game_coin_nodes] loaded=' .. tostring(#list) .. ' disabled='
     .. (#disabled == 0 and 'none' or table.concat(disabled, ',')))
 

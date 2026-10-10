@@ -10,10 +10,9 @@ local BiterClass = require 'maps.amap.biter_class'
 local World = require 'maps.amap.world.framework'
 
 -- ============================================================
--- 更新2：过量杀虫惩罚系统
+-- 过量杀虫惩罚系统
 -- 玩家击杀巢穴过快（nest_kills_per_minute >= 25）时触发；每次巢穴生成事件触发一次，
 -- 按固定顺序循环施加 5 种惩罚效果之一（fire-sticker→fire-flame→lightning→裂隙→烟雾）。
--- 详见 更新2_过量杀虫惩罚扩展.md
 -- ============================================================
 local PUNISH_EFFECTS = {
   'fire-sticker', -- 1 点燃贴纸（直接作用于玩家，一次性伤害）
@@ -23,13 +22,13 @@ local PUNISH_EFFECTS = {
   'ash-cloud',    -- 5 撼地虫烟雾（玩家 24m 内随机 K 个，纯视觉）
 }
 
--- 激光科技系数：与虫子科技挂钩（CLAUDE.md 魔法伤害规则）
+-- 激光科技系数：与虫子科技挂钩
 -- final_damage = base_damage × (ammo_damage_modifier("laser")+1) / (gun_speed_modifier('laser')+1)
 local function punish_laser_coeff()
   local enemy = game.forces.enemy
   local dmg = enemy.get_ammo_damage_modifier('laser') + 1
   local spd = enemy.get_gun_speed_modifier('laser') + 1
-  if spd <= 0 then spd = 0.01 end -- 防御：避免激光射速被减到 <=0 时除零崩溃
+  if spd <= 0 then spd = 0.01 end 
   return dmg / spd
 end
 
@@ -69,7 +68,7 @@ local function punish_fire(char, entity_name, base_damage, coeff)
   char.damage(base_damage * coeff, 'enemy', 'fire')
 end
 
--- 闪电单道劈击（延迟触发，避免闭包不可序列化）
+-- 闪电单道劈击
 local punish_lightning_strike_token = Token.register(function(data)
   local surface = game.surfaces[data.surface_index]
   if not surface then return end
@@ -91,7 +90,7 @@ local function punish_lightning(char, nk, coeff)
   local center = char.position
   local K = 1 + math.floor((nk - 25) / 25)
   local strike_damage = 150 * coeff
-  local radius = 4 -- 单道劈击命中半径（可调）
+  local radius = 4 -- 单道劈击命中半径
   for i = 1, K do
     local angle = math_random() * 2 * math.pi
     local dist = math_random() * 24
@@ -107,7 +106,7 @@ local function punish_lightning(char, nk, coeff)
   end
 end
 
--- 撼地虫裂隙：按 nk 分档，原生裂隙伤害，无需自写
+-- 撼地虫裂隙：按 nk 分档，原生裂隙伤害
 local function punish_fissure(char, nk)
   local surface = char.surface
   local center = char.position
@@ -308,7 +307,7 @@ function(data)
   local active_biters = WD.get('active_biters')
   local tick = game.tick
 
-  -- 部分世界关闭「过量杀虫惩罚」（含虫群加速 buff）：经 World 配置表查表跳过，共享模块零 world_number==XX 特判
+  -- 部分世界关闭「过量杀虫惩罚」（含虫群加速 buff）：经 World 配置表查表跳过
   local wd_tbl = WPT.get()
   local nest_kill_punish_disabled = World.get_field(wd_tbl and wd_tbl.world_number, 'disable_nest_kill_punish')
 
@@ -322,7 +321,6 @@ function(data)
         force = force,
         quality="legendary"})
         if math_random(1, 500) <= nest_kills and wave_number < 1250 then
-          -- BiterClass.assign_random_class(biter)
         end
     end
 
@@ -571,7 +569,6 @@ if r < 1 then
   r = 1
 end
 local count = math.random(1, r)
---local count = 1
 local damage_dealt = 0
 for i = 1, count, 1 do
   if not simple_entities[i] then
@@ -687,10 +684,7 @@ local function spawn_unit_spawner_inhabitants(entity, cause)
     created_count = 0
   }
   
-  -- 过量杀虫惩罚（更新2）：每次巢穴生成事件触发一次
-  -- 制作人 2026-10-07 裁定（PUN-01 方案 A）：本惩罚（火/闪电/裂隙/烟雾）改为**默认关闭**，
-  -- 需世界在 World 配置表显式声明 enable_nest_kill_punish 才启用；未声明＝不触发（全场景原本就无世界声明）。
-  -- 同文件 :313/:317 的虫群加速回血 buff（bioflux-speed-regen-sticker）按制作人令**保持原样不动**。
+  -- 过量杀虫惩罚：每次巢穴生成事件触发一次
   local nk = WD.get('nest_kills_per_minute')
   local wd_tbl2 = WPT.get()
   if nk >= 25 and World.get_field(wd_tbl2 and wd_tbl2.world_number, 'enable_nest_kill_punish') then

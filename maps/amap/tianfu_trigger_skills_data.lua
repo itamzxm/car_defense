@@ -1,6 +1,4 @@
 -- tianfu_trigger_skills_data.lua
--- 触发技能冷却配置表（从 tianfu_trigger_skill.lua 抽取）：skill_id -> {time?}
--- name 字段为死代码（全库零读取）已移除；无 time 的技能在调度时走默认冷却
 
 local Data = {}
 
@@ -30,10 +28,6 @@ Data.trigger_skills = {
     },
     ['yinxuejian'] = {
     },
-    -- ['mdt'] = {
-    --     name = mdt,
-    --     time = 60 * 12
-    -- },
     ['xuebao'] = {
     },
     ['shoujiao_wuqi'] = {
@@ -83,9 +77,6 @@ Data.trigger_skills = {
     },
     ['youxia'] = {
     },
-    -- ['wanglingdajun'] = {
-    --     name = wanglingdajun
-    -- },
     ['xixue'] = {
     },
     ['bpz'] = {
@@ -151,7 +142,6 @@ Data.trigger_skills = {
     ['shuangrenjian'] = {
     },
 
-    -- ===== T3-B 新卡 =====
     ['luoduozhexuemai'] = {
         time = 20 -- 每秒最多掠夺3次（20 tick 冷却）
     },
@@ -170,7 +160,7 @@ Data.trigger_skills = {
     ['lianzhanlianjie'] = {
     },
     ['yichanzhixingren'] = {
-        time = 60 * 120 -- 抚恤冷却2分钟（复活仅10秒，无冷却可送人头循环刷金币）
+        time = 60 * 120
     },
     ['huoshuidongyin'] = {
         -- CD 逐档 {12,10,8,7,6} 秒由函数内自门控（this.huoshuidongyin_last）

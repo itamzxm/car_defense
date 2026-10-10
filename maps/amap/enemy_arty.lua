@@ -13,7 +13,6 @@ local WD = require 'modules.wave_defense.table'
 local World = require 'maps.amap.world.framework'
 -- 敌人炮台配置表
 local enemy_turret = {
-    --  [1]={name='stone-wall',worth=1,wave_number=0},
     [2] = {
         name = 'biter-spawner',
         worth = 20,
@@ -119,9 +118,6 @@ end
 -- 执行单个分批任务
 function Public.execute_batch_task(task)
     task.func(unpack(task.params))
-    -- D10：消费即清载荷——闭包 func 与 params（批量实体引用）兑现后释放，槽位本身、
-    -- task.baolei_id、current_index、#tasks 全部不动（避免 :95/#:116 的空洞与移位风险）。
-    -- 载荷全库仅此一处读（本行 task.func/task.params），grep 实证消费后无任何回看路径。
     task.func = nil
     task.params = nil
 end
@@ -207,17 +203,17 @@ ammo = {
     }
 }
 
--- 堡垒守军品质配置（参考波防系统 modules/wave_defense/biter_rolls.lua 的 calculate_quality_raffle）
+-- 堡垒守军品质配置
 -- 品质概率随波数递增：
 --   * 起始波 QUALITY_START_WAVE 时「获得任意品质」概率为 0；
 --   * 线性增长到 QUALITY_FULL_WAVE 时达到 QUALITY_MAX_CHANCE（默认满额 1.0，即此波后所有守军炮台必带品质）；
---   * 超过 QUALITY_DECAY_START 波后，精良/稀有/史诗的一部分概率逐步转移给传说（与波防 decay 一致）。
--- 各品质之间的相对比例由 quality_base_chances 决定（与波防一致）。
+--   * 超过 QUALITY_DECAY_START 波后，精良/稀有/史诗的一部分概率逐步转移给传说
+-- 各品质之间的相对比例由 quality_base_chances 决定
 local QUALITY_START_WAVE    = 300
 local QUALITY_FULL_WAVE     = 3000
 local QUALITY_DECAY_START   = 3000
 local QUALITY_DECAY_END     = 6000
-local QUALITY_MAX_CHANCE    = 1.0   -- 高波时「获得任意品质」的上限概率，可调小（如 0.6）以削弱
+local QUALITY_MAX_CHANCE    = 1.0   -- 高波时「获得任意品质」的上限概率
 
 local quality_base_chances = {
     { name = "legendary", base_chance = 0.005 },
@@ -265,7 +261,7 @@ local function compute_quality_raffle(wave_number)
     return total_quality_chance, weights
 end
 
--- 根据波数随机选择品质（参考波防 select_random_quality 的两步判定）
+-- 根据波数随机选择品质
 local function select_quality_by_chance(wave_number)
     -- 检查是否启用了品质mod
     if script.active_mods['quality'] == nil then
@@ -351,11 +347,6 @@ function Public.reset_table()
     arty_count.ammo_index = 1
     arty_count.count = 0
     arty_count.arty_check_count = 0
-    -- D7：复位必须打在真队列上——:74 `local construction_queue` 于加载期捕获表引用，
-    -- 全文件 51 处读写均走该 local；原 :349 整表替换把复位打在没人用的新表上、真表跨重开永不清。
-    -- 先原地清真队列（即 :74 的表，on_init/on_load 两条生命周期下都是运行期实际写入的那张）；
-    -- 再保留原样的 storage 侧空占位（闭包 task_data 只进真表、绝不进 storage——纯原地清会让
-    -- on_init 路径下 storage 字段与真表同体，首个自动存档序列化 func 闭包直接炸档，实测码面见施工记录-D7）。
     construction_queue.tasks = {}
     construction_queue.current_index = 1
     construction_queue.active_constructions = {}
@@ -589,7 +580,7 @@ function Public.create_cleanup_tasks(position, surface, baolei_id)
         right_bottom = {position.x + k, position.y + k}
     }
     
-    -- 分批查找实体以避免一次性加载过多数据
+    -- 分批查找实体
     local entity_types = {"unit", "tree", "simple-entity", "cliff", "land-mine", "cargo-wagon", "fluid-wagon", "chest"}
     for _, entity_type in pairs(entity_types) do
         local entities_to_remove = surface.find_entities_filtered({
@@ -684,8 +675,6 @@ function Public.create_core_building_tasks(position, surface, robot_number, fix_
                     arty_count.arty[baolei_id].baolei_id = baolei_id
                 end
 
-                -- 不再向机器人平台塞维修包和建设机器人
-                -- 原价值已折算到 baolei() 的 fix_worth，转移到黄箱战利品
                 roboport.destructible = false
 
                 arty_count.laser[#arty_count.laser + 1] = roboport
@@ -870,8 +859,7 @@ function Public.create_turret_tasks(position, surface, wave_number, baolei_id)
     end
 
     -- 价值平衡算法：跟踪每种类型累计价值，候选 = 累计价值 ≤ 最小值 + 阈值
-    -- 阈值取池中最大单次价值，保证单次选择不会让某类型领先超过一轮
-    -- 防止高价值建筑（如 artillery）独大、低价值建筑堆爆
+    -- 阈值取池中最大单次价值
     local type_values = {}
     for _, b in pairs(can_build_turret) do
         type_values[b.name] = 0
@@ -918,7 +906,7 @@ function Public.create_turret_tasks(position, surface, wave_number, baolei_id)
                 local position = construction.position
                 local surface = construction.surface
 
-                -- 获取随机品质（随波数递增，参考波防系统）
+                -- 获取随机品质
                 local quality = select_quality_by_chance(wave_number)
 
                 local turret_pos = {
@@ -935,9 +923,6 @@ function Public.create_turret_tasks(position, surface, wave_number, baolei_id)
                         direction = math.random(0, 3)*4
                     })
 
-                    -- if turret_name == 'flamethrower-turret' then
-                    --     e.direction = math.random(1, 7)
-                    -- end
 
                     if e and e.valid then
                         construction.all_thing[#construction.all_thing + 1] = e
@@ -1017,7 +1002,7 @@ function Public.create_outer_wall_tasks(position, surface, baolei_id)
     end
     
     -- 分批创建外层墙壁
-    local batch_size = 8  -- 每批创建8个外层墙壁（因为外层墙壁更多）
+    local batch_size = 8  -- 每批创建8个外层墙壁
     for i = 1, #wall_positions, batch_size do
         local batch = {}
         for j = i, math.min(i + batch_size - 1, #wall_positions) do
@@ -1077,8 +1062,6 @@ end
 local Stronghold = require 'stronghold_generation_algorithm_v2'
 
 -- 核弹发射井失去保护：堡垒被摧毁（炮塔清零/平台死亡）时，解锁其上的敌方核弹发射井。
--- 按位置查找，不依赖 stronghold 模块的 table.robot_platform 身份比对，
--- 避免发射井叠在机器人平台上导致平台无法被摧毁、发射井永久无敌的死锁。
 local function unprotect_nuke_silo(position, surface)
     if not surface or not surface.valid then
         return
@@ -1373,10 +1356,6 @@ function Public.baolei(position, wave_number, surface, cleanup_terrain, skip_cou
         all_worth = 1000
     end
 
-    -- 取消机器人平台维修包/建设机器人后，将这部分价值折算成 fix_worth
-    -- 转移到黄箱战利品（something 表），由玩家获取
-    -- 维修包单价 5（类似 gun-turret worth），建设机器人单价 10（类似 laser-turret worth）
-    -- 折算系数 0.5：保留部分价值作为战利品补偿，避免直接等额转移导致黄箱爆满
     fix_worth = fix_worth + math.floor((fix_number * 0.5 + robot_number * 1) * 0.5)
 
     local baolei_id = #arty_count.arty + 1
@@ -1460,7 +1439,7 @@ function Public.baolei(position, wave_number, surface, cleanup_terrain, skip_cou
     arty_count.baolei_creation_times[baolei_id] = game.tick
 
     if wave_number >= 2000  then
-        -- 获取随机品质（随波数递增，参考波防系统）
+        -- 获取随机品质
         local quality = select_quality_by_chance(wave_number)
         
         local e = surface.create_entity({
@@ -1477,7 +1456,7 @@ function Public.baolei(position, wave_number, surface, cleanup_terrain, skip_cou
         arty_count.fire[#arty_count.fire + 1] = 0
         arty_count.count = arty_count.count + 1
         
-        -- 将重炮添加到 all_thing 表中，以便秒杀时能正确销毁
+        -- 将重炮添加到 all_thing 表中
         if construction_queue.active_constructions and construction_queue.active_constructions[baolei_id] then
             construction_queue.active_constructions[baolei_id].all_thing[#construction_queue.active_constructions[baolei_id].all_thing + 1] = e
         end
@@ -1507,7 +1486,6 @@ local FIXED_WAVE_MIN_INTERVAL_TICKS = 60 * 60 * 30
 -- 1) initial_spawn：开局在出生点(0,0)外 min_distance 米随机点生成一个堡垒（强度 wave_strength 波）
 -- 2) 之后：每 interval_waves 波（默认100）生成一个堡垒；同时硬性保证至少每 30 分钟一座。
 --    二者共用同一个 30 分钟间隔时钟（fixed_wave_last_baolei_tick），任一种方式生成都会重置它，
---    即「100 波那次生成也算到间隔里」，不会在 100 波与 30 分钟兜底之间重复生成。
 local function handle_fixed_wave_mode(this, arty_settings)
     local surface = this.active_surface_index and game.surfaces[this.active_surface_index]
     if not surface or not surface.valid then
@@ -1519,12 +1497,11 @@ local function handle_fixed_wave_mode(this, arty_settings)
     if init_cfg and not this.fixed_wave_initial_done then
         local min_distance = init_cfg.min_distance or 150
         local strength = init_cfg.wave_strength or 100
-        -- 随机化螺旋搜索起始角度 → 满足「随机取一个点」
+        -- 随机化螺旋搜索起始角度
         this.theta_times = math.random(0, 15)
         -- 复用堡垒选点算法：以出生点(0,0)为圆心、min_distance 为初始半径螺旋搜索无冲突点
         local position = get_baolei_pos({x = 0, y = 0}, min_distance, surface, nil, false)
         if position then
-            -- 开局远处区块可能尚未生成：先同步生成目标点周边区块，确保建筑落地
             surface.request_to_generate_chunks(position, 3)
             surface.force_generate_chunk_requests()
             Public.baolei(position, strength, surface)
@@ -1541,7 +1518,7 @@ local function handle_fixed_wave_mode(this, arty_settings)
         return
     end
 
-    -- 满 30 分钟：判断是否踩中 100 波边界（按波数节点去重，读档/慢波安全）
+    -- 满 30 分钟：判断是否踩中 100 波边界
     local interval_waves = arty_settings.interval_waves or 100
     local wave_number = WD.get('wave_number') or 0
     local wave_boundary = false
@@ -1552,8 +1529,8 @@ local function handle_fixed_wave_mode(this, arty_settings)
         end
     end
 
-    -- 满 30 分钟就生成一座（保证最少每 30 分钟一座）；
-    -- 100 波边界触发时同样生成并重置间隔时钟 →「100 波生成也算到间隔里」
+    -- 满 30 分钟就生成一座
+    -- 100 波边界触发时同样生成并重置间隔时钟
     local wave_defense_table = WD.get_table()
     local target = wave_defense_table.target
     if not target or not target.valid then
@@ -1562,8 +1539,6 @@ local function handle_fixed_wave_mode(this, arty_settings)
     local position = get_baolei_pos(target.position, 120, surface, target, false)
     if position then
         -- 堡垒强度下限：与开局堡垒同档（默认 100 波）
-        -- enemy_turret 表最低门槛就是 gun-turret 的 100 波，若用 <100 的真实波数生成，
-        -- create_turret_tasks 里可选炮台列表会是空表 → math.random(1, 0) 崩溃
         local strength = math.max(wave_number, (init_cfg and init_cfg.wave_strength) or 100)
         Public.baolei(position, strength, surface)
         this.fixed_wave_last_baolei_tick = game.tick   -- 重置 30 分钟间隔（含 100 波那次）
@@ -1675,7 +1650,7 @@ local function get_new_arty()
     local position
     if is_silo_world then
         -- 世界21 熔岩之心：堡垒 y 夹逼在通道区间（arty_settings.channel_y = {上, 下}，
-        -- 负方向为"上"；世界 21 用 {CHANNEL_TOP=-480, CHANNEL_BOTTOM=-128} 保证堡垒只生成在通道内）
+        -- 负方向为"上"；世界 21 用 {CHANNEL_TOP=-480, CHANNEL_BOTTOM=-128}
         local channel_y = arty_settings.channel_y
         local clamp_y
         if channel_y then
@@ -1758,8 +1733,7 @@ local function get_new_arty()
             game.print('注意：你必须摧毁所有堡垒，才能对核弹发射井造成伤害！！', {255, 0, 0})
             return
         else
-            -- 三点堡垒 x 坐标可配置（世界21 通道半宽 64，用 -56/0/56 避开黑暗带；
-            -- 其余 silo 世界保持原 -65/0/65）
+            -- 三点堡垒 x 坐标可配置
             local x_points = arty_settings.three_points_x or {-65, 0, 65}
             for _, bx in ipairs(x_points) do
                 Public.baolei({
@@ -2013,7 +1987,7 @@ local function try_rebuild_turret(dead_entity, baolei_id)
     local original_quality = dead_entity.quality
 
     local surface = roboport.surface
-    -- 用户指定半径 5：仅在堡垒中心 5 格内找无碰撞点
+    -- 仅在堡垒中心 5 格内找无碰撞点
     local pos = surface.find_non_colliding_position(item_name, roboport.position, 5, 1, true)
     if not pos then
         log('[REBUILD] no non-colliding pos baolei_id=' .. tostring(baolei_id) .. ' item=' .. tostring(item_name) .. ' center=(' .. roboport.position.x .. ',' .. roboport.position.y .. ')')
@@ -2043,7 +2017,7 @@ local function try_rebuild_turret(dead_entity, baolei_id)
     if arty_count.neet_to_kill[baolei_id] then
         arty_count.neet_to_kill[baolei_id][#arty_count.neet_to_kill[baolei_id] + 1] = new_e
     end
-    -- 注册到对应炮台类型表（与 create_turret_tasks 一致）
+    -- 注册到对应炮台类型表
     if new_e.name == 'gun-turret' then
         arty_count.gun[#arty_count.gun + 1] = new_e
     elseif new_e.name == 'laser-turret' then
@@ -2081,9 +2055,6 @@ local function on_entity_died(event)
     local chunk_x = math.floor(position.x / 32)
     local chunk_y = math.floor(position.y / 32)
     
-    -- 为了防止反应堆正好压在区块边缘，建议覆盖反应堆可能接触到的周围区块
-    -- 反应堆大小是 5x5。这里为了保险，我们处理中心区块以及相邻的区块
-    -- 如果你想“狠一点”，可以扩大半径，比如 radius = 1 (3x3个区块)
     local radius = 1
     
     game.print({'amap.reactor_meltdown_warning'})
@@ -2102,11 +2073,11 @@ local function on_entity_died(event)
     -- 这会将地形恢复为“出厂设置”（例如：原本是草地的地方变回草地，人工岩浆消失）
     surface.request_to_generate_chunks(position, radius)
     
-    -- 强制立即执行生成请求（可选，防止出现黑色虚空等待加载）
+    -- 强制立即执行生成请求
     surface.force_generate_chunk_requests()
 
     -- 太空平台（space platform）上的核电站被摧毁时不生成堡垒
-    -- 判据沿用项目规范：entity.surface.platform 为真即处于太空图层
+    -- entity.surface.platform 为真即处于太空图层
     if not (entity.surface and entity.surface.platform) then
         local wave_number = WD.get('wave_number')
         if wave_number <= 500 then
@@ -2134,8 +2105,6 @@ local function on_entity_died(event)
         local baolei_id = arty_count.unit[unit_number]
 
         -- 炮塔死亡时尝试从黄箱补给重建（保留原品质）
-        -- 必须在 decrement 之前调用：若重建成功 number+1，紧接着 decrement-1，净变化 0
-        -- 若先 decrement 导致 number=0 触发 roboport.destructible=true，会与重建矛盾
         if REBUILDABLE_TURRETS[name] then
             try_rebuild_turret(entity, baolei_id)
         end
@@ -2211,7 +2180,7 @@ local function on_entity_died(event)
     
  
     
-    -- 批量清理arty_count.unit表中属于该堡垒的所有单位索引，避免内存泄漏
+    -- 批量清理arty_count.unit表中属于该堡垒的所有单位索引
     if baolei_id then
         for unit_number, associated_baolei_id in pairs(arty_count.unit) do
             if associated_baolei_id == baolei_id then
@@ -2220,7 +2189,7 @@ local function on_entity_died(event)
         end
     end
     local this = WPT.get()
-    -- 静态堡垒（skip_count=true）不参与动态计数，避免干扰核弹发射井状态
+    -- 静态堡垒（skip_count=true）不参与动态计数
     if not (baolei_id and arty_count.arty[baolei_id] and arty_count.arty[baolei_id].skip_count) then
         this.baolei_count = this.baolei_count - 1
     
@@ -2379,9 +2348,7 @@ local function on_robot_built_entity(event)
     end
 end
 
---Event.on_nth_tick(60*3, get_new_arty)
 Event.on_nth_tick(60 * 60, get_new_arty)
---Event.on_nth_tick(60 * 3, get_new_arty)
 Event.on_nth_tick(2000, gun_bullet)
 Event.on_nth_tick(2000, tesla_bullet)
 Event.on_nth_tick(2000, rocket_bullet)
@@ -2398,7 +2365,7 @@ local function process_construction_queue()
         return
     end
     
-    -- 每tick执行最多5个任务，避免性能问题
+    -- 每tick执行最多5个任务
     local max_tasks_per_tick = 5
     local executed_count = 0
     

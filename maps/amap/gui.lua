@@ -26,8 +26,7 @@ local CONST = {
     SPELL_FRAME = 'tianfu_gui_frame',
     TALENT_FRAME_CONTAINER = 'tianfu_frame_table',
     BTN_TIANFU = 'tianfu',
-    -- [TEMP-GCSHOP-20261010] 临时止血：局外商店顶栏入口不建（联动＝本常量被 :86/:90/:263/:330 消费）
-    -- BTN_GAME_COIN_SHOP = 'game_coin_shop_top_button',
+    BTN_GAME_COIN_SHOP = 'game_coin_shop_top_button',
     -- 标签页相关
     TABBED_PANE = 'tianfu_tabbed_pane',
     TAB_OCCUPATION_COOLDOWN = 'tab_occupation_cooldown',
@@ -84,12 +83,11 @@ Public.main_button_name = CONST.MAIN_BUTTON
 Gui.allow_player_to_toggle_top_element_visibility(CONST.MAIN_BUTTON)
 Gui.allow_player_to_toggle_top_element_visibility(CONST.BTN_TIANFU)
 Gui.allow_player_to_toggle_top_element_visibility(CONST.MAIN_FRAME)
--- [TEMP-GCSHOP-20261010] 入口按钮不建 ⇒ 其显隐/折叠注册一并停用（联动：消费 BTN_GAME_COIN_SHOP＝nil 会"table index is nil"崩加载）
--- Gui.allow_player_to_toggle_top_element_visibility(CONST.BTN_GAME_COIN_SHOP)
+Gui.allow_player_to_toggle_top_element_visibility(CONST.BTN_GAME_COIN_SHOP)
 -- 天赋按钮游戏中高频使用，折叠时始终可见
 Gui.register_always_visible_top_element(CONST.BTN_TIANFU)
 -- 局外商店入口常驻：玩家把顶栏折叠也不会把买补给的入口藏没（报批单 R4 §2.1-2）
--- [TEMP-GCSHOP-20261010] Gui.register_always_visible_top_element(CONST.BTN_GAME_COIN_SHOP)
+Gui.register_always_visible_top_element(CONST.BTN_GAME_COIN_SHOP)
 
 --[[
     辅助函数区
@@ -260,17 +258,16 @@ local function create_button(player)
     talent_button.style.right_padding = 4
 
     -- 局外商店入口按钮（报批单 R4 §2.1-3）：文字按钮与 [RPG]/天赋同栏同观感
-    -- [TEMP-GCSHOP-20261010] 临时止血：入口不建（原块整段停用，还原＝去注释前缀）
-    -- local shop_button = Gui.add_top_element(player, {
-    --     type = 'sprite-button',
-    --     name = CONST.BTN_GAME_COIN_SHOP,
-    --     caption = {'amap.game_coin_shop_btn'},
-    --     tooltip = {'amap.game_coin_entry_tip'}
-    -- })
+    local shop_button = Gui.add_top_element(player, {
+        type = 'sprite-button',
+        name = CONST.BTN_GAME_COIN_SHOP,
+        caption = {'amap.game_coin_shop_btn'},
+        tooltip = {'amap.game_coin_entry_tip'}
+    })
     -- 与天赋按钮同款：浅灰字＋左右 4px 留白
-    -- shop_button.style.font_color = {165, 165, 165}
-    -- shop_button.style.left_padding = 4
-    -- shop_button.style.right_padding = 4
+    shop_button.style.font_color = {165, 165, 165}
+    shop_button.style.left_padding = 4
+    shop_button.style.right_padding = 4
 end
 
 -- 创建统计项（带分隔线）
@@ -329,27 +326,8 @@ end
 
 -- 更新天赋按钮状态
 local function update_tianfu_button(player)
-    -- [TEMP-GCSHOP-20261010] 临时止血·联动清理：服务端自定义 GUI 随存档序列化＝存量档里残留的
-    --   旧商店入口按钮/商店面板仍会对加入的玩家显示。入口模块已停用＝其 handler 不再注册，
-    --   残留件＝死按钮＋死面板，故在此销毁（本函数每 600 tick 对在场玩家执行＝可见刷新路径）。
-    --   还原＝连同入口创建块一起 revert 本 TEMP 提交。
-    local stale = Gui.get_button_flow(player)['game_coin_shop_top_button']
-    if stale and stale.valid then
-        stale.destroy()
-    end
-    local stale_top = player.gui.top['game_coin_shop_top_button']
-    if stale_top and stale_top.valid then
-        stale_top.destroy()
-    end
-    local stale_frame = player.gui.screen['game_coin_shop_frame']
-    if stale_frame and stale_frame.valid then
-        stale_frame.destroy()
-    end
-
     -- 缺天赋按钮或缺局外商店入口都重建（add_top_element 幂等，不会长出重复按钮；报批单 R4 §2.1-4）
-    -- [TEMP-GCSHOP-20261010] 联动判据：商店入口停用后该项恒 nil＝每拍误触发重建＋nil 索引崩点，原条件＝
-    --   if not flow[BTN_TIANFU] or not flow[BTN_GAME_COIN_SHOP] then；临时态只保留天赋按钮判据。
-    if not Gui.get_button_flow(player)[CONST.BTN_TIANFU] then
+    if not Gui.get_button_flow(player)[CONST.BTN_TIANFU] or not Gui.get_button_flow(player)[CONST.BTN_GAME_COIN_SHOP] then
         create_button(player)
     end
     

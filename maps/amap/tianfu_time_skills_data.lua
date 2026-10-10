@@ -1,6 +1,4 @@
 -- tianfu_time_skills_data.lua
--- 时间技能冷却配置表（从 tianfu_time_skill.lua 抽取）：skill_id -> {time}
--- name 字段为死代码（全库零读取）已移除
 
 local Data = {}
 
@@ -27,7 +25,7 @@ Data.time_skills = {
         time = 60 * 30  -- 30秒冷却
     },
     ['mlzq'] = {
-        time = 30  -- 每 30 tick（0.5秒）一次：受伤时正常回蓝（原 60 秒一次几乎无效）
+        time = 30
     },
     ['bujiwu'] = {
         time = 60 * 60
@@ -408,7 +406,6 @@ Data.time_skills = {
         time = 60 * 6 -- 每6秒触发一次（被动自动为友方虫子施加亡语）
     },
 
-    -- ===== T3-B 新卡 =====
     ['xuexijinjie'] = {
         time = 60 -- 每秒结算「感悟」层数回复（受伤加层由 on_entity_damaged 入口）
     },
@@ -419,19 +416,19 @@ Data.time_skills = {
         time = 60 * 5 -- 每5秒刷新生命上限加成（跟随成长）
     },
     ['yuxunqi'] = {
-        time = 60 * 60 * 10 -- 每10分钟收网一次（原误填60*10=10秒，快60倍）
+        time = 60 * 60 * 10
     },
     ['chezaiduannpeng'] = {
-        time = 60 * 60 * 3 -- 每3分钟收获一次（原误填60*3=3秒，快60倍）
+        time = 60 * 60 * 3
     },
     ['qianchuanguihai'] = {
         time = 60 * 25 -- 调度下限25秒；实际间隔按品质逐档 {60,50,40,32,25} 秒自门控
     },
     ['tianshitouzi'] = {
-        time = 60 * 60 -- 每分钟资助一次（原误填60=1秒，快60倍）
+        time = 60 * 60
     },
     ['xiechoubaoku'] = {
-        time = 60 * 60 * 10 -- 每10分钟结息一次（原误填60*10=10秒，快60倍）
+        time = 60 * 60 * 10
     },
     ['shifutilian'] = {
         time = 60 * 10 -- 每10秒提炼一次
@@ -443,12 +440,11 @@ Data.time_skills = {
         time = 60 * 12 -- 调度下限12秒；实际间隔按品质逐档 {30,25,20,15,12} 秒自门控
     },
 
-    -- ===== T3-B 新卡（批3） =====
     ['jixieshi'] = {
         time = 60 * 10 -- 每10秒治疗生命值最低的召唤物
     },
     ['faxinri'] = {
-        time = 60 * 60 * 5 -- 每5分钟一次性结算击杀金币（+30%×REG）（原误填60*5=5秒）
+        time = 60 * 60 * 5
     },
     ['zhuanyun'] = {
         time = 60 -- 占位 tick（保底结算在开箱抽奖处：loot.cool/cool_with_quality）

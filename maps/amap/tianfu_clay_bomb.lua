@@ -1,5 +1,4 @@
 -- tianfu_clay_bomb.lua
--- 黏土炸弹亡语系统（从 tianfu_time_skill.lua 抽取）
 -- 独立事件闭环：njbomb 打标记（写 WPT.clay_bomb_marks）+ on_entity_died 读标记→范围激光伤害
 -- 自带事件注册，与其它技能零交互
 
@@ -39,12 +38,10 @@ local function new_print(player, text, q_idx)
     end
 end
 
--- AFK 检查、character 检查、冷却检查都由 on_tick 桶调度提前做了（与 tianfu_time_skill 一致）
 local function check_tick(player, skill, die, q_idx)
     return true
 end
 
--- 黏土炸弹（#55）：法师被动 time-skill
 -- 每6秒为玩家周围20米内随机一只友方虫子打上「亡语」标记；
 -- 该虫子死亡时，对死亡点5米内所有敌方单位造成相当于持有者当前法力值×品质系数的伤害。
 -- 标记仅记录于 WPT（this.clay_bomb_marks），不修改虫子本身属性；后一次打标覆盖前一次。
@@ -94,7 +91,6 @@ function Public.njbomb(player, q_idx)
 end
 
 -- 黏土炸弹亡语：独立 on_entity_died handler（不带 filters，内部自过滤）
--- 仅对带黏土炸弹标记的「友方虫子(unit)」生效，不改动 biter_die.lua 的既有 handler。
 local on_clay_bomb_died = function(event)
     local entity = event.entity
     if not (entity and entity.valid) then
@@ -115,7 +111,6 @@ local on_clay_bomb_died = function(event)
         return
     end
 
-    -- 取出持有者与品质后立即清除标记（防重复触发与内存泄漏）
     this.clay_bomb_marks[unit_number] = nil
 
     local player = game.get_player(data.player_index)
@@ -134,7 +129,6 @@ local on_clay_bomb_died = function(event)
     local magicka = pt.magicka or 0
     local q_idx = data.q_idx or 1
 
-    -- 最终伤害 = 当前法力值 × 品质系数（字面直读：不额外硬塞激光加成）
     local damage = magicka * COEFF_REG[q_idx]
 
     if damage <= 0 then
@@ -147,10 +141,6 @@ local on_clay_bomb_died = function(event)
         return
     end
 
-    -- 对死亡点5米内所有敌方单位造成伤害（5 ≤ 24）
-    -- 用项目统一的 EntityCache 缓存搜索：仅返回敌方 unit/turret/spawner 等带血小类，
-    -- 内部已按 health>0 过滤，不会捞回尸体/烟雾/装饰物等无血量实体，
-    -- 从根本上规避 "Entity is not entity-with-health" 崩溃。
     local enemies = EntityCache.find_entities_cached(surface, {
         position = position,
         radius = 5,

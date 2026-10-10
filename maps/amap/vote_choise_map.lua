@@ -35,11 +35,9 @@ local function create_main_button(event)
         name = main_button_name,
         caption = {'amap.next_map'}
     })
-    -- 宽度自适应内容：改 caption 后按钮自动撑到文字宽度（mod_gui_button 无 maximal_width 限制），
-    -- 长地图名（如"帝国竞技场"）会自动撑宽
-    -- 浅灰白字（顶栏统一黑底灰白字）
+    -- 浅灰白字
     b.style.font_color = {165, 165, 165}
-    -- 左右留 4px 空隙（默认继承 button 的 8px，收窄到 4px）
+    -- 左右留 4px 空隙
     b.style.left_padding = 4
     b.style.right_padding = 4
 end
@@ -55,9 +53,9 @@ local function updata_gui(player)
     local has_voted = WPT.vote_count[player.name]
 
     if has_voted then
-        -- 需求3: 如果已经投票了，就显示当前领先的地图
-        -- 并且鼠标移动上去(Tooltip)，能提示下一张地图是什么
-        -- 已投票：统一浅灰白字（顶栏黑底灰白字）
+        -- 已投票：显示当前领先的地图
+        -- Tooltip 提示下一张地图
+        -- 已投票：浅灰白字
         button.style.font_color = {165, 165, 165}
         if WPT.vote_map_number ~= nil then
             button.caption = {'amap.world_name_' .. WPT.vote_map_number}
@@ -67,10 +65,9 @@ local function updata_gui(player)
             button.tooltip = nil
         end
     else
-        -- 需求2: 如果还没有投票，按钮就显示投票下一张地图 (保持默认文案)
+        -- 未投票：按钮显示投票下一张地图（默认文案）
         button.caption = {'amap.next_map'}
         button.tooltip = {'amap.vote_tooltip'}
-        -- 默认字体色不变（浅灰白）
         button.style.font_color = {165, 165, 165}
     end
 end
@@ -110,7 +107,7 @@ local function gui_open(player)
         -- 获取当前票数，如果没有则为0
         local count = WPT.huantu_choise[map_key] or 0
         
-        -- 需求4: 投票的时候显示每个地图的票数
+        -- 投票的时候显示每个地图的票数
         -- caption 格式示例: "世界1 (3)"
         local button_caption = {'', {'amap.world_name_' .. i}, {'amap.vote_count', count}}
 
@@ -125,7 +122,7 @@ local function gui_open(player)
         button.style.font = 'default-bold'
         button.style.padding = 3
         
-        -- 如果玩家当前选的是这个，高亮显示一下（可选优化）
+        -- 玩家当前选的这张高亮显示
         if WPT.vote_count[player.name] == map_key then
             button.style.font_color = {0, 255, 0} -- 绿色代表已选
         end
@@ -161,10 +158,9 @@ local function on_gui_click(event)
     -- 简单的校验，确保点击的是地图按钮而不是其他东西
     if not tonumber(choise) then return end
 
-    -- 需求1: 已经投票的还可以再投 (改票逻辑)
+    -- 已经投票的还可以再投（改票逻辑）
     local previous_vote = WPT.vote_count[player.name]
 
-    -- 如果点击了自己已经投过的票，不做处理或者关闭窗口
     if previous_vote == choise then
         player.print({'amap.already_voted_for', {'amap.world_name_' .. choise}})
         local frame = player.gui.screen[main_frame_name]
@@ -205,7 +201,7 @@ local function on_gui_click(event)
     end
     WPT.vote_map_number = getKeyOfMaxValue(online_votes)
 
-    -- 更新所有玩家的主按钮显示，并刷新打开的投票窗口(为了即时更新票数显示)
+    -- 更新所有玩家的主按钮显示，并刷新打开的投票窗口
     for _, p in pairs(game.connected_players) do
         updata_gui(p)
         -- 如果其他玩家开着投票窗口，刷新它以显示最新票数
@@ -227,7 +223,7 @@ Gui.on_click(
         if frame ~= nil then
             frame.destroy()
         else
-            -- 需求1: 无论是否投过票，都可以打开窗口进行投票/改票
+            -- 无论是否投过票，都可以打开窗口进行投票/改票
             gui_open(player)
         end
     end

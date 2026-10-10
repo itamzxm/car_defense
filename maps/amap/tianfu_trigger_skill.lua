@@ -12,7 +12,6 @@ local Spells = require 'modules.rpg.spells'
 local biter_rolls = require 'modules.wave_defense.biter_rolls'
 local EntityCache = require 'maps.amap.entity_cache'
 local P = require 'player_modifiers'
--- T3-B：回复效果系统级加成出口（泰坦之躯）在 tianfu_time_skill 模块（time 不反向依赖本文件，无环）
 local tianfu_time_skill = require 'maps.amap.tianfu_time_skill'
 
 local Public = {}
@@ -146,29 +145,21 @@ local function deal_damage_with_floating_text(target_entity, player, damage_amou
     return true
 end
     
--- 复用 rpg/spells.lua 的规范升级函数（Public.upgrade_spell）
--- 它已正确处理两种模式：阶段升级(need_list+upgrade_list) 与 连续升级(need_times+bonus+base)
--- 旧本地副本对连续升级技能会 pairs(nil) 崩溃（spell 无 need_list 时 need_upgrade_list=nil）
--- 同时也修正了旧副本忽略 up 参数导致 up=false 查询调用也被 +1 的隐藏 bug
 local function upgrade_spell(player, object_entityName, print_name, up, q_idx)
     return RPG_spee.spells.upgrade_spell(player, object_entityName, up)
 end
 -- 触发技能表
--- 触发技能冷却配置表（已抽离至 tianfu_trigger_skills_data.lua）
 local trigger_skills = require 'maps.amap.tianfu_trigger_skills_data'.trigger_skills
 
--- T3-B 击杀金币统一出口（实现在文件末尾 T3-B 代码块；此处前向声明供既有击杀金币卡接入）
 local grant_kill_coin
 
 
 -- 辅助函数
--- T3-B 连锁反应：清算爆炸击杀后以其为中心再爆（威力50%×LOW，至多2层）
 local liansuofanying_chain_token
 local function splash_damage(surface, position, final_damage_amount, radius, no_firend_damage, player, q_idx, chain_depth)
     local create = surface.create_entity
     local damage = final_damage_amount
 
-    -- T3-B 连锁反应：学习者标记 + 当前链深（nil=首次引爆，深度1）
     local this_lsfy = TPT.get()
     local owners_lsfy = this_lsfy.skill_owners and this_lsfy.skill_owners['liansuofanying']
     local chain_enabled = owners_lsfy and owners_lsfy[player.index] and true or false
@@ -189,7 +180,6 @@ local function splash_damage(surface, position, final_damage_amount, radius, no_
             if (not no_firend_damage) or (no_firend_damage and e.force.name ~= 'player') then
                 local target_position = e.position
                 deal_damage_with_floating_text(e, player, damage * damage_distance_modifier, 'explosion')
-                -- T3-B 连锁反应：击杀→以其为中心再爆
                 if chain_enabled and base_depth < 2 and (not e.valid or (e.health and e.health <= 0)) then
                     local main_table = WPT.get()
                     local learned = main_table.tianfu_enabled[player.index]
@@ -256,7 +246,6 @@ local lose_dexterity = Token.register(function(data)
     local q_idx = data.q_idx
     local rpg_t = rpgtable.get('rpg_t')
 
-    -- 与 sxf 中加成的数值完全一致，品质系数加成，若品质降低时无法正确扣除
     local loss = math.floor(30 * COEFF_REG[q_idx or 1] + 0.5)
     if rpg_t[player.index].dexterity < loss then
         rpg_t[player.index].dexterity = 0
@@ -290,10 +279,6 @@ local function check_tick(player, skill, die, q_idx)
     
     local character = player.character
     if die or (character and character.valid) then
-        -- local surface_name = player.physical_surface.name
-        -- if surface_name ~= 'nauvis' and not surface_name:find("yiciyuan", 1, true) then
-        --     return false
-        -- end
         
         local skill_data = trigger_skills[skill]
         local nap = skill_data and skill_data.time or 60
@@ -395,7 +380,6 @@ local function relife(player, q_idx)
 
         if #entities ~= 0 then
             for k, v in pairs(entities) do
-                -- FIX-TIANFU-1：快照迭代期间前序死亡会连带销毁从属实体（五足虫→腿），
                 -- 后续实体可能已失效；die 前校验有效（迭代中实体生命周期变化是引擎正常行为）。
                 if v.valid then
                     v.die()
@@ -812,7 +796,6 @@ local function jiantazhe(player, entity, q_idx)
             name = 'explosion',
             position = entity.position
         })
-        -- splash_damage 函数需要迁移或重新实现
         local strength = math.min(rpg_t[player.index].strength, 5000)
         splash_damage(surface, entity.position, strength * 0.2 * COEFF_REG[q_idx or 1], 3, false, player)
     end
@@ -858,7 +841,6 @@ local function baot(player, entity, q_idx)
             name = 'explosion',
             position = entity.position
         })
-        -- splash_damage 函数需要迁移或重新实现
         splash_damage(surface, entity.position, rpg_t[player.index].strength * 0.25 * COEFF_REG[q_idx or 1], 3, false, player)
     end
 end
@@ -1006,9 +988,7 @@ local function willdie(player, q_idx)
         data.surface = player.physical_surface
         player.character.health = 100
         local spawn_pos = game.forces.player.get_spawn_position(main_surface)
-        -- 时间回溯的即时传送目标：玩家自己的车旁，绝不可传送到火箭发射井
         -- 优先用普通世界的 tank[index]（若它不是发射井）；否则用玩家当前所乘载具；
-        -- 再退化为 shop、出生点。任何情况下都不得退化到发射井位置。
         local target_entity
         local tank_entity = main_table.tank[index]
         if tank_entity and tank_entity.valid and tank_entity ~= main_table.silo then
@@ -1383,7 +1363,6 @@ local function zg(player, q_idx)
         return
     end
     local coin_count = ({1, 1, 2, 2, 3})[q_idx or 1]
-    -- T3-B：接入击杀金币统一出口（连战连捷/血酬宝库/发薪日）
     grant_kill_coin(player, coin_count)
 end
 
@@ -1406,7 +1385,6 @@ end
 -- 赏金猎人
 local function sangjin(player, entity, q_idx)
     if entity.name == 'biter-spawner' or entity.name == 'spitter-spawner' then
-        -- T3-B：接入击杀金币统一出口（连战连捷/血酬宝库/发薪日）
         grant_kill_coin(player, math.floor(250 * COEFF_REG[q_idx or 1]))
     end
 end
@@ -1438,7 +1416,6 @@ local function dgjx(player, q_idx)
     if math.random(1, 10) ~= 1 then
         return
     end
-    -- T3-B：接入击杀金币统一出口（连战连捷/血酬宝库/发薪日）
     grant_kill_coin(player, math.floor(5 * COEFF_REG[q_idx or 1]))
     local rpg_t = rpgtable.get('rpg_t')
     rpg_t[player.index].xp = rpg_t[player.index].xp + 1
@@ -2171,8 +2148,7 @@ local countdown_tick = Token.register(function(params)
         color = {1, 0.85, 0.2},             -- 颜色：金黄色
         scale = 1.4,                        -- 稍微加大一点字体
         alignment = "center",               -- 居中对齐
-        time_to_live = 61,                  -- 存在61 tick，略大于1秒，防止闪烁
-        -- players = {player}               -- 【修改点】删掉这一行，或者设为 nil
+        time_to_live = 61,
         -- 此时默认对该 surface 的所有玩家可见
     }
 end)
@@ -3056,7 +3032,6 @@ local function pochen_bawangqiang(player, entity, q_idx)
     if not this.pochen_bawangqiang_bonus then this.pochen_bawangqiang_bonus = {} end
     if not this.pochen_bawangqiang_bonus[player_index] then this.pochen_bawangqiang_bonus[player_index] = 0 end
     
-    -- --- 优化开始：扇形索敌逻辑 ---
     
     local player_position = player.physical_position
     local surface = player.physical_surface
@@ -3129,9 +3104,7 @@ local function pochen_bawangqiang(player, entity, q_idx)
     -- 如果筛选后没有敌人，退出
     if #enemies == 0 then return false end
     
-    -- --- 优化结束 ---
 
-    -- 检查冷却时间 (建议放在索敌之后，避免空挥浪费CD，或者放在最前面节省性能，看需求。原代码逻辑是索敌后)
     if not check_tick(player, 'pochen_bawangqiang') then
         return false
     end
@@ -3154,7 +3127,6 @@ local function pochen_bawangqiang(player, entity, q_idx)
             })
             deal_damage_with_floating_text(enemy, player, total_damage, 'physical')
              if enemy.valid and enemy.health > 0 then
-            -- 击退计算 (向量归一化已经在上面做过了，但为了代码解耦还是重新算一遍或复用)
             local k_dx = enemy.position.x - player_position.x
             local k_dy = enemy.position.y - player_position.y
             local k_dist = math.sqrt(k_dx^2 + k_dy^2)
@@ -3455,11 +3427,8 @@ end
 Public.shalujingyan = shalujingyan
 
 -- ===================================================================
--- T3-B 新卡落地（设计真值：AIOS_workspace/坦克保卫战/策划案-真树设计-v1.md §6 汇总表
---   + 策划案-天赋设计v3-B批-新卡设计.md；玩家词表：臂力/身法/法力/体格）
 -- ===================================================================
 
--- 掠夺者血脉（血线档3·击杀驱动，先例：饮血剑/破阵霸王枪）
 -- 击杀时恢复已损生命 {4,4,6,6,8}%；臂力为四维最高时掠夺量额外+50%；每秒最多掠夺3次（冷却20tick）
 Public.luoduozhexuemai = function(player, q_idx)
     if not player.character or not player.character.valid then
@@ -3481,14 +3450,12 @@ Public.luoduozhexuemai = function(player, q_idx)
     if heal_amount <= 0 then
         return false
     end
-    -- T3-B 泰坦之躯：回复效果系统级加成出口
     heal_amount = math.floor(heal_amount * tianfu_time_skill.get_heal_mult(player))
     player.character.health = math.min(current_health + heal_amount, max_health)
     new_print(player, { 'tianfu.luoduozhexuemai_over', heal_amount })
     return true
 end
 
--- 不竭之躯（血线档5·死亡否决，先例：重生/应急胶囊充能制）
 -- 致命伤时消耗1层「不竭」：恢复 {40,50,60,70,80}% 生命上限 + 2秒无敌；最多2层，每5分钟恢复1层
 Public.bujiezhiqu = function(player, q_idx)
     local this = TPT.get()
@@ -3515,7 +3482,6 @@ Public.bujiezhiqu = function(player, q_idx)
     end
     state.n = state.n - 1
     local heal_amount = math.floor(player.character.max_health * ({40, 50, 60, 70, 80})[q_idx or 1] / 100)
-    -- T3-B 泰坦之躯：回复效果系统级加成出口
     heal_amount = math.floor(heal_amount * tianfu_time_skill.get_heal_mult(player))
     player.character.health = math.min(player.character.health + heal_amount, player.character.max_health)
     player.character.destructible = false
@@ -3524,9 +3490,7 @@ Public.bujiezhiqu = function(player, q_idx)
     return true
 end
 
--- 军团号令（干T4/军团档4·红图指挥，先例：召唤空袭/贴身护卫）
 -- 臂力≥300且四维最高时，红图框选一处区域：24米内所有我方战斗无人机集结并集火该区域。冷却60秒。
--- 设计注：炮塔无法被指令调度、无人机单位级"攻速+20%"无运行时旋钮，见 T3-B 回执摩擦清单。
 local juntuanhaoling_release = Token.register(function(group)
     if group and group.valid then
         group.destroy()
@@ -3543,7 +3507,6 @@ Public.juntuanhaoling = function(player, event, q_idx)
         x = (area.left_top.x + area.right_bottom.x) / 2,
         y = (area.left_top.y + area.right_bottom.y) / 2
     }
-    -- 红图目标距离上限对齐召唤空袭（80米）
     local distance = math.sqrt((center.x - player.physical_position.x) ^ 2 + (center.y - player.physical_position.y) ^ 2)
     if distance > 80 then
         new_print(player, { 'tianfu.juntuanhaoling_too_far' })
@@ -3553,7 +3516,6 @@ Public.juntuanhaoling = function(player, event, q_idx)
         return false
     end
     local surface = player.physical_surface
-    -- 作用范围上限 24 米（开发规范硬约束）
     local robots = surface.find_entities_filtered({
         position = player.physical_position,
         radius = 24,
@@ -3585,7 +3547,6 @@ Public.juntuanhaoling = function(player, event, q_idx)
     return true
 end
 
--- 亡者征募（亡灵枝档2·敌军转化，先例：黑暗游侠/掘墓人亡语）
 -- 击杀20%概率使猎物亡灵化作战25秒，同时存在上限 {1,1,2,2,3} 只；
 -- 亡灵再次死亡时爆炸：7米内受到等同法力 20%×品质 的伤害
 local wangzhezhengmu_expire = Token.register(function(entity)
@@ -3639,13 +3600,11 @@ Public.wangzhezhengmu = function(player, entity, q_idx)
         alignment = 'center',
         scale_with_zoom = false
     }
-    -- 25秒后消散（destroy 不触发 died 事件，不引发亡语爆炸）
     Task.set_timeout_in_ticks(60 * 25, wangzhezhengmu_expire, e)
     new_print(player, { 'tianfu.wangzhezhengmu_over' })
     return true
 end
 
--- 亡者征募亡语（本文件自挂 on_entity_died，先例：tianfu_clay_bomb 自带事件注册）
 local function on_wangzhezhengmu_died(event)
     local entity = event.entity
     if not entity or not entity.valid then
@@ -3677,10 +3636,8 @@ local function on_wangzhezhengmu_died(event)
 end
 Event.add(defines.events.on_entity_died, on_wangzhezhengmu_died)
 
--- 英灵挽歌（干T5/清算档4·我方玩家死亡清算，先例：痛苦教教主/血爆）
 -- 任一玩家死亡时以其为中心 24 米清算（伤害=死者生命上限×{50,60,70,80,100}%，不波及我方），
 -- 全队移速+30%持续10秒。冷却3分钟。
--- 设计注：设计稿半径30米，按开发规范"作用范围≤24米"硬约束收口为24（回执已记）。
 local yinglingwange_speed_timeout = Token.register(function(player)
     if player and player.valid then
         P.update_single_modifier(player, 'character_running_speed_modifier', 'yinglingwange', 0)
@@ -3721,10 +3678,8 @@ Public.yinglingwange = function(player1, dead_player, dead_max_health, q_idx)
 end
 
 -- ===================================================================
--- T3-B 新卡落地（批2：平档纵深头部 17 张）
 -- ===================================================================
 
--- 连战连捷（军需档3·连杀滚雪球，先例：失心疯击杀叠层）
 -- 每次击杀 +{2%×LOW} 击杀金币产出（上限+100%）；5秒未击杀后每秒消退20%
 Public.lianzhanlianjie = function(player, q_idx)
     local this = TPT.get()
@@ -3767,9 +3722,7 @@ local function get_lianzhanlianjie_mult(player)
 end
 Public.get_lianzhanlianjie_mult = get_lianzhanlianjie_mult
 
--- 击杀金币统一出口（T3-B 军需线三卡共用）：
 --   连战连捷倍率 → 血酬宝库 20% 分流入池（上限5000）→ 发薪日延迟结算
--- 军需线三卡都未学习时按原额即时入袋（对既有击杀金币卡零行为变化）
 grant_kill_coin = function(player, amount)
     amount = math.floor(amount)
     if amount <= 0 then
@@ -3808,7 +3761,6 @@ grant_kill_coin = function(player, amount)
 end
 Public.grant_kill_coin = grant_kill_coin
 
--- 首级记功（军需档2·按猎物规格计价，先例：宰割/赏金猎人）
 -- 击杀必得 猎物生命上限 {0.2,0.3,0.4,0.5,0.8}% 的金币（单次上限500）
 Public.shoujijigong = function(player, entity, q_idx)
     if not entity or not entity.valid then
@@ -3827,11 +3779,9 @@ end
 
 -- （血酬宝库 xiechoubaoku 的利息结算函数在 tianfu_time_skill.lua——tick 桶调度按该模块查函数表）
 
--- 遗产执行人（抚恤档2·死者资产百分比+反向馈赠，先例：低阶教徒/忠实粉丝）
 -- 玩家死亡：凭空铸造其 {5,8,10,15,20}% 金币的抚恤给学习者（上限5000，不扣死者）；
 -- 死者复活后3分钟内获得 +50% 经验获取（结算式：3分钟后补发期间经验的一半）。
 -- 冷却2分钟（trigger_skills 配置表 time 驱动，UI 冷却条同步）：复活仅10秒，无冷却可"送人头"循环刷抚恤。
--- 馈赠窗口去重：同一名死者同时只保留最新一个3分钟窗口，窗口期内再次死亡作废旧窗口（防经验叠加复制）。
 local yichanzhixingren_exp_timeout = Token.register(function(data)
     local player = data.player
     if not player or not player.valid then
@@ -3874,7 +3824,6 @@ Public.yichanzhixingren = function(player1, dead_player, q_idx)
     return true
 end
 
--- 祸水东引（免伤档4·转移，先例：替身术位移/天使转嫁）
 -- 受到超过生命上限20%的单次伤害时：转嫁给20米内随机一只友方虫子（其受到同额伤害），
 -- 自己回复该伤害并获得1秒无敌。CD 逐档 {12,10,8,7,6} 秒。
 local huoshuidongyin_invul_timeout = Token.register(function(player)
@@ -3923,9 +3872,6 @@ Public.huoshuidongyin = function(player, event, q_idx)
     return true
 end
 
--- 战地壁垒（光环档2·减伤防御，先例：帝国战歌常驻/双刃剑减伤）
--- 20米内任一学习者 aura 生效：受伤玩家回复该伤害的 8%×品质（后偿式减伤，水护符同族先例）
--- 设计注：设计稿覆盖"玩家与友方单位"，友方单位无受伤后偿钩子，一期仅覆盖玩家（回执已记）。
 Public.zhandibilei_check = function(player, event)
     local this = TPT.get()
     local owners = this.skill_owners and this.skill_owners['zhandibilei']
@@ -3948,7 +3894,6 @@ Public.zhandibilei_check = function(player, event)
                 local q = (q_all[owner.name] or {}).zhandibilei or 1
                 local heal_amount = damage * 0.08 * COEFF_LOW[q]
                 -- 致死一击守卫：引擎对本击致死的伤害会把血量钳在 0，死亡判定推迟到本事件结束后；
-                -- 血量已归零说明本次为致死一击，不得回血起死回生（否则光环内角色永远打不死）。
                 if player.character and player.character.valid and player.character.health > 0 then
                     player.character.health = math.min(player.character.health + heal_amount, player.character.max_health)
                 end
@@ -3959,12 +3904,10 @@ Public.zhandibilei_check = function(player, event)
     return false
 end
 
--- 炼金配对（裂解档3·顺序融合，先例：成双成对/复制指环）
 -- 2秒内连续使用2种胶囊触发炼金融合：
 --   剧毒+减速 → 凝固毒雾（毒雾+对6米内敌人施加减速）
 --   鱼+任意胶囊 → 该胶囊效果翻倍（立即再释放一份）并返还1条鱼
 --   同种胶囊 → 再释放1份强化版
--- 设计注：状态胶囊无"×1.5"粒度，同种融合以再释放一份（≈×2）近似（回执已记）。
 local function lianjinpeidui_reapply(player, capsule_name, position)
     if capsule_name == 'poison-capsule' then
         player.physical_surface.create_entity({
@@ -4050,7 +3993,6 @@ Public.lianjinpeidui = function(player, position, item_name, q_idx)
     return false
 end
 
--- 学富五车（科研线档3·劳动全属性成长，先例：科学家每次科研+身法）
 -- 每一次完成科研，四维属性各 +{1,1,2,2,3}（永久）
 Public.xuefuwuche = function(player, q_idx)
     local gain = ({1, 1, 2, 2, 3})[q_idx or 1]
@@ -4064,13 +4006,9 @@ Public.xuefuwuche = function(player, q_idx)
 end
 
 -- ===================================================================
--- T3-B 新卡落地（批3）
 -- ===================================================================
 
--- 工兵参谋（建设⇄资源车站·按图施工，先例：召唤空袭红图/建设车材料预算）
--- 红图框选区域：沿周界自动分段建成石墙（每段消耗5块石板=原版配方，受背包材料硬约束），
 -- 每次施工最多建成 20×品质 段。冷却10分钟。
--- 设计注：设计稿"材料预算×品质"按"单次施工墙段数上限×品质（mult REG）"解读（回执已记）。
 Public.gongbingcanmou = function(player, event, q_idx)
     local area = event.area
     local center = {
@@ -4082,7 +4020,6 @@ Public.gongbingcanmou = function(player, event, q_idx)
         new_print(player, { 'tianfu.gongbingcanmou_too_far' })
         return false
     end
-    -- 限制区域大小为50x50（对齐召唤空袭）
     if area.right_bottom.x - area.left_top.x > 50 then
         area.right_bottom.x = area.left_top.x + 50
     end

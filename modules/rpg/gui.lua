@@ -32,22 +32,17 @@ local spell_info_frame_name = Public.spell_info_frame_name
 local spell_info_close_button_name = Public.spell_info_close_button_name
 local transfer_button_name = Public.transfer_button_name
 
--- D6 v2：主面板法术槽按钮（独立 uid 名，勿与法术小窗 spell1/2/3 共用——
--- 那些handler 以 spell_gui_frame_name 有效为门，小窗关闭时直接 return，复用必失效）
 local panel_spell1_button_name = Gui.uid_name()
 local panel_spell2_button_name = Gui.uid_name()
 local panel_spell3_button_name = Gui.uid_name()
 local panel_spell_button_names = {panel_spell1_button_name, panel_spell2_button_name, panel_spell3_button_name}
--- D6 v3：主面板槽位下拉框（items 与设置面板下拉框同源 = rebuild_spells() names，同索引基准）
 local panel_spell1_dropdown_name = Gui.uid_name()
 local panel_spell2_dropdown_name = Gui.uid_name()
 local panel_spell3_dropdown_name = Gui.uid_name()
 local panel_spell_dropdown_names = {panel_spell1_dropdown_name, panel_spell2_dropdown_name, panel_spell3_dropdown_name}
--- D6 v3：法术区自动施法开关（中文文字两态按钮，toggle auto_cast_enabled，不承担开弹窗副作用）
 local panel_cast_toggle_name = Gui.uid_name()
--- D6 v3.2：法术区「施法面板」按钮（只 toggle spell_gui_settings 弹窗，不写任何 rpg_t 状态）
 local panel_spell_gui_button_name = Gui.uid_name()
--- 属性分配（回退移植基线加点 UI）：四属性 ✚ 增点钮 uid（点击语义 = 花 points_left，见文件尾 handler）
+-- 属性分配：四属性 ✚ 增点钮 uid（点击语义 = 花 points_left，见文件尾 handler）
 local alloc_strength_button_name = Gui.uid_name()
 local alloc_magicka_button_name = Gui.uid_name()
 local alloc_dexterity_button_name = Gui.uid_name()
@@ -60,7 +55,7 @@ local alloc_button_names = {
 }
 
 Gui.allow_player_to_toggle_top_element_visibility(draw_main_frame_name)
--- RPG 按钮游戏中高频使用，折叠时始终可见
+-- 折叠时始终可见
 Gui.register_always_visible_top_element(draw_main_frame_name)
 
 local sub = string.sub
@@ -75,7 +70,7 @@ function Public.draw_gui_char_button(player)
     local b = Gui.add_top_element(player, {type = 'sprite-button', name = draw_main_frame_name, caption = '[RPG]', tooltip = 'RPG'})
     -- 默认浅灰白字；有未分配技能点时 update_char_button 变红提示
     b.style.font_color = {165, 165, 165}
-    -- 文字按钮宽度自适应内容；左右留 4px 空隙（默认继承 button 的 8px，收窄到 4px）
+    -- 左右留 4px 空隙
     b.style.left_padding = 4
     b.style.right_padding = 4
 end
@@ -87,7 +82,7 @@ function Public.update_char_button(player)
     end
     local button = Gui.get_button_flow(player)[draw_main_frame_name]
     if rpg_t.points_left > 0 then
-        -- 有未分配技能点：红色提示（保持）
+        -- 有未分配技能点：红色提示
         button.style.font_color = {245, 0, 0}
         button.tooltip = 'RPG'
     else
@@ -165,15 +160,13 @@ local function add_separator(element, width)
     return e
 end
 
--- ── D6 真相面板辅助（回退后：纯属性数据源，成长角标/来源行随 growth 数据源移除）──
 
--- 最终伤害区间（与 get_final_damage_modifier 同源：rng 两端取 0.10/0.35；
--- growth 回退后第二参恒传 0，保留签名兼容纯函数自检）
+-- 最终伤害区间
 local function final_damage_range(strength, g_final)
     return round(((strength - 10) * 0.10 + g_final) * 100), round(((strength - 10) * 0.35 + g_final) * 100)
 end
 
--- 经验进度比例（clamp 0~1：xp 可能越级溢出；缺级/除零兜底 0）
+-- 经验进度比例（clamp 0~1：缺级/除零兜底 0）
 local function exp_progress_ratio(xp, next_level)
     if next_level and next_level > 0 then
         return math.max(0, math.min(1, xp / next_level))
@@ -185,8 +178,6 @@ end
 Public.final_damage_range = final_damage_range
 Public.exp_progress_ratio = exp_progress_ratio
 
--- D6 v2 法术区纯逻辑：槽位解析（idx 非法/越界 → nil = 未配置或被禁用；
--- 数据源为 rebuild_spells() 的 enabled 过滤表，与设置下拉框/施法链同索引基准）
 function Public.resolve_spell_slot(spells, idx)
     if type(idx) == 'number' and spells and spells[idx] then
         return spells[idx]
@@ -194,14 +185,10 @@ function Public.resolve_spell_slot(spells, idx)
     return nil
 end
 
--- D6 v2 法术区纯逻辑：槽位 n 的切换目标值（settings.lua:54-58 同语义：
--- dropdown_select_index = dropdown_select_indexN；N 未配置时为 nil，施法链 nil-check 兜底）
 function Public.panel_spell_target_index(rpg_t, n)
     return rpg_t and rpg_t['dropdown_select_index' .. n] or nil
 end
 
--- D6 v3 纯逻辑：槽位下拉框写入（与设置面板下拉框同语义：仅接受有效正序号，
--- nil/非法序号不写回 rpg_t——"未配置"语义由按钮灰化承担）
 function Public.panel_spell_dropdown_write(rpg_t, n, selected_index)
     if rpg_t and type(selected_index) == 'number' and selected_index >= 1 and selected_index % 1 == 0 then
         rpg_t['dropdown_select_index' .. n] = selected_index
@@ -209,21 +196,15 @@ function Public.panel_spell_dropdown_write(rpg_t, n, selected_index)
     return Public.panel_spell_target_index(rpg_t, n)
 end
 
--- D6 v3 纯逻辑：自动施法开关翻转（单一真值源 auto_cast_enabled；只做取反不做分支副作用）
 function Public.panel_cast_toggle_state(state)
     return not state
 end
 
--- C 区组标题（原生 table 无 colspan：标题独立于组表之外，垂直堆叠）
--- caption 构造为纯函数（QA headless 断言用）：LocalisedString 必须用 {'', 前缀, 翻译} 组合，
--- 严禁 '前缀' .. {'key'} 字符串拼接（table 不可拼接 → 打开面板必崩，BUG-7 根因）。
+-- C 区组标题
 function Public.group_title_caption(locale_key)
     return {'', '▍', {'rpg_gui.' .. locale_key}}
 end
 
--- A5 方案二第四列：每属性「每点收益率」caption/tooltip 键构造（纯函数，QA headless 断言用，
--- 同 group_title_caption 的 BUG-7 守卫模式：LocalisedString 走组合构造，严禁字符串拼接）。
--- 数值出处（零发明）：functions.lua:608 / 673 / 688、gui.lua:924、table.lua:44（points_per_level）。
 function Public.alloc_rate_caption(attribute)
     return {'rpg_gui.alloc_rate_' .. attribute}
 end
@@ -232,8 +213,6 @@ function Public.alloc_rate_tooltip(attribute)
     return {'rpg_gui.alloc_rate_' .. attribute .. '_tooltip'}
 end
 
--- A5 方案二 v2 第四列（制作人迭代）：可见描述复用既有属性 tooltip 文案键——与悬停数值框同一段文案，
--- 拉到卡面直读；每点收益率互换进悬停。键构造纯函数供 QA 同源断言。
 function Public.alloc_desc_caption(attribute)
     return {'rpg_gui.' .. (attribute == 'magicka' and 'magic_tooltip' or (attribute .. '_tooltip'))}
 end
@@ -246,7 +225,7 @@ local function add_group_title(flow, locale_key)
     return e
 end
 
--- C/B 区组表（回退后 2 列：标签 / 主值）
+-- C/B 区组表（2 列：标签 / 主值）
 local function add_stat_table(flow)
     local t = flow.add({type = 'table', column_count = 2})
     t.style.cell_padding = 1
@@ -279,10 +258,6 @@ local function add_gui_row_value(table, caption, tooltip, width)
     return e
 end
 
--- B 区状态行（D6-T10）：4 列「标签 | 当前 | / | 上限」——当前右对齐、上限左对齐夹住 "/"，
--- 数字贴合成一组读作 "780 / 1000"（替换 v3.2 两格 150px 分离式）。
--- 当前/上限两格按 data 契约原样返回（health/shield/shield_max/mana/mana_max 由调用方挂载，
--- functions.lua 增量刷新只覆写 caption 纯数字，故 "/" 必须是独立不受契约约束的第三格）。
 -- has_value=false（无护甲护盾）：当前/上限显示占位、"/" 隐去。
 local function add_vital_row(table, label, label_tip, cur_caption, cur_tip, has_value, max_caption, max_tip)
     add_gui_row_label(table, label, label_tip, 60)
@@ -315,13 +290,13 @@ local function add_vital_row(table, label, label_tip, cur_caption, cur_tip, has_
     return cur, max_e
 end
 
--- C 区一行：标签 | 主值（回退：成长角标列随 growth 数据源移除，T3-C 行级 trace 路由同撤）
+-- C 区一行：标签 | 主值
 local function add_stat_row(table, label, label_tooltip, value)
     add_gui_row_label(table, label, label_tooltip)
     add_gui_row_value(table, value)
 end
 
--- 属性分配 ✚ 增点钮（回退移植基线 gui.lua 同名函数；name 改用 uid 路由，点击语义见文件尾 handler）
+-- 属性分配 ✚ 增点钮
 local function add_gui_increase_stat(element, attribute, player)
     local rpg_t = Public.get_value_from_player(player.index)
     local sprite = 'virtual-signal/signal-red'
@@ -405,7 +380,7 @@ local function draw_main_frame(player, location)
     inside_frame_style.padding = 0
     inside_frame_style.maximal_height = 800
 
-    -- 创建滚动面板，用于显示超出范围的内容（D6：超高内容纵向滚动兜底）
+    -- 创建滚动面板，用于显示超出范围的内容
     local scroll_pane =
         inside_frame.add {
         type = 'scroll-pane',
@@ -420,19 +395,15 @@ local function draw_main_frame(player, location)
     scroll_style.right_padding = 2
     scroll_style.top_padding = 2
 
-    --!A 身份区（D6-T10 收紧为 4 行：名 / 职业+等级同行 / 经验条 / 按钮行；
-    -- 既有元素与 tooltip 全保留，data.exp_gui 刷新契约不变）
     local head_left = scroll_pane.add({type = 'flow', direction = 'vertical'})
 
-    -- A1 玩家名（聊天色，扫读锚点）
+    -- A1 玩家名
     local player_name = head_left.add({type = 'label', caption = player.name})
     player_name.tooltip = ({'rpg_gui.player_name', player.name})
     player_name.style.font = 'default-large-bold'
     player_name.style.font_color = player.chat_color
     player_name.style.minimal_height = 24
 
-    -- A2 职业 + 等级同行（D6-T10：职业橙固定 110px 起点保证多行节奏，等级灰标签 + 暖白数字顺排；
-    -- level_limit_enabled 时 tooltip 提示上限，挂标签与数字两处）
     local class_caption = get_class(player)
     local id_row = head_left.add({type = 'flow', direction = 'horizontal'})
     local rank = id_row.add({type = 'label', caption = class_caption})
@@ -457,9 +428,7 @@ local function draw_main_frame(player, location)
     level_value.style.font_color = {255, 230, 179}
     level_value.style.vertical_align = 'center'
 
-    -- A3 经验进度条 + "当前 / 下一级"（原型 .xpbar：条与数字同行；
-    -- exp_gui 格被 main.lua 增量刷新覆写为纯数字（契约），"/ 下一级" 独立成不受契约约束的尾格；
-    -- xp=0 时条空但宽度固定布局稳定）
+    -- A3 经验进度条 + "当前 / 下一级"
     local exp_next = experience_levels[rpg_t.level + 1] or experience_levels[#experience_levels]
     local xp_table = head_left.add({type = 'table', column_count = 3})
     xp_table.style.cell_padding = 1
@@ -489,12 +458,6 @@ local function draw_main_frame(player, location)
     add_elem_stat(id_btn_table, ({'rpg_gui.settings_name'}), 150, 30, nil, ({'rpg_gui.settings_frame'}), settings_button_name)
     add_elem_stat(id_btn_table, ({'rpg_gui.transfer_name'}), 150, 30, nil, ({'rpg_gui.transfer_frame'}), transfer_button_name)
 
-    --!A5 属性分配（回退移植基线加点区：每属性 ✚ 增点钮 + 剩余属性点；点击语义见文件尾 Gui.on_click；
-    -- 自动分配下拉在设置面板（settings.lua allocate_index），升级自动分配走 functions.lua level_up，双模式兼容。
-    -- 方案二 v2（制作人迭代实装）：3 列 → 4 列，第四列 = 属性描述可见文本（复用既有 *_tooltip 文案键、
-    -- 白字 {222,222,222} 与状态行同色、允许多行、限宽 220 不溢出）；每点收益率互换进第四列悬停
-    -- （描述为主、收益率为 tooltip 补充）；「每级 +5 点」收进剩余点数两格 tooltip；
-    -- ✚ 四钮 uid/name/handler 与点击语义（左+1/右+5/Shift+左全投/Shift+右半投）零改动）
     add_separator(scroll_pane, 410)
     local alloc_title_flow = scroll_pane.add({type = 'flow', direction = 'horizontal'})
     add_group_title(alloc_title_flow, 'alloc_group_title')
@@ -508,8 +471,7 @@ local function draw_main_frame(player, location)
         add_gui_description(alloc_table, ({'rpg_gui.' .. label_key}), alloc_w1, ({'rpg_gui.' .. tip_key}))
         add_gui_stat(alloc_table, rpg_t[attribute], alloc_w2, ({'rpg_gui.' .. tip_key}))
         add_gui_increase_stat(alloc_table, attribute, player)
-        -- 第四列：描述可见 + 收益率进悬停（键构造单一真值源 Public.alloc_desc_caption /
-        -- alloc_rate_caption/tooltip，QA 同源断言）
+        -- 第四列：描述可见 + 收益率进悬停
         local rate = alloc_table.add({type = 'label', caption = Public.alloc_desc_caption(attribute)})
         rate.tooltip = {'', Public.alloc_rate_caption(attribute), '\n', Public.alloc_rate_tooltip(attribute)}
         rate.style.font = 'default-small'
@@ -519,17 +481,14 @@ local function draw_main_frame(player, location)
         rate.style.left_padding = 8
         rate.style.vertical_align = 'center'
     end
-    -- 剩余点数行：「每级 +5 点」收进两格 tooltip（Public.points_per_level 同源，table.lua:44）
     add_gui_description(alloc_table, ({'rpg_gui.points_to_dist'}), alloc_w1, {'rpg_gui.alloc_rate_per_level'})
     add_gui_stat(alloc_table, rpg_t.points_left, alloc_w2, {'rpg_gui.alloc_rate_per_level'}, nil, {200, 0, 0})
 
-    --!B 当下状态：生命/护盾/法力（D6-T10：4 列贴合行「标签|当前|/|上限」，数字读作一组；
-    -- data 引用契约与原面板一致；无护甲/无网格 → — 、空、— 交代）
     add_separator(scroll_pane, 410)
     local status_table = scroll_pane.add({type = 'table', column_count = 4})
     status_table.style.cell_padding = 1
 
-    -- B1 生命（上限格无 data 契约：刷新链只增量覆写当前值）
+    -- B1 生命
     local health_gui =
         add_vital_row(
         status_table,
@@ -543,7 +502,7 @@ local function draw_main_frame(player, location)
     )
     data.health = health_gui
 
-    -- B2 护盾（无护甲或无网格 → — —，不用 0/0 表达"无数据"；"/" 隐去）
+    -- B2 护盾
     local shield = 0
     local shield_max = 0
     local has_shield_grid = false
@@ -590,22 +549,16 @@ local function draw_main_frame(player, location)
         data.mana_max = mana_max_gui
     end
 
-    --!D 区：法术（状态行之下；enable_mana 条件；D6-T10 三行结构：标题行[▍法术|自动施法两态|施法面板] +
-    -- 3 槽[图标钮+▼角标+下拉框] + 当前法术状态行，施法机制零改动）
     if rpg_extra.enable_mana then
-        -- 现读 enabled 过滤表（不缓存旧引用）：disable_spell 等运行时变化在下次重建自动生效；
         -- names 为第二返回值（enabled 过滤名单），与设置面板下拉框/施法链同索引基准
         local spells, spell_names = Public.rebuild_spells()
         local active_idx = rpg_t.dropdown_select_index
 
-        -- 区标题行（D6-T10 三列一行：▍法术 | 「自动施法」两态开关 | 「施法面板」入口——
-        -- 原 v3.2 的全宽「施法面板」按钮行撤销，法术区 4 行收紧为 3 行）
         local spell_title_row = scroll_pane.add({type = 'table', column_count = 3})
         spell_title_row.style.cell_padding = 0
         local title_cell = spell_title_row.add({type = 'flow', direction = 'horizontal'})
         add_group_title(title_cell, 'spell_zone_title')
         local cast_on = rpg_t.auto_cast_enabled == true
-        -- v3.2 中文化：文字按钮替鱼形图标——caption 直接表达两态（开绿/关灰，沿 font_color 两态实证范式）
         local cast_btn =
             spell_title_row.add(
             {
@@ -620,10 +573,7 @@ local function draw_main_frame(player, location)
         cast_btn.style.minimal_height = 30
         cast_btn.style.maximal_height = 32
         cast_btn.style.font = 'default-bold'
-        -- D6-T9 对比度：关闭态近白浅灰（原 {150,150,160} 深底上几乎不可读），开启态绿——判据为截图级可读
         cast_btn.style.font_color = cast_on and {168, 227, 154} or {235, 232, 225}
-        -- v3.2「施法面板」按钮（D6-T10 移入标题行）：toggle spell_gui_settings 弹窗
-        -- （settings.lua 既有函数零改动复用；只开关弹窗不写任何 rpg_t 状态——弹窗内自带开关，单一真值源不变）
         local spell_panel_btn =
             spell_title_row.add(
             {
@@ -648,8 +598,6 @@ local function draw_main_frame(player, location)
             local slot_flow = spell_row.add({type = 'flow', direction = 'vertical'})
             local spell_btn
             if spell then
-                -- D6-T9 纯图标槽（v3.1 既定形态落地）：40×40 方钮无 caption，法术名进 tooltip
-                -- （原 caption=spell.name 横排宽钮废弃——名称由本 tooltip 与槽下下拉框承担）
                 spell_btn =
                     slot_flow.add(
                     {
@@ -660,7 +608,7 @@ local function draw_main_frame(player, location)
                     }
                 )
             else
-                -- 空槽/被禁用槽：灰「＋」占位（原型空槽符号），配置入口 = 本槽下方下拉框
+                -- 空槽/被禁用槽：灰「＋」占位，配置入口 = 本槽下方下拉框
                 spell_btn =
                     slot_flow.add(
                     {
@@ -678,8 +626,7 @@ local function draw_main_frame(player, location)
             spell_btn.style.minimal_height = 40
             spell_btn.style.maximal_height = 40
 
-            -- 当前施法 ▼ 角标（caption 删除后原字色高亮失效；恒定占位行保三列对齐不跳动，
-            -- 识别机制不变 = dropdown_select_index 与槽 idx 比对）
+            -- 当前施法 ▼ 角标
             local badge = slot_flow.add({type = 'label', caption = (spell and idx == active_idx) and '▼' or ''})
             badge.style.font = 'default-bold'
             badge.style.font_color = {120, 200, 120}
@@ -688,8 +635,6 @@ local function draw_main_frame(player, location)
             badge.style.minimal_height = 12
             badge.style.horizontal_align = 'center'
 
-            -- v3 槽位下拉框：改配本槽装备（items 与设置面板下拉框同源同基准；
-            -- selected_index nil 时原生回落第 1 项，不硬写回 rpg_t）
             local slot_dropdown =
                 slot_flow.add(
                 {
@@ -704,7 +649,7 @@ local function draw_main_frame(player, location)
             slot_dropdown.style.maximal_width = 120
         end
 
-        -- 当前法术状态行（施法未开启时尾追加提示；开关/面板入口均在区标题行，单一真值源）
+        -- 当前法术状态行
         local active_spell = Public.resolve_spell_slot(spells, active_idx)
         local status_caption
         if active_spell then
@@ -721,8 +666,7 @@ local function draw_main_frame(player, location)
         spell_status.style.minimal_height = 20
     end
 
-    --!C 区：能力真相（回退后 2 列行 = 标签 | 真实生效值；数据源 = 纯属性 + 天赋自身经 player_modifiers/
-    -- update_player_stats 的贡献；成长角标与 T3-C 行级溯源随 growth 数据源一并移除）
+    --!C 区：能力真相
     add_separator(scroll_pane, 410)
     local ability_table = scroll_pane.add({type = 'table', column_count = 2})
     local left_column = ability_table.add({type = 'flow', direction = 'vertical'})
@@ -740,8 +684,7 @@ local function draw_main_frame(player, location)
         round((1 + Public.get_melee_modifier(player)) * 100) .. '%'
     )
 
-    -- C2 最终伤害（随机系数区间式：公式两端取 rng=0.10/0.35，与 get_final_damage_modifier 一致；
-    -- v3.2 一击必杀并入 tooltip——它是伤害的推论不是独立数值）
+    -- C2 最终伤害
     local final_lo, final_hi = final_damage_range(rpg_t.strength, 0)
     local one_punch_part
     if rpg_extra.enable_one_punch then
@@ -756,7 +699,6 @@ local function draw_main_frame(player, location)
         ({'rpg_gui.final_damage_value', final_lo, final_hi})
     )
 
-    -- C3 一击必杀独立行已撤销（v3.2：get_one_punch_chance 收进 C2 tooltip；locale 键 one_punch_name 保留停渲染）
 
     -- C4 命中回血
     add_stat_row(
@@ -766,7 +708,7 @@ local function draw_main_frame(player, location)
         strformat('+%.1f', Public.get_life_on_hit(player))
     )
 
-    -- C5 随身机器人（LuaPlayer 专属键只读 player；'rpg' 分类口径 = (s-10)/35）
+    -- C5 随身机器人
     add_stat_row(
         combat_table,
         ({'rpg_gui.damge_robot'}),
@@ -778,7 +720,7 @@ local function draw_main_frame(player, location)
     add_group_title(left_column, 'stat_group_production')
     local production_table = add_stat_table(left_column)
 
-    -- C6 采矿速度（force + player + 1 照抄原公式防双计）
+    -- C6 采矿速度
     add_stat_row(
         production_table,
         ({'rpg_gui.mining_name'}),
@@ -786,7 +728,7 @@ local function draw_main_frame(player, location)
         round((player.force.manual_mining_speed_modifier + player.character_mining_speed_modifier + 1) * 100) .. '%'
     )
 
-    -- C7 制作速度（rpg_t.crafting_speed 已并入 modifier，不二次叠加）
+    -- C7 制作速度
     add_stat_row(
         production_table,
         ({'rpg_gui.crafting_speed'}),
@@ -802,7 +744,7 @@ local function draw_main_frame(player, location)
         round(Public.get_magicka(player) * 100) .. '%'
     )
 
-    -- 组三：行动（v3.2 组名精简，原「行动与身体」）
+    -- 组三：行动
     add_group_title(right_column, 'stat_group_body')
     local body_table = add_stat_table(right_column)
 
@@ -822,7 +764,7 @@ local function draw_main_frame(player, location)
         '+ ' .. round(player.force.character_inventory_slots_bonus + player.character_inventory_slots_bonus)
     )
 
-    -- C11 交互距离（v3.2 合并行：到达+建造——主值恒取到达值，tooltip 拆分两项不说谎）
+    -- C11 交互距离
     local reach_val = player.force.character_reach_distance_bonus + player.character_reach_distance_bonus
     local build_val = player.force.character_build_distance_bonus + player.character_build_distance_bonus
     add_stat_row(
@@ -832,7 +774,7 @@ local function draw_main_frame(player, location)
         '+ ' .. reach_val
     )
 
-    -- C12 生命上限（上限侧真相在 B 区 max_health）
+    -- C12 生命上限
     add_stat_row(
         body_table,
         ({'rpg_gui.health_bonus_name'}),
@@ -953,7 +895,7 @@ function Public.update_player_stats(player)
     rpg_t.mana_max = total_mana_max
 
     local dexterity = rpg_t.dexterity - 10
-    P.update_single_modifier(player, 'character_running_speed_modifier', 'rpg', math.min(3, round(dexterity * 0.0010, 3))) -- reduced since too high speed kills UPS.
+    P.update_single_modifier(player, 'character_running_speed_modifier', 'rpg', math.min(3, round(dexterity * 0.0010, 3))) 
     P.update_single_modifier(player, 'character_crafting_speed_modifier', 'rpg', round(dexterity * 0.015, 3)+rpg_t.crafting_speed)
     P.update_single_modifier(player, 'character_health_bonus', 'rpg', round((rpg_t.vitality - 10) * 6, 3))
     P.update_player_modifiers(player)
@@ -971,9 +913,7 @@ function Public.toggle(player, recreate)
     end
     if main_frame then
         remove_main_frame(main_frame, screen)
-       -- ComfyGui.comfy_panel_restore_left_gui(player)
     else
-      --  ComfyGui.comfy_panel_clear_left_gui(player)
         draw_main_frame(player)
     end
 end
@@ -984,21 +924,14 @@ function Public.remove_frame(player)
 
     if main_frame then
         remove_main_frame(main_frame, screen)
-       -- ComfyGui.comfy_panel_restore_left_gui(player)
     end
 end
 
 local toggle = Public.toggle
--- T3F-1 修复：本键曾直挂帧级内部函数 remove_main_frame(main_frame, screen)（首参是 LuaGuiElement），
--- 而对外调用方（trees_gui.open、真相面板 Z3 溯源）按玩家级语义传 player 单参——真实客户端在
--- Gui.set_data 内读 element.player_index 抛 "LuaPlayer doesn't contain key player_index"
--- （mock 普通表读缺失键只静默返回 nil，故仅真实客户端崩）。对外契约收敛为玩家级 API：
--- 等价 Public.remove_frame（真相面板未开时 no-op）；帧级清理仍走本文件局部双参函数，内部调用方不受影响。
 Public.remove_main_frame = function(player)
     Public.remove_frame(player)
 end
 
--- 刷新入口（D4-T6 / ④-5 刷新链末环，供 D2 选卡成功后调用）
 -- 面板开着 → toggle(player, true) 全量重建（remove+draw），数值当场更新；面板未开 → no-op 不报错。
 function Public.refresh_panel(player)
     if not player or not player.valid then
@@ -1327,8 +1260,6 @@ Gui.on_click(
     end
 )
 
--- D6 v2：主面板法术槽点击 = 切换当前法术（写法与 settings.lua:54-58 同款；
--- 体内只写索引 + 全量重建，不调用 update_spell_gui / 不碰施法链）
 local function panel_spell_click(event, n)
     local player = event.player
     if not player or not player.valid or not player.character then
@@ -1351,8 +1282,6 @@ for n = 1, 3 do
     )
 end
 
--- D6 v3：槽位下拉框变更 = 改配本槽装备（Gui.on_selection_state_changed，设置面板下拉框同款写法；
--- 体内只写 dropdown_select_indexN + 全量重建，不碰施法链/不调 update_spell_gui）
 for n = 1, 3 do
     Gui.on_selection_state_changed(
         panel_spell_dropdown_names[n],
@@ -1371,8 +1300,6 @@ for n = 1, 3 do
     )
 end
 
--- D6 v3：主面板鱼形按钮 = 自动施法开关（与 spell_gui_button_name 处理器 toggle 同语义：
--- 开启时连带补齐 enable_entity_spawn 总开关；不打开/关闭法术弹窗——弹窗配置职责已被主面板槽位下拉框覆盖）
 Gui.on_click(
     panel_cast_toggle_name,
     function(event)
@@ -1387,7 +1314,6 @@ Gui.on_click(
         local new_state = Public.panel_cast_toggle_state(rpg_t.auto_cast_enabled)
         rpg_t.auto_cast_enabled = new_state
         if new_state then
-            -- auto_skill 引擎的前置总开关必须同时补齐，否则按钮是假的（BUG-P1：只开 auto_cast_enabled 会在 main.lua auto_skill 的 enable_entity_spawn 检查处静默返回）
             rpg_t.enable_entity_spawn = true
             player.print({'rpg_settings.auto_cast_enabled_label'}, Color.success)
             player.play_sound({path = 'utility/armor_insert', volume_modifier = 0.75})
@@ -1399,8 +1325,6 @@ Gui.on_click(
     end
 )
 
--- D6 v3.2：主面板「施法面板」按钮 = toggle spell_gui_settings 弹窗（settings.lua 既有函数零改动复用：
--- 弹窗不存在则创建、存在则销毁；本 handler 只开关弹窗，不写 rpg_t 状态、不打印消息不播音效）
 Gui.on_click(
     panel_spell_gui_button_name,
     function(event)
@@ -1412,7 +1336,6 @@ Gui.on_click(
     end
 )
 
--- T3-C Z1/Z3 蓝图入口与行级溯源 handler 已随真树/蓝图面板回退移除（trees_gui.lua / tianfu_trees_data.lua 已删）
 
 Gui.on_click(
     spell_info_button_name,
@@ -1439,8 +1362,8 @@ Gui.on_click(
     end
 )
 
--- ── 属性分配（回退移植：基线 main.lua on_gui_click 的 ✚ 分配语义，改走 Gui.on_click uid 路由）──
--- 语义：左键 +1；右键 +points_per_level；Shift+左键 全部；Shift+右键 一半（>2 才生效，基线同款）。
+-- ── 属性分配 ──
+-- 语义：左键 +1；右键 +points_per_level；Shift+左键 全部；Shift+右键 一半（>2 才生效）。
 -- 每点消耗 points_left、属性 +1，非重置态累计 total；随后 update_player_stats + 面板重建刷新。
 
 -- 纯函数出口（qa/d6_panel_selfcheck.lua 消费）：本次点击实际可加点数 = min(剩余点, 请求数)，剩余点非正 → 0
@@ -1503,5 +1426,3 @@ for attribute, uid in pairs(alloc_button_names) do
     )
 end
 
---ComfyGui.screen_to_bypass(spell_gui_frame_name)
---ComfyGui.screen_to_bypass(spell_info_frame_name)

@@ -5,12 +5,12 @@ local RPG = require 'modules.rpg.core'
 local TPT = require 'maps.amap.tianfu_table'
 local tianfu_once_skill = require 'maps.amap.tianfu_once_skill'
 local tianfu_time_skill = require 'maps.amap.tianfu_time_skill'
-local tianfu_trigger_skill = require 'maps.amap.tianfu_trigger_skill'  -- 新添加
+local tianfu_trigger_skill = require 'maps.amap.tianfu_trigger_skill'
 local Public = {}
 local WPT = require 'maps.amap.table'
 local WD = require 'modules.wave_defense.table'
 local World = require 'maps.amap.world.framework'
-local TianfuQuality = require 'maps.amap.tianfu_quality'  -- 天赋品质系统 helper（方案 D）
+local TianfuQuality = require 'maps.amap.tianfu_quality'
 
 -- ===== 天赋刷新（5选1重抽）=====
 -- 首刷 TIANFU_REFRESH_BASE_COST 金币，本次选择期内每刷一次 +TIANFU_REFRESH_COST_STEP，
@@ -20,7 +20,6 @@ local TIANFU_REFRESH_COST_STEP = 5000
 
 -- ===== 天赋黑名单 =====
 -- 黑名单中的天赋：①无法在天赋选择界面被选中；②不会在周期性天赋触发函数（on_tick）中生效。
--- 如需增删黑名单，请同步修改 maps/amap/tianfu_blacklist.json 与本表。
 local tianfu_blacklist = {
     ['tls'] = '通灵术',
     ['hmds'] = '黑魔导师',
@@ -28,17 +27,7 @@ local tianfu_blacklist = {
     ['wlfs'] = '亡灵法师',
     ['wanglingdajun'] = '秽土转生',
     ['mdt'] = '魔盗团',
-    -- ★ 删除（2026-09-11 用户裁决：不平衡+机制死卡）——管家的补产目标全是熔炉配方
-    -- （铁板/铜板/石砖），begin_crafting 必败且 silent=false 每分钟弹「无法手动制作」；
-    -- 池条目/图标/品质/调度/效果函数/locale 已整卡移除，本表+json 收口：已学玩家不再触发
     ['guanjia'] = '管家',
-    -- ★ 修复（2026-08-01）：以下 3 个是"半吊子禁用"留下的废卡。
-    -- 它们已从 tianfu_categories 注释掉（意图禁用），但仍注册在 trigger_skills 表里，
-    -- 而 all_skill = time ∪ once ∪ trigger 三表并集 —— 于是「随机」职业玩家依旧能抽到、
-    -- 能学、图标/品质/locale 一应俱全，但 tianfu.lua 里**没有任何调用点**
-    -- （已实证：无 tianfu_trigger_skill.<id>( 静态调用、无 Public[var] 动态分发、
-    --   也不在 skill_owners 自建路径的 4 个天赋之列），学了永远不触发 => 白白浪费一次天赋选择。
-    -- 同类天赋 wanglingdajun 的正确做法就是"分类注释 + 进黑名单"，这 3 个漏了后半步。
     ['jiantazhe'] = '践踏者',
     ['wuqidashi'] = '电磁专家',
     ['zhiming'] = '会心一击'
@@ -127,35 +116,6 @@ local function is_gui_visible(element)
     return false
 end
 
--- ★★★ P0 根因修复（2026-08-01）：天赋抽选「不随机 / 反复出同几个」的元凶 ★★★
---
--- 旧实现是手写 LCG：
---     seed   = (seed * 1103515245 + 12345) % 2147483648
---     result = (seed % k) + 1
---
--- 两个致命缺陷（已用 Python 按 double 语义精确复刻验证，非推测）：
---  1) 浮点精度丢失：Lua 5.2 的 number 就是 C double，整数精确范围只到 2^53≈9.0e15。
---     而 seed*1103515245 最大约 2.4e18，超出 267 倍 → 乘积被舍入到 512 的倍数，
---     **结果的低 9 位二进制恒定**。实测 seed % 512 在全取值域内只有 {0, 256} 两个值。
---  2) 取低位：`seed % k` 取的恰恰就是那被抹平的低位。
---
---     实测后果（5 万次调用统计）：
---       k=2  → 返回值全是 1（覆盖 1/2）
---       k=4  → 返回值全是 1（覆盖 1/4）
---       k=8  → 返回值全是 1（覆盖 1/8）
---       k=16 → 返回值全是 1（覆盖 1/16）
---       k=132(全部天赋) → 只覆盖 33/132
---     即：只要候选池大小是 2 的幂，就 100% 抽到列表里的第一个天赋。玩家每学一个
---     天赋池子就缩小 1，必然反复经过 2/4/8/16/32/64 → 天赋选项高度重复、大量天赋
---     永远抽不到，且 5 张卡去重后经常只剩两三张。
---
--- 修复：改用 Factorio 引擎内置的 math.random。它是地图种子驱动的同步 PRNG，
--- 多人游戏下所有 peer 结果一致（无 desync 风险），质量远高于手写 LCG。
--- 本仓库 maps/amap 下已有 435 处 math.random 用法（天赋三件套自身就占 121 处），
--- 属既有标准实践，不引入新风险。
---
--- 注：main_table.random_seed 字段自此不再使用（table.lua:217 的初始化保留，
--- 无外部消费者，删除会牵动 reset_table 结构，留空表无副作用）。
 local function random_k(player_index, k)
     if type(k) ~= 'number' or k < 1 then
         return 1
@@ -175,18 +135,9 @@ function Public.reset_table()
     -- 使用 tianfu_table.lua 中的重置功能
     TPT.reset_table()
 
-    -- 重新获取表引用（虽然不应该改变，但为了安全起见）
     local this = TPT.get()
 
     -- 重新初始化技能相关数据
-    -- 注：this[_] = {} 已删除（真正的死字段：无消费者）
-    -- tianfu_cooldown[_] = v.time 保留：gui.lua 冷却条读取此字段
-    --
-    -- ★ 加固（2026-08-01）：all_skill 由三张表拼接而成，若同一个天赋 id 同时出现在
-    -- 两张表里（历史上 'bpz' 就同时注册在 time_skills 和 trigger_skills），
-    -- all_skill 会出现重复项 → choise_skill 抽 5 个候选时可能抽到同一天赋两次，
-    -- 经 unique_skills 去重后天赋选择界面就少一张卡。此处加 seen 集合根治，
-    -- 之后即使有人再不小心双注册，也不会污染抽卡。
     local seen_skill_id = {}
     local function push_skill(skill_id)
         if seen_skill_id[skill_id] then
@@ -217,7 +168,6 @@ function Public.reset_table()
         end
     end
 end
--- 职业分类表 + 图标映射表（已抽离至 tianfu_data.lua）
 local TianfuData = require 'maps.amap.tianfu_data'
 local tianfu_categories = TianfuData.tianfu_categories
 local tianfu_icons = TianfuData.tianfu_icons
@@ -231,33 +181,11 @@ local tianfu_icons = TianfuData.tianfu_icons
 --                'entity/实体名'  如 'entity/small-biter'
 --                'utility/xxx'    游戏内置UI图标
 -- 本地自定义PNG：'file/相对场景根目录的路径'  如 'file/png/tianfu/yl.png'
---
--- ===== 添加本地自定义图标步骤 =====
--- 1. 制作 PNG 图标文件
---    - 分辨率：必须是 2 的幂次方正方形，推荐 64×64 或 128×128
---      （可选尺寸：32×32 / 64×64 / 128×128 / 256×256）
---    - 非 2 的幂次方（如 60×60、100×100）会导致加载失败或渲染异常
---    - 背景透明（PNG 支持 alpha 通道），图标主体居中
---    - 格式：标准 PNG，不要用渐进式 PNG
--- 2. 放置文件：建议放到 png/tianfu/ 子目录，用技能ID命名
---    路径示例：c:\...\坦克保卫战\png\tianfu\yl.png
--- 3. 在下方映射表中添加条目：
---    ['技能ID'] = 'file/png/tianfu/技能ID.png',
--- 4. 无需重启游戏，重新触发天赋选择即可看到新图标
---
--- ===== 安全保证 =====
--- is_valid_sprite() 会用 Factorio 原生 API helpers.is_valid_sprite_path 校验
--- 路径无效（文件不存在、尺寸不符等）会自动降级为默认鱼图标 item/raw-fish
 
--- 校验sprite路径是否有效，避免sprite-button创建时抛错导致整个GUI中断
--- 使用Factorio原生API helpers.is_valid_sprite_path，覆盖所有sprite类型
--- （item/entity/file/utility等），比手写prototype校验更可靠
 local function is_valid_sprite(sprite_path)
     if not sprite_path or type(sprite_path) ~= 'string' then
         return false
     end
-    -- helpers.is_valid_sprite_path 是Factorio原生API，runtime可用
-    -- 能校验 item/ entity/ file/ utility/ 等所有SpritePath类型
     return helpers.is_valid_sprite_path(sprite_path)
 end
 
@@ -328,7 +256,6 @@ local function choise_zhiye(player)
         })
         button.style.font = 'heading-2'
         button.style.minimal_width = 160
-        --button.style.font_color = {r = 0.0, g = 0.7, b = 0.0}
     end
 end
 
@@ -439,7 +366,6 @@ end
             local class_unlearned = {}
             for _, skill_name in ipairs(tianfu_categories[zhiye_key]) do
                 if not is_tianfu_blacklisted(skill_name) and not Public.has_learned(player, skill_name) then
-                    -- 如果有固定天赋，则跳过它（因为固定天赋会放在第4个位置）
                     if fixed_skill and skill_name == fixed_skill then
                     else
                         class_unlearned[#class_unlearned + 1] = skill_name
@@ -460,11 +386,6 @@ end
         end
 
         -- 获取其他分类的天赋（2个）
-        -- ★ 修复（2026-08-01）：原实现只查「是否已在 skill_options 里」，没查 other_unlearned
-        -- 自身是否重复。而 tianfu_categories 存在跨分类重复条目
-        -- （chuanqibaozang / rsrl / sansan / xly / xxyd 各挂在两个职业分类下），
-        -- 遍历多个分类时会被重复塞入 other_unlearned → 该天赋被抽中的概率翻倍，
-        -- 且可能两次都抽到它，去重后天赋选择界面少一张卡。此处加 seen 集合。
         local other_unlearned = {}
         local other_seen = {}
         for category_key, category_skills in pairs(tianfu_categories) do
@@ -506,20 +427,6 @@ end
             table.remove(temp_other, num)
         end
 
-        -- ★ 修复（2026-08-01）：原写法为 `skill_options[4] = fixed_skill`，有两个 bug：
-        --   ① 覆盖丢卡：正常路径已选「3 个职业天赋 + 1 个其他分类天赋」= 4 项，
-        --      直接写 index 4 会把「其他分类那 1 个」直接顶掉，设计意图
-        --      （3 职业 + 1 固定 + 1 其他 = 5 张）退化成 3 职业 + 1 固定，
-        --      再由下方补位逻辑塞 1 个完全随机天赋顶上。
-        --   ② 数组空洞（更严重）：当职业分类可选天赋不足 3 个时
-        --      （天赋黑名单过滤后很容易出现），skill_options 长度可能只有 1~2，
-        --      此时写 index 4 会在 index 3 留下 nil 洞。有洞的表 `#` 在 Lua 中是
-        --      未定义行为（二分边界，可能返回 2 也可能返回 4）：
-        --        · 返回 4 → 下方按 ipairs 建卡片会在 nil 洞处提前中断，
-        --          固定天赋直接丢失，界面只显示 2 张卡；
-        --        · 返回 2 → 补位逻辑多补一轮，界面冒出 6 张卡。
-        --   改为 table.insert 定位插入：彻底消除空洞，同时保留「尽量排在第 4 位」的
-        --   展示语义，且不再顶掉任何已选候选。
         if fixed_skill and not is_tianfu_blacklisted(fixed_skill) then
             local already_has_fixed = false
             for _, selected_skill in ipairs(skill_options) do
@@ -594,7 +501,6 @@ end
         local q_color = TianfuQuality.color(q_idx) or {r = 200, g = 200, b = 200}
         local q_color_ui = {r = q_color.r / 255, g = q_color.g / 255, b = q_color.b / 255}
 
-        -- 卡片容器（用frame做边框，更像"卡片"）
         -- vertically_stretchable=true 让卡片等高，配合底部按钮对齐
         local card = cards_flow.add({
             type = 'frame',
@@ -613,7 +519,7 @@ end
         })
         name_flow.style.horizontally_stretchable = true
         name_flow.style.horizontal_align = 'center'
-        name_flow.style.minimal_height = 36  -- 给两行名称留空间
+        name_flow.style.minimal_height = 36
         name_flow.style.vertical_align = 'center'
         local name_label = name_flow.add({
             type = 'label',
@@ -653,7 +559,6 @@ end
             name = skill_name,
             sprite = get_tianfu_icon(skill_name),
             tooltip = { 'tianfu.' .. skill_name .. '_tip', table.unpack(TianfuQuality.tip_args(skill_name, q_idx)) },
-            -- ★ 把原"选取"按钮的标识与品质 tag 挂到图标上，点击图标即选中
             tags = { tianfu_card = true, quality = q_idx },
             mouse_button_filter = { 'left' }
         })
@@ -696,7 +601,6 @@ end
         desc_label.style.maximal_width = 140
         desc_label.style.horizontal_align = 'center'
 
-        -- 选取按钮已移除：点击图标即视为选取该天赋（见上方 icon_btn 的 tags）
     end
 
     -- ★ 天赋刷新按钮：花金币重新随机当前 5 张候选（已学天赋不会重复出现，品质重 roll）
@@ -805,7 +709,6 @@ local function on_gui_click(event)
 
     -- ★ 天赋刷新按钮：花金币重新随机当前 5 张候选（按 tags 识别，先于天赋卡处理）
     if elem_tags and elem_tags.tianfu_refresh then
-        -- 选择框已关闭（刚选完卡/地图重置）时忽略点击，防止凭空扣币
         local refresh_screen_frame = player.gui.screen['选择你的天赋']
         if not (refresh_screen_frame and refresh_screen_frame.valid) then
             return
@@ -821,7 +724,6 @@ local function on_gui_click(event)
         -- 重置选择状态后按暂存档位重抽（is_refresh=true：不清刷新计数，价格继续递增）
         this.xuanze[player.index] = 0
         choise_skill(player, this.tianfu_refresh_tier[player.index], true)
-        -- choise_skill 结尾会 +1 免费资格计数（tianfu_count），刷新不占升级档位，回扣
         if main_table.tianfu_count[player.index] then
             main_table.tianfu_count[player.index] = main_table.tianfu_count[player.index] - 1
         end
@@ -831,7 +733,6 @@ local function on_gui_click(event)
     end
 
     -- 处理天赋卡片按钮点击：通过tags识别
-    -- （卡片布局下按钮parent是卡片frame，不再直接是'选择你的天赋'，改用tags标记识别）
     if not (elem_tags and elem_tags.tianfu_card) then
         return
     end
@@ -839,18 +740,14 @@ local function on_gui_click(event)
     local player = game.players[event.element.player_index]
     this.xuanze[player.index] = 2
 
-    -- tianyu引入代码
     local main_table = WPT.get()
     -- 保存天赋名字到玩家元表
     if main_table.skill[player.name] == nil then
         main_table.skill[player.name] = {}
     end
     local skill_name = event.element.name
-    -- ★ 天赋品质系统（方案 D）：学天赋时 roll 一次品质，所有天赋（含一次性）都进 this.skill 列表
-    -- 卡片已预先 roll 好品质存在 tags.quality 里，保证玩家看到的品质 = 学到的品质
     local q_idx = event.element.tags.quality or TianfuQuality.roll()
 
-    -- ★ 天赋品质系统（方案 D 简化版）：直接字典存储 skill_name -> q_idx（O(1) 读写，去掉 once 守卫，所有天赋含一次性都进表）
     main_table.skill[player.name][skill_name] = q_idx
 
     -- 设置天赋默认启用
@@ -859,10 +756,8 @@ local function on_gui_click(event)
 
     main_table.skill_canchoise[player.name] = 0
 
-    -- 引入结束
 
     game.print({ 'tianfu.choise_skill_msg', player.name, { 'tianfu.' .. event.element.name }, TianfuQuality.locale_name(q_idx) })
-    -- Server.to_discord_embed(table.concat({'tianfu.choise_skill_msg', player.name, {'tianfu.'..event.element.name}}))
 
     -- ★ 学成提示带品质颜色（0-255 系需 /255）
     local q_color = TianfuQuality.color(q_idx) or {r = 200, g = 200, b = 200}
@@ -872,18 +767,10 @@ local function on_gui_click(event)
     this.choise_skill[player.name] = true
 
     if tianfu_once_skill.once_skills[event.element.name] then
-        -- ★ 一次性天赋：把刚 roll 的品质传入（学的品质 = 生效的品质）
         tianfu_once_skill.once_skills[event.element.name].name(player, q_idx)
     end
 
-    -- ★ 方案 B/C 收口（TFL-1）：执行索引——周期触发链（player_time_skills 在册＋due_buckets
-    -- 首到期）＋事件倒排索引 skill_owners（所有类型天赋 time/trigger/once 都要登记），
-    -- 统一经 maps/amap/tianfu_table.lua 的契约入口写入，任何入口不再自行拼表。
-    -- 注：已删除 this[skill_name] = {} 死字段写入（无消费者）
     TPT.grant_execution_indexes(player, skill_name)
-    -- 销毁整个天赋选择界面（按钮parent是卡片frame，需销毁外层'选择你的天赋'）
-    -- ★ 修复：此前无 nil 守卫直接 index。若界面已被销毁（reset_table 重置地图、
-    -- 玩家在同一 tick 内重复点击、界面被其它逻辑提前关闭），会 index nil 崩溃。
     local tianfu_frame = player.gui.screen['选择你的天赋']
     if tianfu_frame and tianfu_frame.valid then
         tianfu_frame.destroy()
@@ -894,12 +781,7 @@ local function on_gui_click(event)
     local jiange = World.get_field(this.world_number, 'tianfu_jiange') or 35
     -- 检查必要的变量是否存在
     if rpg_t[player.index] and rpg_t[player.index].level and this.tianfu_count and this.tianfu_count[player.index] and this.skill_canchoise and this.skill_canchoise[player.name] == 0 then
-        -- ★ 修复：原条件为 `and is_gui_visible(frame) == false`，其中 frame 是本函数内
-        -- 从未定义的全局变量（恒 nil）→ is_gui_visible(nil) 恒返回 false → 该子条件恒真，
-        -- 属于失效的死判断。真实语义是「天赋选择界面已关闭时才允许标记可再选」，
-        -- 而上方刚刚销毁了 '选择你的天赋' 界面，此处必然已关闭，故直接移除该恒真子条件。
         if math.floor(rpg_t[player.index].level / jiange) > this.tianfu_count[player.index] - 1 then
-            -- 转移至gui更新天赋颜色显示，再引用天赋选择
             this.skill_canchoise[player.name] = 1
       
         end
@@ -909,7 +791,6 @@ local function on_gui_click(event)
         player.gui.left['tianfu_frame'].destroy()
     end
     
-    -- 清除天赋缓存，确保下拉框能显示新学习到的天赋
     local main_table = WPT.get()
     local cache_key = player.name
     
@@ -926,8 +807,6 @@ local function have_learn(player, skill)
     return Public.is_learned(player, skill)
 end
 
--- T3-B 超频电网：法力上限每100点 → 全部周期天赋触发间隔-1%（封顶 30%×LOW[品质]）
--- 必须先于 on_tick 定义（on_tick 桶调度两处冷却计算调用本函数）
 local function get_chaopin_cooldown(player_index, player_name, base_cooldown)
     local owners = (TPT.get().skill_owners or {})['chaopindianwang']
     if not owners or not owners[player_index] then
@@ -952,12 +831,7 @@ local function on_tick()
     local this = TPT.get()
     local current_tick = game.tick
 
-    -- ===== FIX-TIANFU-1 存量修复（一次性；标志位防重跑；失败不置位、按错误正常暴露）=====
-    -- 背景（2026-09-13 用户裁定）：①8b5ed75 删除「方案 C 旧存档迁移」后，被崩溃中断的技能链
-    -- 无补登记路径（静默失灵不自愈）；②千川归海修复前已把部分玩家四维压到 <10，派生修饰符/
-    -- 法力上限被负值污染。本块对存量数据做一次性修复，完成置 this.fix_tianfu_1_done。
     if not this.fix_tianfu_1_done then
-        -- ① 属性先行：四维钳回 ≥10，并重算派生状态（修饰符/法力上限），先消除负值来源
         local rpg_t = rpgtable.get('rpg_t')
         local clamped_players = 0
         for player_index, stats in pairs(rpg_t) do
@@ -974,8 +848,6 @@ local function on_tick()
             end
         end
 
-        -- ② 天赋链重建：清空 due_buckets 后按 player_time_skills 全量登记下一次到期
-        --（含离线玩家；先清空保证每个已学周期技能只有一条链，杜绝重复登记双倍触发）
         this.due_buckets = {}
         local rebuilt_skills = 0
         for player_name, skills in pairs(this.player_time_skills) do
@@ -1012,9 +884,7 @@ local function on_tick()
         log('[FIX-TIANFU-1] 存量修复完成: 四维钳制=' .. clamped_players .. ' 人, due_buckets 链重建=' .. rebuilt_skills .. ' 条')
     end
 
-    -- ===== 方案 C：tick 分桶调度 =====
     -- 查当前 tick 的到期桶，桶里只放当前 tick 到期的 time_skill
-    -- 无桶立即返回（每 tick O(1) 查表，无函数调用开销）
     local bucket = this.due_buckets[current_tick]
     if bucket then
         local main_table = WPT.get()
@@ -1026,15 +896,10 @@ local function on_tick()
 
         for player_index, skills in pairs(bucket) do
             local player = game.players[player_index]
-            -- 只在玩家对象本身无效时才跳过整个玩家（保证"登记下一次到期"不被跳过）
             if not player or not player.valid then
                 goto next_player
             end
             -- can_call 控制是否真正调用天赋：断线/副本内/AFK/死亡等待重生时仍登记下一次到期，保持桶调度链不断
-            -- FIX-TIANFU-1（2026-09-13）：角色状态守卫回归本层。check_tick 已退化为恒 true，不再承担
-            -- character 检查；历史坑：此处注释与 check_tick 互相甩锅导致检查真空——玩家死亡期间
-            -- character==nil 仍被调用，rsrl/tzzj/falibiqu/dutu/wudi 等 19 个同型技能崩溃并中断整桶
-            -- （断链放大器）。禁止 pcall 吞错等兜底，见 SKILL.md「错误不可掩盖」。
             local can_call = player.connected
                              and player.force.name == 'player'
                              and player.afk_time <= 36000
@@ -1043,7 +908,6 @@ local function on_tick()
             local q_table = q_all[player.name] or {}
             local p_time_skills = player_time_skills[player.name]
             -- GUI 冷却条读取 skill_cooldowns[player_index][skill] 计算 last_used
-            -- 方案 C 简化 check_tick 后，由桶调度调用时同步写入此字段
             local cooldowns_all = this.skill_cooldowns
             local player_cooldowns = cooldowns_all[player_index]
             if not player_cooldowns then
@@ -1053,12 +917,10 @@ local function on_tick()
 
             for _, skill_name in ipairs(skills) do
                 -- ★ 无条件优先登记下一次到期（只要技能未删除），与是否调用/触发成功完全解耦
-                -- 这样玩家死亡/进副本/断线/AFK 时链都不会断，恢复可调用状态后自动恢复触发
                 local skill_still_learned = p_time_skills and p_time_skills[skill_name]
                 if skill_still_learned then
                     local cooldown = (time_skills[skill_name] or {}).time or 60
                     if cooldown <= 0 then cooldown = 1 end
-                    -- T3-B 超频电网：法力上限转化为周期天赋触发频率
                     cooldown = get_chaopin_cooldown(player_index, player.name, cooldown)
                     local next_tick = current_tick + cooldown
                     local next_bucket = this.due_buckets[next_tick]
@@ -1082,7 +944,6 @@ local function on_tick()
                     if skill_func then
                         -- 调用前先记录触发时刻，供 GUI 冷却条计算剩余时间
                         player_cooldowns[skill_name] = current_tick
-                        -- ★ check_tick 已退化为恒 true（桶调度保证到期，check_tick 会通过）
                         skill_func(player, q_table[skill_name] or 1)
                     end
                 end
@@ -1090,11 +951,9 @@ local function on_tick()
             ::next_player::
         end
 
-        -- 清理当前 tick 的桶（已处理完毕）
         this.due_buckets[current_tick] = nil
     end
 
-    -- 定期清理过期的桶（防内存泄漏：玩家退出/删除天赋后 due_buckets 残留条目）
     -- 每 3600 tick（约 1 分钟）清理一次
     if current_tick - (this.last_bucket_clean or 0) > 3600 then
         for tick, _ in pairs(this.due_buckets) do
@@ -1105,7 +964,6 @@ local function on_tick()
         this.last_bucket_clean = current_tick
     end
 
-    -- ===== choise_skill 逻辑：每 3 tick 跑一次（保留原 batch_player_index 轮询） =====
     if current_tick % 3 ~= 0 then
         return
     end
@@ -1169,11 +1027,9 @@ local function on_tick_learn_skill()
         if rpg_t[player.index] and rpg_t[player.index].level and main_table.tianfu_count and main_table.tianfu_count[player.index] then
             if math.floor(rpg_t[player.index].level / jiange) > main_table.tianfu_count[player.index] - 1 and
                 is_gui_visible(frame) == false then
-                -- 转移至gui更新天赋颜色显示，再引用天赋选择
                 main_table.skill_canchoise[player.name] = 1
             end
         end
-        -- ★ 方案 A：local 缓存（只取一次）
         local learned = main_table.tianfu_enabled[player.index] or {}
         if learned.yanshu == true then
             rpg_t[player.index].vitality = 10
@@ -1261,7 +1117,6 @@ local function on_pre_player_died(event)
     -- 同时主世界的天使也不会救副本里的玩家
     if dying_player.force.name ~= 'player' then return end
 
-    -- ★ 方案 B：倒排索引遍历学过 tianshi 的玩家，替代全玩家扫描
     local owners = this.skill_owners and this.skill_owners['tianshi']
     if owners then
         local main_table = WPT.get()
@@ -1283,7 +1138,6 @@ local function on_pre_player_died(event)
 
     local player = dying_player
 
-    -- ★ 方案 A：local 缓存 learned / q_table
     local main_table = WPT.get()
     local learned = main_table.tianfu_enabled[player.index] or {}
     local q_table = main_table.skill[player.name] or {}
@@ -1299,19 +1153,16 @@ local function on_pre_player_died(event)
         tianfu_trigger_skill.yanshu(player, q_table.yanshu or 1)
     end
 
-    -- T3-B 英灵挽歌：死亡瞬间捕获死者生命上限（on_player_died 阶段角色实体已失效）
     if this.skill_owners and this.skill_owners['yinglingwange'] then
         this.yinglingwange_maxhp = this.yinglingwange_maxhp or {}
         this.yinglingwange_maxhp[event.player_index] = (dying_player.character and dying_player.character.valid)
             and dying_player.character.max_health or 0
     end
 
-    -- 不竭之躯天赋触发（T3-B 血线档5·层数制死亡否决）
     if learned.bujiezhiqu == true then
         tianfu_trigger_skill.bujiezhiqu(player, q_table.bujiezhiqu or 1)
     end
 
-    -- FIX-TIANFU-1：击杀者实体可能在本事件处理时已失效（同 tick 双死等），.player 前先验 .valid
     if event.cause and event.cause.valid and event.cause.name == 'character' then
         local attacker = event.cause.player
         if attacker and attacker.valid and attacker.force == player.force then
@@ -1358,7 +1209,6 @@ local function on_player_mined_entity(event)
     -- 副本隔离：副本玩家挖矿不触发主世界天赋
     if player.force.name ~= 'player' then return end
 
-    -- ★ 方案 A：local 缓存
     local main_table = WPT.get()
     local learned = main_table.tianfu_enabled[player.index] or {}
     local q_table = main_table.skill[player.name] or {}
@@ -1393,7 +1243,6 @@ function Public.on_player_used_capsule(event)
     -- 副本隔离：副本玩家用胶囊不触发主世界天赋
     if player.force.name ~= 'player' then return end
 
-    -- ★ 方案 A：local 缓存
     local main_table = WPT.get()
     local learned = main_table.tianfu_enabled[player.index] or {}
     local q_table = main_table.skill[player.name] or {}
@@ -1425,7 +1274,6 @@ function Public.on_player_used_capsule(event)
         tianfu_trigger_skill.bei_dong_zhao_huan(player, q_table.bei_dong_zhao_huan or 1)
     end
 
-    -- ★ 方案 B：yfz 改倒排索引遍历（原全玩家扫描）
     if item.name == 'raw-fish' then
         local owners = this.skill_owners and this.skill_owners['yfz']
         if owners then
@@ -1485,7 +1333,6 @@ function Public.on_player_used_capsule(event)
         end
     end
 
-    -- 炼金配对天赋触发（T3-B 裂解档3·胶囊顺序融合）
     if learned.lianjinpeidui == true and (item.name == 'poison-capsule' or item.name == 'slowdown-capsule' or item.name == 'raw-fish') then
         tianfu_trigger_skill.lianjinpeidui(player, event.position, item.name, q_table.lianjinpeidui or 1)
     end
@@ -1504,7 +1351,6 @@ local function on_player_died(event)
     -- 仅主世界玩家才会响应主世界玩家的死亡事件
     if player.force.name ~= 'player' then return end
 
-    -- ★ 方案 B：3 个天赋分别倒排索引遍历（原全玩家扫描 + 每玩家 3 次 have_learn）
     local this = TPT.get()
     local main_table = WPT.get()
     local q_all = main_table.skill
@@ -1556,7 +1402,6 @@ local function on_player_died(event)
         end
     end
 
-    -- yinglingwange（英灵挽歌，T3-B 干T5·任一玩家死亡清算）
     local owners_ylw = owners_all.yinglingwange
     if owners_ylw then
         local dead_max_health = (this.yinglingwange_maxhp or {})[event.player_index] or 0
@@ -1575,7 +1420,6 @@ local function on_player_died(event)
         end
     end
 
-    -- yichanzhixingren（遗产执行人，T3-B 抚恤档2）
     local owners_yczx = owners_all.yichanzhixingren
     if owners_yczx then
         for player_index, _ in pairs(owners_yczx) do
@@ -1599,7 +1443,6 @@ local function on_entity_died(event)
     if not event.entity.valid then
         return
     end
-    -- 注：gun-turret 空循环已删除（原 for 循环体为空，纯死代码）
     if event.entity.name == 'gun-turret' and event.entity.force == game.forces.player then
         return
     end
@@ -1634,9 +1477,6 @@ local function on_entity_died(event)
             }
 
             if spawner_names[event.entity.name] then
-                -- 减速贴纸：source(虫巢) 与 target(玩家角色) 必须在同一表面，
-                -- 否则 create_entity 会报 "belongs to surface X but surface Y was expected" 崩溃。
-                -- 以虫巢所在表面为创建表面，并校验玩家角色在同一表面后才施加。
                 local spawner = event.entity
                 if player.character and player.character.valid and player.character.surface == spawner.surface then
                     local surface = spawner.surface
@@ -1660,7 +1500,6 @@ local function on_entity_died(event)
     if event.cause.type == 'combat-robot' and event.cause.force == game.forces.player then
         local player = event.cause.last_user
         if player then
-            -- ★ 方案 A：local 缓存
             local main_table = WPT.get()
             local learned = main_table.tianfu_enabled[player.index] or {}
             local q_table = main_table.skill[player.name] or {}
@@ -1695,7 +1534,6 @@ local function on_entity_died(event)
     }
 
     if turret_types[event.cause.type] and event.cause.force == game.forces.player then
-        -- ★ 方案 B：dgjx 倒排索引遍历（原全玩家扫描）
         local main_table = WPT.get()
         local q_all = main_table.skill
         local enabled_all = main_table.tianfu_enabled
@@ -1722,7 +1560,6 @@ local function on_entity_died(event)
         local entity = event.entity
 
         if player and player.valid then
-            -- ★ 方案 A：local 缓存
             local main_table = WPT.get()
             local learned = main_table.tianfu_enabled[player.index] or {}
             local q_table = main_table.skill[player.name] or {}
@@ -1791,10 +1628,6 @@ local function on_entity_died(event)
                 tianfu_trigger_skill.yueshayueduo(player, entity, q_table.yueshayueduo or 1)
             end
 
-            -- 亡灵大军天赋触发
-            -- if learned.wanglingdajun == true then
-            --     tianfu_trigger_skill.wanglingdajun(player, entity)
-            -- end
 
             -- 五行诀天赋触发
             if learned.wuxingjue == true then
@@ -1814,22 +1647,18 @@ local function on_entity_died(event)
                 end
             end
 
-            -- 掠夺者血脉天赋触发（T3-B 血线档3）
             if learned.luoduozhexuemai == true then
                 tianfu_trigger_skill.luoduozhexuemai(player, q_table.luoduozhexuemai or 1)
             end
 
-            -- 亡者征募天赋触发（T3-B 亡灵枝档2）
             if learned.wangzhezhengmu == true then
                 tianfu_trigger_skill.wangzhezhengmu(player, entity, q_table.wangzhezhengmu or 1)
             end
 
-            -- 首级记功天赋触发（T3-B 军需档2）
             if learned.shoujijigong == true then
                 tianfu_trigger_skill.shoujijigong(player, entity, q_table.shoujijigong or 1)
             end
 
-            -- 连战连捷天赋触发（T3-B 军需档3·连杀叠层计数）
             if learned.lianzhanlianjie == true then
                 tianfu_trigger_skill.lianzhanlianjie(player, q_table.lianzhanlianjie or 1)
             end
@@ -1847,13 +1676,11 @@ local function on_tick_shengguangzhongji()
     local main_table = WPT.get()
     local owners = this.skill_owners or {}
 
-    -- ★ 方案 D：4 个相关天赋的 owner 集合（local 引用，避免循环内重复查表）
     local gongshengti_owners = owners.gongshengti
     local mijingzhang_owners = owners.mijingzhang
     local shengguangzhongji_owners = owners.shengguangzhongji
     local shuangrenjian_owners = owners.shuangrenjian
 
-    -- ★ 全服短路：4 个天赋都没人学 → 直接返回，0 次 find_entities_filtered
     if not gongshengti_owners and not mijingzhang_owners
        and not shengguangzhongji_owners and not shuangrenjian_owners then
         return
@@ -1973,18 +1800,16 @@ local function on_tick_shengguangzhongji()
 end
 
 local function on_entity_damaged(event)
-    -- 1. 极其快速的初步过滤
 
     local entity = event.entity
     if not entity or not entity.valid then return end
     local cause = event.cause
     local entity_force = entity.force
-    local player_force = game.forces.player -- 预置引用提高效率
+    local player_force = game.forces.player
 
     
     
     -- 2. 处理阵营保护逻辑 (神赐之手)
-    -- 仅当受伤者是玩家阵营时才遍历激活状态，减少 90% 的无效循环
     if entity_force == player_force then
         local this = TPT.get()
         local active_skills = this.shencizhishou_active
@@ -2010,7 +1835,6 @@ return
         if player then
             -- 副本隔离：副本玩家受伤不触发主世界防御类天赋
             if player.force.name ~= 'player' then return end
-            -- ★ 方案 A：local 缓存
             local main_table = WPT.get()
             local learned = main_table.tianfu_enabled[player.index] or {}
             local q_table = main_table.skill[player.name] or {}
@@ -2035,7 +1859,6 @@ local function on_player_gun_inventory_changed(event)
     local player = game.players[event.player_index]
     -- 副本隔离：副本玩家枪栏变化不触发皇帝天赋
     if player.force.name ~= 'player' then return end
-    -- ★ 方案 A：local 缓存
     local main_table = WPT.get()
     local learned = main_table.tianfu_enabled[player.index] or {}
     if learned.hd == true then
@@ -2058,7 +1881,6 @@ local function on_research_finished(event)
     if event.research.force.index ~= game.forces.player.index then
         return
     end
-    -- ★ 方案 B：3 个天赋分别倒排索引遍历（原全玩家扫描 + 每玩家 3 次 have_learn）
     local this = TPT.get()
     local main_table = WPT.get()
     local q_all = main_table.skill
@@ -2110,7 +1932,6 @@ local function on_research_finished(event)
         end
     end
 
-    -- xuefuwuche（学富五车，T3-B 科研线档3·每次科研四维成长）
     local owners_xfwc = owners_all.xuefuwuche
     if owners_xfwc then
         for player_index, _ in pairs(owners_xfwc) do
@@ -2126,9 +1947,6 @@ local function on_research_finished(event)
     end
 end
 
--- ★ 方案 C：on_nth_tick(3) → on_nth_tick(1)
--- 每 tick 查 due_buckets[current_tick]，无桶立即返回（O(1) 查表，无函数调用开销）
--- choise_skill 逻辑内部仍每 3 tick 跑一次（用 current_tick % 3 == 0 控制）
 Event.on_nth_tick(1, on_tick)
 Event.on_nth_tick(40, on_tick_shengguangzhongji)
 Event.on_nth_tick(60*10, on_tick_learn_skill)  -- 每30秒执行一次学习新天赋逻辑
@@ -2161,7 +1979,6 @@ Event.add(defines.events.on_entity_damaged, on_entity_damaged, {
     })
 Event.add(defines.events.on_entity_died, on_entity_died)
 
--- 原 testzhiye / check_missing_skills 调试命令已删除（纯开发期校验用，无运行时依赖）
 
 
 local function on_player_crafted_item(event)
@@ -2173,7 +1990,6 @@ local function on_player_crafted_item(event)
     -- 副本隔离：副本玩家手搓物品不触发主世界天赋
     if player.force.name ~= 'player' then return end
 
-    -- ★ 方案 A：local 缓存
     local main_table = WPT.get()
     local learned = main_table.tianfu_enabled[player.index] or {}
     local q_table = main_table.skill[player.name] or {}
@@ -2203,7 +2019,6 @@ local function on_player_deconstructed_area(event)
     -- 副本隔离：副本玩家红图操作不触发主世界天赋
     if player.force.name ~= 'player' then return end
 
-    -- ★ 方案 A：local 缓存
     local main_table = WPT.get()
     local learned = main_table.tianfu_enabled[player.index] or {}
     local q_table = main_table.skill[player.name] or {}
@@ -2225,12 +2040,10 @@ local function on_player_deconstructed_area(event)
         tianfu_trigger_skill.shencizhishou(player, event, q_table.shencizhishou or 1)
     end
 
-    -- 军团号令天赋触发（T3-B 干T4·红图集火）
     if learned.juntuanhaoling == true then
         tianfu_trigger_skill.juntuanhaoling(player, event, q_table.juntuanhaoling or 1)
     end
 
-    -- 工兵参谋天赋触发（T3-B 建设⇄资源车站·按图施工）
     if learned.gongbingcanmou == true then
         tianfu_trigger_skill.gongbingcanmou(player, event, q_table.gongbingcanmou or 1)
     end

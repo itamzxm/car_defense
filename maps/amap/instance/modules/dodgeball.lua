@@ -1,11 +1,10 @@
 -- maps/amap/instance/modules/dodgeball.lua
--- 躲避球玩法模块（v2.2：火箭发射极简化 + 特殊地块 + 4 个无敌小沙虫）
+-- 躲避球玩法模块
 --
 -- 玩法类型：dodgeball
 -- 玩法说明：封闭竞技场内限时存活，场外定时向玩家位置发射火箭
 --   - 场地：30x30（easy）/ 25x25（normal）/ 20x20（hard）外围石墙
 --   - 场内 ≥ 2/3 区域覆盖特殊地块（水坑=减速 / 石砖=普通 / 危险混凝土=视觉提示）
---     玩家不能单纯靠走路躲避，必须在复杂地形中规划路线
 --   - 场地边缘有 4 个无敌小沙虫（force='dungeon_enemy'）做视觉干扰
 --   - 每 N tick 从场外 4 个固定位置中随机选一个，向玩家当前位置发射 explosive-rocket：
 --       position = 场外固定位置（position table）
@@ -14,13 +13,8 @@
 --   - 玩家死亡 → defeat
 --   - 时间到 → victory
 --
--- 关键技术点（参考天赋系统 tianfu_trigger_skill.lua 的 fire_missile_token）：
---   Factorio 2.x create_entity 创建 projectile (explosive-rocket) 时：
---     - position 字段决定火箭起飞位置（position table）
---     - target 字段可以直接传 position table（如 {x=.., y=..}），无需创建临时实体
---     - source 字段可省略（RCON 实测：不传 source 时 target 接受 position）
---   注意：source 字段若传 entity，Factorio 会要求 target 也是 entity，导致
---   "Can't create projectile, target not specified" 报错。所以这里完全不传 source。
+-- position 字段：火箭起飞位置（position table）
+-- target 字段：可直接传 position table（如 {x=.., y=..}）
 
 local Instance = require 'maps.amap.instance.instance'
 
@@ -82,10 +76,8 @@ M.difficulty_settings = {
 local GUI_TIME = 'dungeon_db_time'
 local GUI_DODGED = 'dungeon_db_dodged'
 
--- 4 个火箭发射起点位置（场地四个边的中点外侧，position table，无需创建实体）
+-- 4 个火箭发射起点位置（场地四个边的中点外侧，position table）
 -- 4 个场外固定起飞位置（场地边缘外 2 米）
--- 注：实际发射时会基于玩家位置 + 随机方向生成 15-25 米外的发射点，
---     场外固定位置仅作为兜底（玩家站位异常时使用）
 local function get_source_positions(arena_half)
     return {
         {x = 0,             y = -arena_half - 2},  -- 上
@@ -174,9 +166,8 @@ local function create_sandworms(surface, arena_half)
 end
 
 -- 发射火箭：发射点离玩家至少 15 米（随机方向 15-25 米），target 是玩家当前位置
--- 参考天赋系统 fire_missile_token（zhaohuan_kongxi）：target 直接传 position，瞄准"位置"而非"实体"
--- RCON 实测：不传 source 字段时，target 接受 position table，可正常创建 explosive-rocket
--- 速度随机 0.2~0.5（原 0.4~0.7 下调 0.2，给玩家足够反应时间）
+-- target 直接传 position，瞄准位置而非实体
+-- 速度随机 0.2~0.5
 local function fire_rocket(surface, player, md)
     if not md.source_positions or #md.source_positions == 0 then return nil end
     local char = player.character
@@ -184,7 +175,7 @@ local function fire_rocket(surface, player, md)
 
     -- 发射点：离玩家 15-25 米的随机位置，保证距离 >= 15
     local src_pos = get_random_source_far_from_player(char.position, md.arena_half, md)
-    -- 随机速度 0.2~0.5（精确到 0.01，原 0.4~0.7 下调 0.2）
+    -- 随机速度 0.2~0.5（精确到 0.01）
     local speed = math.random(20, 50) / 100
 
     local rocket = surface.create_entity({
@@ -281,14 +272,9 @@ function M.on_enter(player, data, difficulty_key)
     md.start_tick = data.start_tick or game.tick
     md.next_rocket_tick = game.tick + md.spawn_delay
     md.survive_expire_tick = game.tick + (diff.time_limit or M.time_limit_default)
-    -- 修复：框架 time_limit 超时判负以 data.start_tick（选难度时）为起点，而本玩法胜利以 on_enter
-    -- （进入场地时）为起点。进入场地晚于选难度，导致"胜利时刻"晚于"框架超时时刻"，check_victory 被
-    -- on_nth_tick 的 `remaining>0` 守卫跳过、永远没机会返回 victory，最终被框架判 timeout 失败。
-    -- 这里把框架超时延后到胜利之后 3 秒（180 tick），确保 check_victory 在 remaining>0 区间内
-    -- 当帧返回 victory，玩家严格撑满 90 秒（从进场起）即获胜，绝不会被 timeout 抢先判负。
     data.time_limit = (md.survive_expire_tick - md.start_tick) + 180
 
-    -- 设置场外 4 个固定起飞位置 + 创建小沙虫（必须在玩家进入后才能确认 surface）
+    -- 设置场外 4 个固定起飞位置 + 创建小沙虫
     local surface = player.surface
     md.source_positions = get_source_positions(md.arena_half)
     md.sandworms = create_sandworms(surface, md.arena_half)
@@ -328,7 +314,7 @@ function M.check_victory(player, data)
     if md.player_died then return 'defeat' end
 
     if game.tick >= md.survive_expire_tick then
-        -- 奖励系数固定 1.0（2026-08-10 用户决策）
+        -- 奖励系数固定 1.0
         Instance.set_reward_multiplier(player, 1.0)
         return 'victory'
     end

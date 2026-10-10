@@ -4,11 +4,6 @@ local Public = {}
 local Global = require 'utils.global'
 local WD = require 'modules.wave_defense.table'
 local WPT = require 'maps.amap.table'
--- 编号占位桩（2026-09-30 删难度投票系统）：本行原为 require 'modules.difficulty_vote_by_amount'，
--- 该模块顶层的 Global.register 容器编号即在此行落号（运行时探针实测＝33 号，紧邻本文件 34 号）。
--- 存量档 storage.tokens 按注册序编号定位各模块容器数据，此空表注册只占编号、不承载数据，
--- 保住其后全部容器编号不移位（实测直删时存量档 70 秒内 4294 条 nil 字段 traceback，
--- collapse/enemy_arty/diff 全炸）。空表永不写入；桩属注册机制本身，非旧存档兼容层。
 do
     Global.register({}, function() end)
 end
@@ -16,12 +11,8 @@ local Func = require 'maps.amap.functions'
 local World = require 'maps.amap.world.framework'
 
 local tianfu=require 'maps.amap.tianfu'
--- 施工报批单 R2：节点定义表 require（写法照上方既有风格）。game_coin_nodes.lua 为纯数据＋取价校验，
--- 其自身只 require basic_markets（装载期静态表，无环）；本行不做任何注册、不改 R1 已验收代码。
 local GameCoinNodes = require 'maps.amap.game_coin_nodes'
 
--- 终极奖励（开局天赋+1）新触发条件：玩家坐飞船抵达星系边缘。
--- 星系边缘在太空时代中的 space-location 原型名；若版本变动可在此处修正。
 local SOLAR_SYSTEM_EDGE_NAME = 'solar-system-edge'
 
 
@@ -48,15 +39,11 @@ local function calc_players()
   return total
 end
 
--- 游戏币结算（施工报批单 R1；ECON-IMPL 2026-10-08 制作人重锚：门槛 1000→100，原话「游戏币价值下降10倍，
--- 但是改为每100波一个」）：按（玩家×世界）记该玩家见过的最高波数，只涨不降；
 -- 每满 100 波给 1 枚，一次刷新跨几道 100 门槛就给几枚；波数回退/世界重开不退还、
 -- 不重复制币；跨世界余额相加＝总余额（同一份账）。键＝player.name。
 -- 幂等：60-tick 轮询（set_diff 末尾）、玩家入场补记、重开倒计时置位（tank.lua）三处
 -- 扳机共用本函数，最高波数没变就不发币。函数体内只做表读写，无任何引擎写操作；
 -- 到账广播只在倒计时那一处发。
--- reset_table 骨架只在新存档 on_init 链执行，存量存档不跑它 ⇒ 消费点一律 or {} 兜底，
--- 严禁裸下标（cunkuang 式 nil-index 崩服先例）。
 local function settle_game_coin()
   local w = WD.get('wave_number')
   local wid = map.world
@@ -71,8 +58,6 @@ local function settle_game_coin()
       map.game_coin_waves[p.name] = map.game_coin_waves[p.name] or {}
       local rec = map.game_coin_waves[p.name][wid] or 0
       if w > rec then
-        -- ⚠️ 本行 100＝游戏币记波门槛（制作人 2026-10-08 重锚＝每 100 波 1 枚）；
-        --    下方 set_diff 里 wave_number>=1000 是野 Factorio 解锁阈值，与本链无关，禁混改。
         local new_coins = math.floor(w / 100) - math.floor(rec / 100)
         map.game_coin_waves[p.name][wid] = w
         if new_coins > 0 then
@@ -84,18 +69,12 @@ local function settle_game_coin()
   end
   return earned
 end
--- tank.lua 可见性：本文件既有公开方式＝挂 Public 表（:217 Public.png_avatars、
--- function Public.* 先例），tank.lua :4 已 require 本模块（local diff），调 diff.settle_game_coin()。
 Public.settle_game_coin = settle_game_coin
 
 local set_diff = function()
 
   local this = WPT.get()
 
---make_game_mode()
---  if map.world==6 then 
-   -- this.max_flame=14
-  --end
   local enemy = game.forces.enemy
   if  enemy.get_evolution_factor() >= 0.5 and this.max_flame == 20 then
     this.max_flame=16
@@ -111,12 +90,8 @@ local set_diff = function()
   end
 
   
-  -- 难度系数恒 1（2026-09-30 难度投票系统整体删除：现网实况=简单档 index=1，
-  -- 即本地默认值 diff_k=1，原三档判断分支随系统一并移除，零体感保留）
   local diff_k=1
 
- --if not this.player_diff[this.car_index] then return  end
- -- diff_k=diff_k+this.player_diff[this.car_index]
 
   local wave_number = WD.get('wave_number')
 
@@ -137,9 +112,6 @@ local set_diff = function()
   end
 
 
- -- if wave_number>=2000 and map.rocket_diff then
-    --diff_k=diff_k-this.times*0.01 --暂且不做调整
- -- end
   if diff_k<=0.8 then diff_k =0.8 end 
 
   if diff_k >= 3 then diff_k= 3  end
@@ -166,7 +138,7 @@ player_count=1
   if  wave_defense_table.wave_interval <= 1380 then 
     wave_defense_table.wave_interval=1380/diff_k
   end
-  if  wave_defense_table.threat <= 0 then--or wave_defense_table.active_biter_count <= 10 
+  if  wave_defense_table.threat <= 0 then
   if wave_number>= 500 then 
    wave_defense_table.wave_interval = 1080/diff_k
   else 
@@ -188,8 +160,6 @@ if wave_number>= 1300 and wave_number <=2005 then
 end
 
 -- 世界专属波次间隔曲线（框架字段 wave_interval_segments，纯数据表）。
--- 放在通用逻辑最末尾：该字段一旦定义即为该世界节奏的唯一权威，通用的 1080/1380/强制段全部作废。
--- 未定义该字段的世界（1~14、竞技场）不进入本分支，节奏完全不变。
 -- 数据格式：
 --   数组部分  { {hi=波次上界, interval=该段间隔tick}, ... }  按 wave_number < hi 顺序命中
 --   tail_interval  超出最后一段后的固定间隔
@@ -215,9 +185,6 @@ if wi_segments then
   wave_defense_table.wave_interval = interval
 end
 
--- if wave_number<= 800 then
---   wave_defense_table.wave_interval = wave_defense_table.wave_interval +600
--- end
  
  
   local damage_increase = wave_number * 0.001*diff_k
@@ -230,8 +197,7 @@ local wave_multiplier = 0.7 + math.floor(wave_number / 500) * 0.5
   game.forces.enemy.set_ammo_damage_modifier("artillery-shell", final_damage*3)
   game.forces.enemy.set_ammo_damage_modifier("melee", final_damage*1.5)
   game.forces.enemy.set_ammo_damage_modifier("biological", final_damage)
-  wave_defense_table.average_unit_group_size=128--math.floor(728/(wave_defense_table.wave_interval/120))
-  --wave_defense_table.wave_interval=600
+  wave_defense_table.average_unit_group_size=128
 
   -- 游戏币 60-tick 轮询记波：Event.on_nth_tick(60, set_diff) 即轮询扳机（幂等，
   -- 见 settle_game_coin 注释；只做表读写，无引擎写操作）
@@ -239,9 +205,6 @@ local wave_multiplier = 0.7 + math.floor(wave_number / 500) * 0.5
 end
 
 -- 头顶自定义头像名单（代码侧常量，与 png/ 目录内实际在位的贴图一一对应）。
--- 绘制点 changer_color 只读这张表，不读存档里持久化的 map.png 副本：老档 map.png 里挂着的死键
--- （贴图已被移除的玩家名字）由消费点自然忽略，不写任何清洗、迁移、兼容层。
--- HY-1989 的贴图因内容不合规已下架，故不在本名单内，也不得恢复该图或为它补图。
 local png_avatars = {
   xiaoxing = true,
   daoting = true,
@@ -320,9 +283,8 @@ function Public.reset_table()
   map.map_record={}
   map.game_coin={}        -- [玩家名] = 游戏币余额
   map.game_coin_waves={}  -- [玩家名] = { [世界号] = 该玩家该世界最高波数 }
-  map.game_coin_nodes={}  -- [玩家名] = { [节点id] = 已购次数/层数 }（ECON-IMPL 商店模型：一次购买＝一层）
-  map.game_coin_spent={}  -- [玩家名] = { [节点id] = 该件累计实付枚数 }（ECON-IMPL：累计满 10 枚＝解锁下一级；
-                          -- 记账＝历史实付，人工调价不回改已花账。⛔铁律：存量档无此键＝消费点 or {} 消化，零迁移）
+  map.game_coin_nodes={}  
+  map.game_coin_spent={}  
   map.edge_reached={}  -- 各世界「飞船抵达星系边缘」记录（集齐全部世界才发终极奖励）
   map.world_bonus={}
   map.all_worlds_3000_rewarded=false
@@ -332,7 +294,6 @@ function Public.reset_table()
   map.world_bonus.max_coefficient=20
   map.world_bonus.base_coefficient=5
   -- World 框架：遍历所有已注册世界初始化 world_bonus
-  -- （修复原 for i=1,12 bug：漏 13/14，且未来新世界也自动覆盖）
   local registered_worlds = World.get_registered_worlds()
   for _, world_id in ipairs(registered_worlds) do
     map.world_bonus[world_id] = {
@@ -367,15 +328,6 @@ function Public.reset_table()
     base_value=0.03,
     max_value=0.2
   }
-  -- world 7（异次元大逃杀）已禁用，其移动速度加成已转移到世界16，见 World 框架 world_bonus_type
-  -- world 8（异次元空间）已禁用：selectable=false + joins_solar_system_edge=false，
-  --   其跟随机器人数量加成（following_robot_count_modifier）一并作废、不转移（用户仅要求禁用该世界）
-  -- map.world_bonus_types[8]={
-  --   name='following_robot_count_modifier',
-  --   force_modifier='following_robot_count_modifier',
-  --   base_value=3,
-  --   max_value=20
-  -- }
   map.world_bonus_types[9]={
     name='laboratory_speed_bonus',
     force_modifier='laboratory_speed_modifier',
@@ -408,7 +360,6 @@ end
 -- 通关奖励数值计算（所有世界通用，声明式二选一）
 --
 --   A) 插值模式（默认）：base_value → max_value 在 coefficient 5→20 之间线性插值，
---      天然封顶 max_value。世界 1-12 沿用，行为不变。
 --   B) 线性增长模式（world_bonus_type 声明 growth_value 时启用）：
 --          bonus = base_value + growth_value * 档数
 --          档数  = floor((历史最高波数 - 解锁波数) / 增档间隔)
@@ -452,7 +403,6 @@ function Public.apply_world_bonuses()
     local this = WPT.get()
     local force = game.forces.player
 
-    -- 重置自定义加成（force修饰符已被f.reset()清零，但this中的自定义字段需要手动重置）
     this.experience_bonus = 0
     
     local modifier_map = {
@@ -462,9 +412,6 @@ function Public.apply_world_bonuses()
         mining_drill_productivity_bonus = function(value) force.mining_drill_productivity_bonus = force.mining_drill_productivity_bonus + value end,
         laboratory_productivity_bonus = function(value) force.laboratory_productivity_bonus = force.laboratory_productivity_bonus + value end,
         laboratory_speed_modifier = function(value) force.laboratory_speed_modifier = force.laboratory_speed_modifier + value end,
-        -- 跟随机器人数量上限（原世界8「异次元空间」，现世界17「网格战争」通关奖励）。
-        -- 2.1.12 真实属性是整数 force.maximum_following_robot_count；
-        -- 旧写法 force.follower_robot_count_modifier 属性根本不存在，会崩（RCON 实测）。
         following_robot_count_modifier = function(value) force.maximum_following_robot_count = force.maximum_following_robot_count + math.floor(value + 0.5) end,
         worker_robot_speed = function(value) force.worker_robots_speed_modifier = force.worker_robots_speed_modifier + value end,
         turret_attack_bonus = function(value) force.set_turret_attack_modifier('gun-turret', force.get_turret_attack_modifier('gun-turret') + value) end,
@@ -522,16 +469,11 @@ function Public.apply_world_bonuses()
 end
 
 function Public.check_all_worlds_3000()
-    -- 世界13达4000波奖励：首次建车送传说木箱（独立于终极奖励，条件不变）
     if not map.world_13_4000_rewarded then
         if map.map_record[13] and map.map_record[13] >= 4000 then
             map.world_13_4000_rewarded = true
         end
     end
-    -- 终极奖励「开局天赋+1」的触发条件已从「所有世界达4000波」改为
-    -- 「每个世界各用飞船抵达一次星系边缘」，由 on_space_platform_changed_state 事件
-    -- 逐世界记入 map.edge_reached，集齐全部世界后设置 map.all_worlds_3000_rewarded
-    -- （见本文件底部 on_solar_system_edge_reached）。
 end
 
 function Public.has_all_worlds_3000_reward()
@@ -603,7 +545,6 @@ commands.add_command(
 player.print('你没有足够的钱,你的存款总额为：'..map.cunkuang[player.name]..'金币')
 
             end
-           -- player.play_sound {path = 'utility/scenario_message', volume_modifier = 1}
       
     end
 )
@@ -885,18 +826,7 @@ local function on_player_changed_position(event)
     return
    end
 
---  if  map.text[player.name] then
-   -- local random = math.random(1, 5)
-   --    if random == 1 then
-  -- local surface=player.physical_surface
- -- player.physical_surface.create_entity({name = "water-splash", position = player.physical_position})
-     --  end
-  --end
-   -- if not map.text[player.name] then return false end
-        --  local random = math.random(1, 5)
-        --  if random == 1 then
             
-      --  end
 end
 
 -- 终极奖励触发：每个世界各用飞船抵达一次星系边缘（集齐全部世界才发奖励）
@@ -953,17 +883,12 @@ local Event = require 'utils.event'
 Event.on_init(on_init)
 Event.on_nth_tick(60, set_diff)
 Event.on_nth_tick(600, changer_color)
---Event.add(defines.events.on_player_respawned, on_player_respawned)
 Event.add(defines.events.on_player_joined_game, on_player_joined_game)
---Event.add(defines.events.on_player_changed_position, on_player_changed_position)
 
--- 仅当太空时代 DLC 提供该事件时才注册（本场景已依赖太空时代，此处为安全保护）
 if defines.events.on_space_platform_changed_state then
     Event.add(defines.events.on_space_platform_changed_state, on_solar_system_edge_reached)
 end
 
--- 施工报批单 R2 读取辅助：节点定义表透传给消费侧（tank.lua item_build_car 发放段经 diff.game_coin_nodes 取用）。
--- 只加挂载点，不触碰 settle_game_coin（:59-86）/三键骨架（reset_table 内 :318-320）/轮询与入场补记（R1 已验收段）。
 Public.game_coin_nodes = GameCoinNodes
 
 return Public

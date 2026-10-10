@@ -1,14 +1,9 @@
--- 顶栏按钮顺序管理（参考 archive/classic-changes 的 top_button_order.lua）
+-- 顶栏按钮顺序管理
 -- 玩家加入时按 TOP_BUTTON_ORDER 重排 mod_gui 大框（mod_gui_inner_frame）内的按钮。
 -- 目标顺序：折叠开关恒第一，然后 鱼、投票、RPG、天赋、选图、地图信息、蓄电池。
 -- 说明：
---   - 难度按钮已随难度投票取消一并移除（2026-09-30），顺序表中不再有 difficulty_gui；
 --   - 未列入顺序的按钮（如 minimap_button）排在最后；
 --   - 波防条（wave_defense）在 mod_gui_top_frame 外（gui.top 右侧），不参与本排序。
--- 无延迟重排：本模块在 control.lua 最后加载（位于所有按钮创建模块之后），玩家加入时全部按钮
--- 已由各模块 on_player_joined_game / on_player_created handler 创建完毕，立即重排即可生效。
--- （旧版曾用 120 tick 延迟重排兜底，已移除：延迟回调在按钮可能被清理/重建的时间窗口外执行，
---   且玩家加入后即时重排已覆盖全部按钮，无需兜底。）
 local Event = require 'utils.event'
 local Gui = require 'utils.gui'
 local Poll = require 'comfy_panel.poll'
@@ -45,7 +40,7 @@ local function reorder_top_buttons(player)
         return name_to_order[elem.name] or default_order
     end
 
-    -- 选择排序（与 archive 分支一致）
+    -- 选择排序
     for i = 1, #children do
         local min_idx = i
         local min_val = get_order(children[min_idx])
