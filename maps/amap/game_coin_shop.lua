@@ -65,11 +65,16 @@ local WAVE_PER_COIN = 100
 
 local M = {}
 
--- 每玩家界面态（端私有 Lua local，不持久化；GUI 控件态允许，SKILL 契约 :51）：
--- ui[player_index] = { cat = <类符号>, sel = <节点id>, filter = 'all'|'ok'|'own'|'lock',
+-- 每玩家界面态（HOTFIX-20261010 根修：原＝模块 local ⇒ 端私有态，本面板每次交互 frame.clear
+--   全量重建＝把它写进进哈希的 GUI 树（level.dat 序列化面）；服务端 VM 跨重连持旧值、客户端 VM
+--   重建即空 ⇒ 同一发复制点击两端各建各的树＝CRC 分叉。实锤＝desync-report-2026-10-09_23-51-53：
+--   两变体唯一内容差＝+14,921B logistic-vs-armor 商店子树，引爆 tick＝复制的 GuiClick(37367410)。
+--   现改存 diff 账本键 game_coin_ui（＝Global 注册复制表，两端同读＝同树；先例＝本文件
+--   game_coin_granted 的 or {} 零迁移形状；GUI 态入账本的项目模式＝ic/gui.lua WPT.get()、
+--   rpg/gui.lua rpg_t、utils/gui.lua Global.register）。形状不变：
+--   game_coin_ui[player_index] = { cat = <类符号>, sel = <节点id>, filter = 'all'|'ok'|'own'|'lock',
 --                      k_sel = <整付草稿枚数（整型，build_inspect 期钳到 [下限,余额]）>,
 --                      k_bad = <输入框文本非法标记（true＝预览/下单钮走非法态）> }
-local ui = {}
 
 -- ===================== 类/链结构（构建期常量，真值尺见头部注释） =====================
 -- 类展示序＝候选 B mock（data.json cat_order）的类序，滤掉 135 件表后无成员的 logistic_2_0。
@@ -151,6 +156,9 @@ local function ledger()
     -- ECON-IMPL2A 新键：[玩家名][id] = { items=累计得件, gold=累计找零金币 }（整付成交时定格＝发放包货账；
     --   ⛔铁律零迁移：不进 diff.lua reset_table 骨架（本票禁碰 diff），消费点 or {} 兜底自然消化。）
     map.game_coin_granted = map.game_coin_granted or {}
+    -- HOTFIX-20261010 新键：[player_index] = 面板界面态（见 :68 注释块；同 or {} 零迁移形状。
+    --   进 Global＝进 script.dat＝随地图快照下发给新客户端 ⇒ 两端同值 ⇒ 重建同树＝不分叉。）
+    map.game_coin_ui = map.game_coin_ui or {}
     return map
 end
 
@@ -289,11 +297,12 @@ local function row_tip(node, owned, deal, spent_k, sentence)
 end
 
 local function ui_of(player)
-    local u = ui[player.index]
+    local map = ledger()
+    local u = map.game_coin_ui[player.index]
     if not u then
         u = { cat = CAT_ORDER[1], filter = 'all' }
         u.sel = chain_items[cat_chains[u.cat][1]][1].id
-        ui[player.index] = u
+        map.game_coin_ui[player.index] = u
     end
     return u
 end
