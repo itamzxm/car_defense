@@ -441,4 +441,15 @@ function Public.get_item_value(name)
     return nil
 end
 
+-- 取物品的市场稀有度（供商店节点归层；遍历方式镜像 get_item_value，无 → nil）
+function Public.get_item_rarity(name)
+    if not name then return nil end
+    for _, tbl in pairs(market) do
+        if type(tbl) == 'table' and tbl[name] and type(tbl[name]) == 'table' then
+            return tbl[name].rarity
+        end
+    end
+    return nil
+end
+
 return Public

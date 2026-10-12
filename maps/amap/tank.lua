@@ -240,12 +240,11 @@ local function item_build_car(player)
     local gcn = diff.game_coin_nodes
     local purchased = map.game_coin_nodes and map.game_coin_nodes[player.name]
     if gcn and purchased then
-        local spent = (map.game_coin_spent and map.game_coin_spent[player.name]) or {}
         local granted = (map.game_coin_granted and map.game_coin_granted[player.name]) or {}
         local give = {}
         for _, node in ipairs(gcn.list) do
             local k = purchased[node.id] or 0
-            if k > 0 and (node.prev == nil or (spent[node.prev] or 0) >= gcn.UNLOCK_SPEND) then
+            if k > 0 then
                 local g = granted[node.id]
                 if g then
                     if (g.items or 0) > 0 then
