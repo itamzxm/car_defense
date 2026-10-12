@@ -70,7 +70,7 @@ local XP_COST_COINS = 1
 local XP_GAIN_AMOUNT = 15
 local RESET_COST_COINS = 3   -- ★T16 重置手续费（制作人原话＝3 枚永久扣除；不计入任何购物账）
 
--- 面板落点（★T19 ② 改：贴屏幕左缘）：控件坐标/尺寸 API 在 2.1 恒 nil（无 get_positioned_rect）⇒ 定位只能
+-- 面板落点（贴屏幕左缘）：控件坐标/尺寸 API 在 2.1 恒 nil（无 get_positioned_rect）⇒ 定位只能
 -- location＋观感实证；y＝顶栏之下（顶栏底缘实测 y≈40，＋2px 缝）；x 恒 0＝不许按屏宽估算、不做居中计算。
 -- 落点只在建帧那一次写（M.refresh 走 frame.clear 全量重建、不重设 ⇒ 换层/购买/重建都不跳位）。
 local PANEL_LEFT_X = 0
@@ -153,7 +153,6 @@ local function layer_need(k, total_spent)
     return math.max(0, GameCoinNodes.layer_threshold(k) - total_spent)
 end
 
--- ===================== 纯逻辑 =====================
 -- 整枚支付派生：M.paid_deal(k, 现价) → { k=实付枚, paid_gold=k×50, qty=floor(k×50÷现价), change=找零 }
 -- 预览与成交共用本函数＝两处防漂移收口；无效入参 ⇒ nil。
 -- 有界闸（外部输入边界容错，非吞内部错）：
@@ -315,7 +314,7 @@ end
 -- 行为不可知，扣与不扣都无依据，故拒；文案走静默+log，不新增 locale 键）；到顶（硬顶/赛季软顶）任一
 -- 命中＝拒且未扣；余额不足拒、不部分扣。兑换只动余额不动 spent（非商品消费，不计入层推进）。
 -- 成功路径写累计兑换经验新键（★T14：+XP_GAIN_AMOUNT，上线起算）并回执 4 参（本次枚/本次经验/累计/余额，
--- 与 locale xp_done 4 参模板严格对位＝D 工 ★T18 同批改键，调用与 cfg 同批生效）。
+-- 与 locale xp_done 4 参模板严格对位，两份 amap.cfg 同批变更）。
 function M.exchange_xp(player)
     if not player or not player.valid then
         return false, 'INVALID'
@@ -439,7 +438,7 @@ local function build_banner(player, frame, snap)
     -- inside_shallow_frame 样式两闸（T17_SLICE 两轮实证）：①只能挂 frame 元素（横排 flow 挂它＝"Style of
     --   type HorizontalFlow can't have parent style of type Frame"）；②其父元素样式型必须＝无样式
     --   flow/table（挂进带样式 frame＝"Expected Table or Flow or HorizontalFlow style type but was Frame"）。
-    --   合规结构＝基线 gcs_ledger 同款：外层无样式 flow 横排，浅框芯片作 frame 挂其内。
+    --   合规结构＝外层无样式 flow 横排＋浅框 frame 挂其内。
     local banner = frame.add({ type = 'flow', direction = 'horizontal', name = 'gcs_banner' })
     banner.style.horizontal_spacing = 8
     banner.style.padding = 8
@@ -492,8 +491,8 @@ local function build_progress(player, frame, snap)
     add_label(row, 'gcs_prog_cost', { 'amap.game_coin_prog_cost', total_spent }, { font = 'default-small', color = GREY, stretch = true })
 end
 
--- 左栏货架层目录（稿 ⑥，制作人锚「左边稀有层级没有问题」）：10 层各一行＝图标 sprite-button（点击挂它——
--- flow/label 不触发 click）＋层名＋meta。开层行可点（换层）；锁定层行图标 disabled＋灰化，meta＝还差枚数。
+-- 左栏货架层目录（稿 ⑥，制作人锚「左边稀有层级没有问题」）：10 层各一行＝图标 sprite-button（点击挂它）
+-- ＋层名＋meta。开层行可点（换层）；锁定层行图标 disabled＋灰化，meta＝还差枚数。
 -- 条面＝稿 ⑥ 新决定：选中层画绿满条（高亮指示）、开层非选中不画条、锁定层画橙条（进度 total/门槛）。
 -- 图标＝该层首件物品图（确定性纯版式，锁定层同样显示）。
 -- ★T30 A-3：total_spent/u＝build_body 入口同源快照（旧＝本栏自取一遍＋ui_of 一遍）。
@@ -535,7 +534,6 @@ local function build_rail(player, frame, snap)
         end
         add_label(txt, 'gcs_railmeta_L' .. k, meta, { font = 'default-small', color = open and GREY or ORANGE })
         if selected then
-            -- 选中层＝绿满条高亮指示（稿面选中行横条）
             local b = row.add({ type = 'progressbar', name = 'gcs_railbar_sel_L' .. k, value = 1 })
             b.style = 'achievement_progressbar'
             b.style.horizontally_stretchable = true
@@ -685,7 +683,7 @@ local function build_list(player, frame, snap)
         add_label(meta, 'gcs_listname_' .. r.id, item_display(r.node), { font = 'default-bold' })
         add_label(meta, 'gcs_listtimes_' .. r.id, { 'amap.game_coin_list_row_times', r.times, r.spent },
             { font = 'default-small', color = GREY })
-        -- 每次得件数＝行内最右（靠 gcs_listmeta_ 拉伸把位）
+        -- （靠 gcs_listmeta_ 拉伸把位）
         add_label(row, 'gcs_listqty_' .. r.id, { 'amap.game_coin_list_row_qty', r.deal.qty },
             { font = 'default-small', color = GOLD })
     end
@@ -719,7 +717,7 @@ end
 -- 其余照常可见（引擎无原生 modal 遮罩，稿面暗底仅网页示意＝已按批复向制作人披露）。
 -- ⚠ 层序实证（T17_SHOTS3 轮）：2.1 的 screen 层绘制在 center 层之上＝建在 gui.center 的框会被本面板
 --   （screen 层）整体盖住（服务器回包帧在场、屏幕不可见）。同屏浮框先例＝开局职业选择 choise_zhiye_frame
---   （gui.screen＋居中）。无 open_dialog 先例（取证零命中）⇒ 纯 frame.add＋location 实证原语。
+--   （gui.screen＋force_auto_center）。无 open_dialog 先例（取证零命中）⇒ 纯 frame.add＋location 实证原语。
 -- 开合态＝u.confirm_reset（复制账本界面态），显隐由 M.refresh 统一收口；正文三行＝标题/正文/绿字安心行，
 -- 双钮＝取消（gcs_reset_no 只关子框）／确认（gcs_reset_yes 执行重置，caption 自带警示价＝红底钮的降级面）。
 local function build_reset_dialog(player)
@@ -778,8 +776,8 @@ local function build_body(player, frame)
     -- 标题栏：frame_title＋draggable_space＋frame_action_button 关闭钮（项目同款观感）
     -- ★T19 ① 收口（制作人终局裁定「依然无法拖动窗口，但这个不重要，不做也没有关系」＋「不应该有这个按钮，
     --   已经是默认靠左了」）：拖动接线、「靠左」钮、拖动提示**整条撤除**，恢复原状。理由＝钮与提示写着
-    --   「按住这一条拖动面板」而真机拖不动 ⇒ 对玩家说谎。撤除后标题栏与本轮前逐字同形（无名 empty-widget
-    --   ＋draggable_space＋ignored_by_interaction），面板靠 ② 的建帧贴左（x＝PANEL_LEFT_X）落在最左。
+    --   「按住这一条拖动面板」而真机拖不动 ⇒ 对玩家说谎。撤除后标题栏与拖动钮引入前同形（无名 empty-widget
+    --   ＋draggable_space＋ignored_by_interaction），面板靠建帧 x＝PANEL_LEFT_X 贴左落在最左。
     local titlebar = frame.add({ type = 'flow', direction = 'horizontal', name = 'gcs_titlebar' })
     titlebar.add({ type = 'label', name = 'gcs_title', style = 'frame_title', caption = { 'amap.game_coin_shop_title' }, ignored_by_interaction = true })
     local drag = titlebar.add({ type = 'empty-widget', style = 'draggable_space', ignored_by_interaction = true })
@@ -799,7 +797,7 @@ local function build_body(player, frame)
     main.style.minimal_height = MAIN_H; main.style.horizontal_spacing = 6
     build_rail(player, main, snap)
     local shown = build_center(player, main, snap)
-    build_list(player, main, snap)   -- ★T19 ④：左栏 → 中栏 → 右栏（与案 B 稿面三栏并排一致）
+    build_list(player, main, snap)
 
     build_foot(player, frame, map, shown, bal)
     return snap
@@ -928,7 +926,7 @@ local function on_gui_click(event)
     if tags.gcs_layer then
         local u = ui_of(player)
         if u.layer ~= tags.gcs_layer then
-            u.layer = tags.gcs_layer   -- 换层＝整面板重建（层标题＋货架内容＋左栏高亮）
+            u.layer = tags.gcs_layer
             M.refresh(player)
         end
         return

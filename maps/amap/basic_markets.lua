@@ -13,7 +13,6 @@ local blacklist = {
   ['fluid-wagon'] = true,
   ['artillery-wagon'] = true,
   ['artillery-turret'] = true,
-  --  ['land-mine'] = true,
   ['discharge-defense-remote'] = true,
     ['discharge-defense-equipment'] = true,
    ['car'] = true,
@@ -160,70 +159,62 @@ market.wire = {
     ['programmable-speaker'] = {value = 24, rarity = 1},
     ['landfill'] = {value = 5, rarity = 3}
 }
---2.0板块：
 market.logistic_2_0 = {
-    -- 堆叠机械臂 (Stack Inserter) 在 2.0 中是绿色的，负责在带子上堆叠物品
-    ['stack-inserter'] = {value = 72, rarity = 6}, -- 堆叠机械臂
+    ['stack-inserter'] = {value = 72, rarity = 6},
     -- 原 1.0 的白色堆叠机械臂现在改名为大容量机械臂 (Bulk Inserter)
-    ['bulk-inserter'] = {value = 48, rarity = 5}, -- 大容量机械臂
+    ['bulk-inserter'] = {value = 48, rarity = 5},
     
-    -- 涡轮传送带 (Turbo Belts - 绿色)
-    ['turbo-transport-belt'] = {value = 120, rarity = 9}, -- 涡轮传送带
-    ['turbo-underground-belt'] = {value = 480, rarity = 9}, -- 涡轮地下传送带
-    ['turbo-splitter'] = {value = 960, rarity = 9}, -- 涡分流速器
+    ['turbo-transport-belt'] = {value = 120, rarity = 9},
+    ['turbo-underground-belt'] = {value = 480, rarity = 9},
+    ['turbo-splitter'] = {value = 960, rarity = 9},
     
-    -- 轨道交通扩展 (Elevated Rails)
-    ['rail-ramp'] = {value = 225, rarity = 5}, -- 铁路坡道
-    ['rail-support'] = {value = 1000, rarity = 5}, -- 铁路支架
+    ['rail-ramp'] = {value = 225, rarity = 5},
+    ['rail-support'] = {value = 1000, rarity = 5},
 }
 market.space_platform = {
-    ['space-platform-foundation'] = {value = 150, rarity = 6}, -- 空间平台地基
-    ['cargo-bay'] = {value = 600, rarity = 6}, -- 货舱
-    ['asteroid-collector'] = {value = 1000, rarity = 6}, -- 小行星收集器
-    ['crusher'] = {value = 525, rarity = 6}, -- 碎石机
-    ['thruster'] = {value = 1800, rarity = 7} -- 推进器
+    ['space-platform-foundation'] = {value = 150, rarity = 6},
+    ['cargo-bay'] = {value = 600, rarity = 6},
+    ['asteroid-collector'] = {value = 1000, rarity = 6},
+    ['crusher'] = {value = 525, rarity = 6},
+    ['thruster'] = {value = 1800, rarity = 7}
 }
 market.planetary_buildings = {
-    -- 熔岩星 (Vulcanus)
-    ['foundry'] = {value = 15000, rarity = 7}, -- 大熔炉
-    ['big-mining-drill'] = {value = 5000, rarity = 7}, -- 大矿机
+    ['foundry'] = {value = 15000, rarity = 7},
+    ['big-mining-drill'] = {value = 5000, rarity = 7},
     
-    -- 闪电星 (Fulgora)
-    ['lightning-rod'] = {value = 450, rarity = 6}, -- 避雷针
-    ['electromagnetic-plant'] = {value = 25000, rarity = 7}, -- 电磁工厂
-    ['recycler'] = {value = 1500, rarity = 6}, -- 回收机
+    ['lightning-rod'] = {value = 450, rarity = 6},
+    ['electromagnetic-plant'] = {value = 25000, rarity = 7},
+    ['recycler'] = {value = 1500, rarity = 6},
     
-    -- 沼泽星 (Gleba)
-    ['heating-tower'] = {value = 900, rarity = 6}, -- 加热塔
-    ['agricultural-tower'] = {value = 1200, rarity = 6}, -- 农业塔
-    ['nutrients'] = {value = 6, rarity = 5}, -- 营养液
-    ['bioflux'] = {value = 250, rarity = 5}, -- 生物流
+    ['heating-tower'] = {value = 900, rarity = 6},
+    ['agricultural-tower'] = {value = 1200, rarity = 6},
+    ['nutrients'] = {value = 6, rarity = 5},
+    ['bioflux'] = {value = 250, rarity = 5},
     
-    -- 草星 (Agricultura)
-    ['artificial-yumako-soil'] = {value = 400, rarity = 6}, -- 人造土
-    ['artificial-jellynut-soil'] = {value = 400, rarity = 6} -- 人造土2级
+    ['artificial-yumako-soil'] = {value = 400, rarity = 6},
+    ['artificial-jellynut-soil'] = {value = 400, rarity = 6}
 }
 
 market.new_weapons = {
-    ['railgun'] = {value = 20000, rarity = 9}, -- 电磁炮
-    ['railgun-ammo'] = {value = 500, rarity = 8}, -- 电磁炮弹药
-    ['tesla-turret'] = {value = 30750, rarity = 8}, -- 特斯拉炮塔
-    ['tesla-ammo'] = {value = 170, rarity = 7}, -- 特斯拉弹药
-    ['teslagun'] = {value = 6000, rarity = 8}, -- 特斯拉枪
-    ['rocket-turret'] = {value = 10000, rarity = 8}, -- 火箭炮塔
-    ['captive-biter-spawner'] = {value = 22500, rarity = 9} -- 捕获的虫巢
+    ['railgun'] = {value = 20000, rarity = 9},
+    ['railgun-ammo'] = {value = 500, rarity = 8},
+    ['tesla-turret'] = {value = 30750, rarity = 8},
+    ['tesla-ammo'] = {value = 170, rarity = 7},
+    ['teslagun'] = {value = 6000, rarity = 8},
+    ['rocket-turret'] = {value = 10000, rarity = 8},
+    ['captive-biter-spawner'] = {value = 22500, rarity = 9}
 }
 market.quality_modules = {
-    ['quality-module'] = {value = 750, rarity = 5}, -- 品质模块
-    ['quality-module-2'] = {value = 3750, rarity = 7}, -- 品质模块2级
-    ['quality-module-3'] = {value = 18750, rarity = 9} -- 品质模块3级
+    ['quality-module'] = {value = 750, rarity = 5},
+    ['quality-module-2'] = {value = 3750, rarity = 7},
+    ['quality-module-3'] = {value = 18750, rarity = 9}
 }
 
 market.equipment_2_0 = {
-    ['battery-mk3-equipment'] = {value = 17500, rarity = 10}, -- 电池MK3装备（冰星解锁）
-    ['fission-reactor-equipment'] = {value = 9500, rarity = 8}, -- 裂变反应堆装备（原1.0聚变反应堆）
-    ['fusion-reactor-equipment'] = {value = 27500, rarity = 12}, -- 聚变反应堆装备（顶级）
-    ['toolbelt-equipment'] = {value = 3000, rarity = 7} -- 工具栏装备
+    ['battery-mk3-equipment'] = {value = 17500, rarity = 10},
+    ['fission-reactor-equipment'] = {value = 9500, rarity = 8},
+    ['fusion-reactor-equipment'] = {value = 27500, rarity = 12},
+    ['toolbelt-equipment'] = {value = 3000, rarity = 7}
 }
 
 
@@ -319,7 +310,6 @@ local function get_market_item_list(rarity, min_rarity)
         min_rarity = 1
     end
     
-    -- 获取当前世界编号
     local this = WPT.get()
     local world_number = this.world_number or 1
     local disable_atomic_bomb = (world_number == 2 or world_number == 7 or world_number == 8)
@@ -363,7 +353,6 @@ function Public.get_random_item(rarity, sell, buy, min_rarity)
         table.shuffle_table(items)
     end
 
-    -- 获取当前世界编号
     local this = WPT.get()
     local world_number = this.world_number or 1
     local disable_atomic_bomb = (world_number == 2 or world_number == 7 or world_number == 8)
@@ -407,12 +396,10 @@ function Public.mountain_market(surface, position, rarity, buy)
 	rarity = 1
 	end
 	
-    -- 获取当前世界编号
     local this = WPT.get()
     local world_number = this.world_number or 1
     local disable_atomic_bomb = (world_number == 2 or world_number == 7 or world_number == 8)
     
---  game.print(rarity)
     local types = get_types()
     table.shuffle_table(types)
     local items = get_market_item_list(rarity)
@@ -451,7 +438,7 @@ function Public.mountain_market(surface, position, rarity, buy)
         end
     end
 
-    -- World 框架：market_price_multiplier（世界21 熔岩之心 = 0.8）——野外市场价格打 8 折
+    -- World 框架：market_price_multiplier（以各 world_*.lua 的 World.register 现值为准；21 号已撤回 8 折声明）——野外市场价格按声明倍率调整
     local price_mult = World.get_field(world_number, 'market_price_multiplier')
     if price_mult and price_mult ~= 1 then
         local items = mrk.get_market_items()
@@ -469,7 +456,7 @@ function Public.mountain_market(surface, position, rarity, buy)
     return mrk
 end
 
--- 取物品的基准市场价值（供伪建筑等按"商品价格"计费）。
+-- 取物品的基准市场价值（供伪建筑 supply_tower 计费与 game_coin_nodes 商店定价）。
 -- ★T30 A-2：实现＝加载期反查索引直读 O(1)（旧＝pairs 逐分支线性扫首个命中）；签名与返回语义不变
 -- （无此件 → nil），取值仲裁已显式钉死在 BRANCH_ORDER 声明序＝first-wins，与取证实测逐字一致。
 function Public.get_item_value(name)

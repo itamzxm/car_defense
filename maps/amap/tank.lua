@@ -127,7 +127,6 @@ local function item_build_car(player)
       for _, entry in ipairs(world14_items) do
         player.insert({name = entry[1], count = entry[2]})
       end
-      -- 火箭平台启动包（太空平台）
       player.insert({name = 'space-platform-starter-pack', count = 1})
       player.print({"", "[color=255, 200, 0]", {"amap.world14_start_items"}, "[/color]"})
       
@@ -181,12 +180,10 @@ local function item_build_car(player)
             name = 'landfill',
             count = 256
         })
-        -- 添加红色文字提示关于捕鱼车功能
         player.print({"", "[color=255, 0, 0]", {"amap.fishing_tank_info"}, "[/color]"})
     end
 
     if map.world == 10 then
-        -- 添加红色文字提示关于赤壁之战玩法
         player.print({"", "[color=255, 0, 0]", {"amap.world10_info"}, "[/color]"})
     end
 
@@ -212,7 +209,6 @@ local function item_build_car(player)
         })
     end
     
-    -- 当this.jjc == 2时，额外给予5K金币
     local this = WPT.get()
     if this.jjc == 2 then
         player.insert({
@@ -316,20 +312,16 @@ local function check_silo_and_car_status()
     local this = WPT.get()
     local map = diff.get()
     
-    -- 如果火箭发射井存在，则不执行重开逻辑
     if this.silo and this.silo.valid then
         return false
     end
     
-    -- 获取当前车子数量
     local car_number = get_car_number()
     
-    -- 如果车子数量为0且游戏状态不是重开倒计时状态，则开始重开倒计时
     if car_number == 0 and this.start_game ~= 3 then
         this.reset_time = 600 * 3
         this.start_game = 3
         
-        -- 判断是否是第一次游戏
         if map.sum == 0 then
             game.print({'amap.ready_to_reset_first', 30}, {255, 0, 0})
         else
@@ -527,7 +519,6 @@ local function on_player_build_entity(event)
             if not this.dist_index[index] then
                 this.dist_index[index] = 1
             end
-            -- 世界13：提示商店可购买关联箱和自动生产物资的箱子
             if this.world_number == 13 then
                 player.print({'icw.world13_shop_tip'})
             end
@@ -615,7 +606,6 @@ local function on_player_build_entity(event)
     if this.silo and this.silo.valid then
         return
     end
-    -- 如果试图放蜘蛛
     if entity.name == "spidertron" and this.tank[index].name == "tank" then
         local surface = entity.surface
         local entities = surface.find_entities_filtered {
@@ -983,7 +973,6 @@ local function on_entity_died(event)
             wave_defense_table.target.destructible = true
         end
 
-        -- 检查是否需要重开
         check_silo_and_car_status()
     end
 
@@ -1041,7 +1030,6 @@ local function on_entity_died(event)
 
         local car_number = get_car_number()
         
-        -- 检查是否需要重开
         check_silo_and_car_status()
 
         if car_number ~= 0 then
@@ -1092,7 +1080,6 @@ local choois_target = function()
         return
     end
     
-    -- 检查是否需要重开
     check_silo_and_car_status()
 
     local wave_defense_table = WD.get_table()
@@ -1252,7 +1239,6 @@ local function car_pollute()
         return
     end
     
-    -- 检查是否需要重开
     check_silo_and_car_status()
 
     if this.start_game == 2 then
@@ -1300,16 +1286,13 @@ local function on_player_respawned(event)
         player.teleport(player_surface.find_non_colliding_position('character', target_position, 20, 1, false) or target_position, player_surface)
     end
 
-    -- 移除重生后装备栏中的所有物品
     if player.character and player.character.valid then
         
-        -- 清空武器栏
         local guns_inv = player.get_inventory(defines.inventory.character_guns)
         if guns_inv then
             guns_inv.clear()
         end
         
-        -- 清空弹药栏
         local ammo_inv = player.get_inventory(defines.inventory.character_ammo)
         if ammo_inv then
             ammo_inv.clear()
@@ -1370,7 +1353,6 @@ local function daojishi()
         return
     end
 
-    -- 如果火箭发射井存在，则不执行重开
     if this.silo and this.silo.valid then
         this.start_game = 2
         this.reset_time = 0
@@ -1381,7 +1363,6 @@ local function daojishi()
         game_over()
     end
     if this.reset_time % 600 == 0 then
-        -- 判断是否是第一次游戏
         if map.sum == 0 then
             game.print({'amap.reset_time_first', this.reset_time / 60})
         else
@@ -1393,7 +1374,6 @@ end
 
 
 
--- 定期检查火箭发射井和车子状态
 local function check_reset_conditions()
     local this = WPT.get()
     
@@ -1402,13 +1382,9 @@ local function check_reset_conditions()
         return
     end
     
-    -- 检查是否需要重开
     check_silo_and_car_status()
 end
 
-------------------------------------------------------------
--- 世界14：禁止在太空平台建造石墙
-------------------------------------------------------------
 local function on_space_platform_built_entity(event)
     local this = WPT.get()
     if this.world_number ~= 14 then
@@ -1440,7 +1416,6 @@ local function on_gui_opened(event)
         return
     end
 
-    -- 只在主世界表面触发
     if entity.surface.name ~= ICWTable.get('allowed_surface') then
         return
     end
@@ -1450,7 +1425,6 @@ local function on_gui_opened(event)
         return
     end
 
-    -- 弹出连接选择 GUI
     ICWLinkChestGui.show_link_chest_gui(player, entity)
 end
 
@@ -1459,7 +1433,7 @@ Event.on_nth_tick(72000, choois_target)
 Event.on_nth_tick(900, clean_invalid_car)
 Event.on_nth_tick(900, car_pollute)
 Event.on_nth_tick(60, daojishi)
-Event.on_nth_tick(300, check_reset_conditions) -- 每5秒检查一次重开条件
+Event.on_nth_tick(300, check_reset_conditions)
 Event.on_nth_tick(60 * 60, function() 
     local wave_number = WD.get('wave_number') or 0
     local this = WPT.get()
