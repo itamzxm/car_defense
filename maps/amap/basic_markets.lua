@@ -227,6 +227,45 @@ market.equipment_2_0 = {
 }
 
 
+-- ===================== 加载期反查索引（★T30 A-2：查价 O(1) ＋ 跨分支重复键仲裁显式定死） =====================
+-- BRANCH_ORDER ＝ market 各分支在源文件里的声明序（L26→L222 赋值先后），即仲裁序：跨分支同名键**先声明者胜**。
+-- 此序显式写死、不依赖 pairs 遍历序（pairs 序非语言层保证；钉死取值＝引擎升版/加载序变化也不漂移）。
+-- 本表＝加载期常量池、此后只读（market 十五分支全部只有定义期赋值、零运行期写点，★T29 A-1 安全性论证已核）；
+-- 与 by_id／by_layer 先例同族性质。双登记数据行**不删不改**（抄来的价表原样，仲裁在本索引层做）：
+--   bulk-inserter       logistic(32, L122) ∥ logistic_2_0(48, L168)  → 先声明胜＝32（与取证实测一致：商店找零 18 金、物资塔 8 鱼/件）
+--   flamethrower-turret weapons(2000, L32) ∥ defense(2048, L97)      → 先声明胜＝2000（与取证实测一致）
+local BRANCH_ORDER = {
+    'weapons', 'ammo', 'caspules', 'armor', 'equipment', 'defense', 'logistic', 'vehicles',
+    'wire', 'logistic_2_0', 'space_platform', 'planetary_buildings', 'new_weapons',
+    'quality_modules', 'equipment_2_0'
+}
+
+local item_index = {}
+do
+    local branch_count = 0
+    for _ in pairs(market) do
+        branch_count = branch_count + 1
+    end
+    if branch_count ~= #BRANCH_ORDER then
+        -- 结构性不一致＝market 增删了分支而 BRANCH_ORDER 未同步登记（新分支必须显式定仲裁位）：加载期抛、不静默
+        error('[basic_markets] BRANCH_ORDER count ' .. #BRANCH_ORDER .. ' ~= market branches ' .. branch_count)
+    end
+    for _, branch_name in ipairs(BRANCH_ORDER) do
+        local branch = market[branch_name]
+        if type(branch) ~= 'table' then
+            error('[basic_markets] BRANCH_ORDER names missing branch: ' .. branch_name)
+        end
+        for item_name, entry in pairs(branch) do
+            if type(entry) ~= 'table' then
+                error('[basic_markets] non-table price entry: ' .. branch_name .. '.' .. tostring(item_name))
+            end
+            if not item_index[item_name] then
+                item_index[item_name] = { value = entry.value, rarity = entry.rarity }
+            end
+        end
+    end
+end
+
 local function get_types()
     local types = {}
     for k, _ in pairs(market) do
@@ -430,26 +469,22 @@ function Public.mountain_market(surface, position, rarity, buy)
     return mrk
 end
 
--- 取物品的基准市场价值（供伪建筑等按"商品价格"计费）
+-- 取物品的基准市场价值（供伪建筑等按"商品价格"计费）。
+-- ★T30 A-2：实现＝加载期反查索引直读 O(1)（旧＝pairs 逐分支线性扫首个命中）；签名与返回语义不变
+-- （无此件 → nil），取值仲裁已显式钉死在 BRANCH_ORDER 声明序＝first-wins，与取证实测逐字一致。
 function Public.get_item_value(name)
     if not name then return nil end
-    for _, tbl in pairs(market) do
-        if type(tbl) == 'table' and tbl[name] and type(tbl[name]) == 'table' then
-            return tbl[name].value
-        end
-    end
-    return nil
+    local hit = item_index[name]
+    if not hit then return nil end
+    return hit.value
 end
 
--- 取物品的市场稀有度（供商店节点归层；遍历方式镜像 get_item_value，无 → nil）
+-- 取物品的市场稀有度（供商店节点归层；与 get_item_value 同一索引同一仲裁序，无 → nil）
 function Public.get_item_rarity(name)
     if not name then return nil end
-    for _, tbl in pairs(market) do
-        if type(tbl) == 'table' and tbl[name] and type(tbl[name]) == 'table' then
-            return tbl[name].rarity
-        end
-    end
-    return nil
+    local hit = item_index[name]
+    if not hit then return nil end
+    return hit.rarity
 end
 
 return Public

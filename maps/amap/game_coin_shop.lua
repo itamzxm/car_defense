@@ -141,9 +141,10 @@ local function has_purchase_history(map, pname)
         or table_nonempty(map.game_coin_granted[pname])
 end
 
--- 下限档真值源＝game_coin_nodes.store_deal（pay＝max(1,ceil(现价/50))）
+-- 下限档＝加载期定格值（★T30 A-1：node.deal 由 game_coin_nodes 构建循环一次定格；
+-- 价格公式消费点从每次 refresh/每次点击收口成读字段——store_deal 真值源不变，取数时点挪进加载期）
 local function deal_of(node)
-    return GameCoinNodes.store_deal(GameCoinNodes.get_item_value(node.item))
+    return node.deal
 end
 
 -- 锁定层「还差多少枚」显示值＝max(0, 门槛−累计消费)（钳 0 防负：大额越层后差额可能为负，显示与话术层
@@ -252,8 +253,9 @@ function M.buy(player, node_id, k)
     if not node or not node.enabled then
         return refuse(player, { 'amap.game_coin_disabled' }, 'DISABLED')
     end
-    local value = GameCoinNodes.get_item_value(node.item)
-    local deal = GameCoinNodes.store_deal(value)
+    -- ★T30 A-1：value/deal 读加载期定格值（与 deal_of 同一枚 node.deal；成交仍按"定格时现价"，语义与逐次现算恒等）
+    local value = node.value
+    local deal = node.deal
     if not deal then
         return refuse(player, { 'amap.game_coin_disabled' }, 'DISABLED')
     end
@@ -430,7 +432,9 @@ end
 -- 店头横幅（稿 ⑭）：店名＋副标语｜右：钱包芯片（币图＋大号金数＋标签/记波副行）＋兑换组（标签＋钮＋累计兑换小字）。
 -- 币图＝内建 item/coin（base 原型实证存在）；ignored_by_interaction＝禁点面。
 -- 累计兑换经验（★T14）：直读 game_coin_xp_total，零值＝更暗一档灰占位不消失（Lead 批复制定）。
-local function build_banner(player, frame, map, bal)
+local function build_banner(player, frame, snap)
+    local map = snap.map
+    local bal = snap.bal
     local pname = player.name
     -- inside_shallow_frame 样式两闸（T17_SLICE 两轮实证）：①只能挂 frame 元素（横排 flow 挂它＝"Style of
     --   type HorizontalFlow can't have parent style of type Frame"）；②其父元素样式型必须＝无样式
@@ -474,9 +478,9 @@ local function build_banner(player, frame, map, bal)
 end
 
 -- 全宽购物进度条（稿 ④/⑭）：标签＋已开层数/总层数＋进度条（拉伸）＋累计花费读数（求和含旧账键＝存量消费直接计入推进）。
-local function build_progress(player, frame, map)
-    local spent = map.game_coin_spent[player.name] or {}
-    local total_spent = GameCoinNodes.total_spent_of(spent)
+-- ★T30 A-3：total_spent＝build_body 入口同源快照（读数单点，三栏同一棵树同一数值只算一次）。
+local function build_progress(player, frame, snap)
+    local total_spent = snap.total_spent
     local open_layers = GameCoinNodes.open_layer_of(total_spent)
     local row = frame.add({ type = 'flow', direction = 'horizontal', name = 'gcs_progbar' })
     row.style.horizontal_spacing = 6
@@ -492,10 +496,10 @@ end
 -- flow/label 不触发 click）＋层名＋meta。开层行可点（换层）；锁定层行图标 disabled＋灰化，meta＝还差枚数。
 -- 条面＝稿 ⑥ 新决定：选中层画绿满条（高亮指示）、开层非选中不画条、锁定层画橙条（进度 total/门槛）。
 -- 图标＝该层首件物品图（确定性纯版式，锁定层同样显示）。
-local function build_rail(player, frame, map)
-    local spent = map.game_coin_spent[player.name] or {}
-    local total_spent = GameCoinNodes.total_spent_of(spent)
-    local u = ui_of(player)
+-- ★T30 A-3：total_spent/u＝build_body 入口同源快照（旧＝本栏自取一遍＋ui_of 一遍）。
+local function build_rail(player, frame, snap)
+    local total_spent = snap.total_spent
+    local u = snap.u
     local rail = frame.add({ type = 'scroll-pane', name = 'gcs_rail' })
     rail.style.minimal_width = RAIL_W; rail.style.maximal_width = RAIL_W
     rail.style.minimal_height = MAIN_H; rail.style.maximal_height = MAIN_H
@@ -553,9 +557,10 @@ end
 -- 价签色＝重建时逐格按余额定（金＝付得起/红＝不够，稿 ⑨）；余额不足槽位不 disable（保 tooltip 与拒单话术）；
 -- 空位补整行＝无 sprite、enabled=false 的 slot_button（稿 ⑧）；点击槽位＝按标价买下限档（tags.gcs_buy）。
 -- 层内序＝list 文件序（确定性）。返回本层件数（页脚读数＝局部传参，派生可重算值不落账本）。
-local function build_center(player, frame, map, bal)
-    local purchased = map.game_coin_nodes[player.name] or {}
-    local u = ui_of(player)
+local function build_center(player, frame, snap)
+    local bal = snap.bal
+    local purchased = snap.purchased
+    local u = snap.u
     local center = frame.add({ type = 'flow', direction = 'vertical', name = 'gcs_center' })
     center.style.horizontally_stretchable = true
     center.style.minimal_width = GRID_COLS * (SLOT + 6)
@@ -625,9 +630,9 @@ end
 -- 同一入参 ⇒ 恒咬合（若存档含「只在 spent、不在 nodes」的孤儿键，合计与各行之和可能不等——非缺陷、如实登记）。
 -- 行集与行序只由账本决定、与 game_coin_ui 当前层无关 ⇒ 换层时清单一字不变（这正是 ④ 的要害：现状换层后上一层角标离开视野）。
 -- 只读性：全部元素不带 tags（裸 flow/label 收不到点击）＋图标 ignored_by_interaction ⇒ 点击零副作用。
-local function build_list(player, frame, map)
-    local purchased = map.game_coin_nodes[player.name] or {}
-    local spent = map.game_coin_spent[player.name] or {}
+local function build_list(player, frame, snap)
+    local purchased = snap.purchased
+    local spent = snap.spent
     local col = frame.add({ type = 'flow', direction = 'vertical', name = 'gcs_list' })
     col.style.minimal_width = LIST_W; col.style.maximal_width = LIST_W
     add_label(col, 'gcs_list_title', { 'amap.game_coin_list_title' }, { font = 'default-bold' })
@@ -660,7 +665,7 @@ local function build_list(player, frame, map)
             { font = 'default-small', color = DIMER, align = 'center', multiline = true, width = LIST_W - 16 })
         return
     end
-    add_label(col, 'gcs_list_sum', { 'amap.game_coin_list_sum', #rows, GameCoinNodes.total_spent_of(spent) },
+    add_label(col, 'gcs_list_sum', { 'amap.game_coin_list_sum', #rows, snap.total_spent },
         { font = 'default-small', color = GREY })
     -- 滚动区与中栏货架等高对齐（同 gcs_grid_scroll 的 MAIN_H-60）
     local scroll = col.add({ type = 'scroll-pane', name = 'gcs_list_scroll' })
@@ -752,6 +757,23 @@ end
 local function build_body(player, frame)
     local map = ledger()
     local bal = balance_of(map, player.name)
+    -- ★T30 A-3 同源读数快照（build_body 入口一次算齐、参数下发各 build_*；快照表＝每次 refresh 局部构造、
+    -- 不入账本不入模块态——同一次 refresh 各栏读同一份数是结构保证，非约定）：
+    --   purchased/spent＝本玩家购买次数表/累计实付表——nil 兜底与旧逐栏取法逐字同形（**只读面 nil 兜底不回填**，
+    --   写点仍只在 layers_table/spent_table 既有函数）；
+    --   total_spent＝对 spent 求和一次（旧＝progress/rail/list 三栏各算一遍）；
+    --   u＝界面态记录（旧＝rail/center/refresh 尾各调一遍 ui_of；ui_of 首调可建记录，此处恒先执行）。
+    local pname = player.name
+    local snap_purchased = map.game_coin_nodes[pname] or {}
+    local snap_spent = map.game_coin_spent[pname] or {}
+    local snap = {
+        map = map,
+        bal = bal,
+        purchased = snap_purchased,
+        spent = snap_spent,
+        total_spent = GameCoinNodes.total_spent_of(snap_spent),
+        u = ui_of(player)
+    }
 
     -- 标题栏：frame_title＋draggable_space＋frame_action_button 关闭钮（项目同款观感）
     -- ★T19 ① 收口（制作人终局裁定「依然无法拖动窗口，但这个不重要，不做也没有关系」＋「不应该有这个按钮，
@@ -770,16 +792,17 @@ local function build_body(player, frame)
         tags = { game_coin_shop = true, gcs_close = true }
     })
 
-    build_banner(player, frame, map, bal)
-    build_progress(player, frame, map)
+    build_banner(player, frame, snap)
+    build_progress(player, frame, snap)
 
     local main = frame.add({ type = 'flow', direction = 'horizontal', name = 'gcs_main' })
     main.style.minimal_height = MAIN_H; main.style.horizontal_spacing = 6
-    build_rail(player, main, map)
-    local shown = build_center(player, main, map, bal)
-    build_list(player, main, map)   -- ★T19 ④：左栏 → 中栏 → 右栏（与案 B 稿面三栏并排一致）
+    build_rail(player, main, snap)
+    local shown = build_center(player, main, snap)
+    build_list(player, main, snap)   -- ★T19 ④：左栏 → 中栏 → 右栏（与案 B 稿面三栏并排一致）
 
     build_foot(player, frame, map, shown, bal)
+    return snap
 end
 
 function M.refresh(player)
@@ -791,9 +814,10 @@ function M.refresh(player)
         return
     end
     frame.clear()
-    build_body(player, frame)
-    -- 确认框显隐收口：内容全静态（无账本读数）⇒ 在场即一致，只补建/补拆，不随面板逐次重建
-    local u = ui_of(player)
+    -- ★T30 A-3：确认框显隐复用 build_body 同一份界面态（旧＝这里再调一遍 ui_of；ui_of 返回同一 table 引用，
+    -- 语义不变，读数单点）
+    local snap = build_body(player, frame)
+    local u = snap.u
     local dlg = player.gui.screen[RESET_FRAME]
     if u.confirm_reset then
         if not (dlg and dlg.valid) then

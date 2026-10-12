@@ -173,7 +173,7 @@ local list = {
     { id = 'inserter3', item = 'long-handed-inserter', N = 1, tier = 3, chain = 'inserter', loc = 'entity-name', tech = 'automation' },
     -- fast-inserter｜机械臂链 tier 4/6｜科技 order 6｜价 16｜rarity 4
     { id = 'inserter4', item = 'fast-inserter', N = 1, tier = 4, chain = 'inserter', loc = 'entity-name', tech = 'fast-inserter' },
-    -- bulk-inserter｜机械臂链 tier 5/6｜科技 order 34｜价 48｜rarity 5
+    -- bulk-inserter｜机械臂链 tier 5/6｜科技 order 34｜价 32（logistic 分支生效；logistic_2_0 的 48 为双登记旧抄，索引按声明序仲裁）｜rarity 5
     { id = 'inserter5', item = 'bulk-inserter', N = 1, tier = 5, chain = 'inserter', loc = 'entity-name', tech = 'bulk-inserter' },
     -- stack-inserter｜机械臂链 tier 6/6｜科技 order 270｜价 72｜rarity 6
     { id = 'inserter6', item = 'stack-inserter', N = 1, tier = 6, chain = 'inserter', loc = 'entity-name', tech = 'stack-inserter' },
@@ -314,8 +314,16 @@ for _, node in ipairs(list) do
         error('[game_coin_nodes] node ' .. node.id .. '(' .. node.item .. ') has no rarity in basic_markets')
     end
     node.layer = layer_of(node.rarity)
+    -- ★T30 A-1：现价与下限档成交价在加载期一次定格（node.value／node.deal）。
+    -- 合法依据＝market 价表全部分支只有定义期赋值、零运行期写点（★T29 A-1 安全性论证已核）⇒
+    -- 运行期"现价"恒＝加载期价，定格＝把"成交时按现价定格"契约的取数时点从每次交互挪到加载一次，语义不变。
+    -- 定格字段挂 node 表、加载完成后只读——与 by_id／by_layer 同族性质（加载期常量池，非模块级可变 local、
+    -- 不碰 game_coin_ui 界面态面）。
+    node.value = BasicMarkets.get_item_value(node.item)
     -- enabled＝在售（对外语义名 in_pool）：有价 且 rarity<300；rarity~=nil 已由上方守卫保证
-    node.enabled = BasicMarkets.get_item_value(node.item) ~= nil and node.rarity < 300
+    node.enabled = node.value ~= nil and node.rarity < 300
+    -- 无有效价（value nil 或 <=0）⇒ store_deal 返回 nil，deal 定格同＝nil（消费点判 nil 的语义未动）
+    node.deal = store_deal(node.value)
     if node.layer then
         local bucket = by_layer[node.layer]
         if not bucket then
