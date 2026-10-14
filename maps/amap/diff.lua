@@ -11,7 +11,6 @@ local Func = require 'maps.amap.functions'
 local World = require 'maps.amap.world.framework'
 
 local tianfu=require 'maps.amap.tianfu'
-local GameCoinNodes = require 'maps.amap.game_coin_nodes'
 
 local SOLAR_SYSTEM_EDGE_NAME = 'solar-system-edge'
 
@@ -283,8 +282,6 @@ function Public.reset_table()
   map.map_record={}
   map.game_coin={}        -- [玩家名] = 游戏币余额
   map.game_coin_waves={}  -- [玩家名] = { [世界号] = 该玩家该世界最高波数 }
-  map.game_coin_nodes={}  
-  map.game_coin_spent={}  
   map.edge_reached={}  -- 各世界「飞船抵达星系边缘」记录（集齐全部世界才发终极奖励）
   map.world_bonus={}
   map.all_worlds_3000_rewarded=false
@@ -888,7 +885,5 @@ Event.add(defines.events.on_player_joined_game, on_player_joined_game)
 if defines.events.on_space_platform_changed_state then
     Event.add(defines.events.on_space_platform_changed_state, on_solar_system_edge_reached)
 end
-
-Public.game_coin_nodes = GameCoinNodes
 
 return Public

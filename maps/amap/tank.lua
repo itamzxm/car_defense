@@ -232,40 +232,6 @@ local function item_build_car(player)
         player.insert({name = 'wooden-chest', count = 1, quality = 'legendary'})
         player.print({"", "[color=255, 215, 0]", {"magic_wood.world_13_reward_chest"}, "[/color]"})
     end
-
-    local gcn = diff.game_coin_nodes
-    local purchased = map.game_coin_nodes and map.game_coin_nodes[player.name]
-    if gcn and purchased then
-        local granted = (map.game_coin_granted and map.game_coin_granted[player.name]) or {}
-        local give = {}
-        for _, node in ipairs(gcn.list) do
-            local k = purchased[node.id] or 0
-            if k > 0 then
-                local g = granted[node.id]
-                if g then
-                    if (g.items or 0) > 0 then
-                        give[node.item] = (give[node.item] or 0) + g.items
-                    end
-                    if (g.gold or 0) > 0 then
-                        give['coin'] = (give['coin'] or 0) + g.gold
-                    end
-                end
-            end
-        end
-        local parts = {}
-        for give_name, give_count in pairs(give) do
-            if give_count > gcn.MAX_GRANT_PER_ITEM then
-                give_count = gcn.MAX_GRANT_PER_ITEM
-            end
-            player.insert({
-                name = give_name,
-                count = give_count
-            })
-            parts[#parts + 1] = give_name .. '=' .. give_count
-        end
-        table.sort(parts)
-        log('[game_coin_give] player=' .. player.name .. ' wave=' .. tostring(wave_number) .. ' give: ' .. table.concat(parts, ','))
-    end
 end
 local function kill_base_biter()
     local this = WPT.get()
