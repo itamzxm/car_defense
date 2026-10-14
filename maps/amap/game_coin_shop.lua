@@ -16,8 +16,10 @@
 --     零运行期 require；零 Token.register / Task.set_timeout / utils.global（加载序零移位）；
 --   * player.opened 只写不读：开面板时挂帧让 ESC 能关（契约 §3 关闭路径之一；先例 maps/amap/magic_wood.lua），
 --     关闭路径不做 opened 读判断。
--- 事件面＝加载期两发 Event.add、两参无 filters（事件过滤器禁令）；点击路由＝tags.act 分发表；
---   顶栏入口钮（gui.lua 建、无 tags）按名拦截，且必须排在 tags 归属守卫之前（旧轮实测教训）。
+-- 事件面＝加载期两发 Event.add、两参无 filters（事件过滤器禁令）；点击路由＝element.name 字符串匹配
+--   （基准纪律＝maps/amap/magic_wood.lua:383-455：固定名分支在前、前缀分支放最后，前缀载荷随名携带——
+--   层图标名尾＝层号、购买槽名尾＝商品 id）；顶栏入口钮（gui.lua 建、无 tags）按名拦截，
+--   且必须排在所有面板内路由之前（旧轮实测教训）。
 -- 性能四格（底稿＝02 §11，随交付包全文）：仅 on_gui_click / on_gui_closed 玩家操作触发，零轮询；
 --   单次重建 O(在池 134)＋账本读 O(玩家×件数)，零 find_entities 零全图扫描；每秒总代价＝人手速级；
 --   成本模型与被删实现同量级（b801c49 已在线上验证过）。
@@ -34,6 +36,15 @@ local M = {}
 local MAIN_FRAME = 'game_coin_shop_frame'           -- 02 §0-8
 local CONFIRM_FRAME = 'game_coin_shop_reset_frame'  -- 02 §0-8
 local ENTRY_BUTTON = 'game_coin_shop_top_button'    -- gui.lua 建顶栏钮；本模块按名消费点击
+-- 面板内可点元素名：交互路由唯一依据＝element.name（创建处与路由处共用本组常量，防两处漂移）
+local NAME_CLOSE_CROSS = 'gcs_close_cross'       -- 标题栏 ✕
+local NAME_CHECKOUT_CLOSE = 'gcs_checkout_close' -- 页脚关闭钮
+local NAME_EXCHANGE = 'gcs_exchange_btn'         -- 经验兑换钮
+local NAME_RESET = 'gcs_checkout_reset'          -- 重置入口钮
+local NAME_CONFIRM_NO = 'gcs_confirm_no'         -- 确认框·取消
+local NAME_CONFIRM_YES = 'gcs_confirm_yes'       -- 确认框·确认
+local TIER_ICON_PREFIX = 'gcs_tier_icon_'        -- 层导航图标（前缀载荷＝层号 k）
+local CELL_PREFIX = 'gcs_cell_'                  -- 购买槽（前缀冻结 02 §0-8；载荷＝商品 id）
 
 local XP_COST = 1        -- 每次兑换耗币
 local XP_PER_COIN = 15   -- 每枚换得经验（兑换率不改）
@@ -365,11 +376,10 @@ local function paint_titlebar(frame)
     })
     flex_gap(bar, 'gcs_title_gap')
     bar.add({
-        type = 'sprite-button', name = 'gcs_close_cross', style = 'frame_action_button',
+        type = 'sprite-button', name = NAME_CLOSE_CROSS, style = 'frame_action_button',
         mouse_button_filter = { 'left' }, sprite = 'utility/close',
         hovered_sprite = 'utility/close_fat', clicked_sprite = 'utility/close_fat',
         tooltip = { 'amap.game_coin_close_tip' },
-        tags = { game_coin_shop = true, act = 'close' },
     })
 end
 
@@ -405,8 +415,7 @@ local function paint_storefront(frame, page)
     caption_label(exchange_row, 'gcs_exchange_lab', { 'amap.game_coin_xp_label', XP_COST, XP_PER_COIN },
         { font = 'default-small', tint = INK.steel })
     exchange_row.add({
-        type = 'button', name = 'gcs_exchange_btn', caption = { 'amap.game_coin_xp_btn' },
-        tags = { game_coin_shop = true, act = 'exchange' },
+        type = 'button', name = NAME_EXCHANGE, caption = { 'amap.game_coin_xp_btn' },
     })
     -- 累计兑换为零照常显示（0），颜色更暗一档，不消失
     caption_label(exchange, 'gcs_exchange_total', { 'amap.game_coin_xp_total', page.xp_bank },
@@ -446,10 +455,10 @@ local function paint_rail(stage, page)
         local head = row.add({ type = 'flow', direction = 'horizontal', name = 'gcs_tier_head' .. k })
         head.style.horizontal_spacing = 4
         local icon = fixed_size(head.add({
-            type = 'sprite-button', name = 'gcs_tier_icon' .. k,
+            type = 'sprite-button', name = TIER_ICON_PREFIX .. k,
             style = chosen and 'slot_button' or 'transparent_slot',
             sprite = shelf.sample,
-            tags = { game_coin_shop = true, act = 'layer', gcs_layer = k },
+            tags = { gcs_layer = k },  -- E 工断言依赖面（05 §1）层归属标记：仅标记，不参与路由
         }), 40)
         if not unlocked then
             icon.enabled = false
@@ -527,9 +536,8 @@ local function paint_shelf(stage, page)
         cell.style.horizontal_align = 'center'
         cell.style.vertical_spacing = 0
         local slot = fixed_size(cell.add({
-            type = 'sprite-button', name = 'gcs_cell_' .. card.id, style = 'slot_button',
+            type = 'sprite-button', name = CELL_PREFIX .. card.id, style = 'slot_button',
             sprite = card.sprite, tooltip = slot_tooltip(card, owned),
-            tags = { game_coin_shop = true, act = 'buy', item = card.id },
         }), SHELF_CELL)
         if owned > 0 then
             slot.number = owned
@@ -622,14 +630,12 @@ local function paint_checkout(frame, page)
     caption_label(foot, 'gcs_checkout_balance', { 'amap.game_coin_balance', page.balance },
         { font = 'default-small', tint = INK.steel })
     local reset_btn = foot.add({
-        type = 'button', name = 'gcs_checkout_reset', caption = { 'amap.game_coin_reset_btn' },
+        type = 'button', name = NAME_RESET, caption = { 'amap.game_coin_reset_btn' },
         tooltip = page.stocked and { 'amap.game_coin_reset_tip' } or { 'amap.game_coin_reset_tip_empty' },
-        tags = { game_coin_shop = true, act = 'reset' },
     })
     reset_btn.style.font_color = INK.gold
     foot.add({
-        type = 'button', name = 'gcs_checkout_close', caption = { 'amap.game_coin_close_btn' },
-        tags = { game_coin_shop = true, act = 'close' },
+        type = 'button', name = NAME_CHECKOUT_CLOSE, caption = { 'amap.game_coin_close_btn' },
     })
 end
 
@@ -649,13 +655,11 @@ local function paint_confirm(player)
     local buttons = body.add({ type = 'flow', direction = 'horizontal', name = 'gcs_confirm_buttons' })
     buttons.style.horizontal_spacing = 8
     local cancel = buttons.add({
-        type = 'button', name = 'gcs_confirm_no', caption = { 'amap.game_coin_reset_cancel' },
-        tags = { game_coin_shop = true, act = 'reset_no' },
+        type = 'button', name = NAME_CONFIRM_NO, caption = { 'amap.game_coin_reset_cancel' },
     })
     cancel.style.horizontally_stretchable = true
     local yes = buttons.add({
-        type = 'button', name = 'gcs_confirm_yes', caption = { 'amap.game_coin_reset_yes' },
-        tags = { game_coin_shop = true, act = 'reset_yes' },
+        type = 'button', name = NAME_CONFIRM_YES, caption = { 'amap.game_coin_reset_yes' },
     })
     yes.style.horizontally_stretchable = true
     dialog.force_auto_center()
@@ -731,74 +735,63 @@ function M.close(player)
 end
 
 -- ==================== GUI 事件（加载期两发、两参无 filters） ====================
--- act 分发表：动作返回 false＝无需重建（未动账与界面态），缺省重建对齐账本。
-local HANDLERS = {}
-
-HANDLERS.close = function(player)
-    M.close(player)
-    return false
-end
-
-HANDLERS.exchange = function(player)
-    M.exchange_xp(player)
-end
-
-HANDLERS.reset = function(player)
-    if not owns_anything(Diff.get(), player.name) then
-        player.print({ 'amap.game_coin_reset_empty' })  -- 空账：不开框、直接拒绝不扣
-        return false
-    end
-    open_state(player).confirm_reset = true
-end
-
-HANDLERS.reset_no = function(player)
-    open_state(player).confirm_reset = nil
-end
-
-HANDLERS.reset_yes = function(player)
-    -- 空账／余额不足二道闸在 M.reset_purchases 内重查：拒单＝框留（话术已出）零扣；成交＝态已收口
-    M.reset_purchases(player)
-end
-
-HANDLERS.layer = function(player, tags)
-    local s = open_state(player)
-    if s.layer == tags.gcs_layer then
-        return false
-    end
-    s.layer = tags.gcs_layer  -- 锁定层图标 disabled 收不到点击＝指针只会落在已开层
-end
-
-HANDLERS.buy = function(player, tags)
-    M.buy(player, tags.item)
-end
+-- 点击路由＝element.name 字符串匹配（基准纪律＝maps/amap/magic_wood.lua:383-455：固定名分支在前、
+-- 前缀分支放最后，避免误捕获功能按钮）。重建时机：动作动了账或界面态 → M.refresh 全量重建对齐；
+-- 关闭与纯话术拒单（空账重置）板面无变化，不重建。
 
 local function on_gui_click(event)
     local element = event.element
     if not element or not element.valid then
         return
     end
-    -- 顶栏入口钮（gui.lua 建、无 tags）：按名拦截开/关，必须排在 tags 守卫之前（契约 §3）
-    if element.name == ENTRY_BUTTON then
-        local player = game.get_player(event.player_index)
-        if player and player.valid then
-            if player.gui.screen[MAIN_FRAME] then
-                M.close(player)
-            else
-                M.open_or_refresh(player)
-            end
-        end
-        return
-    end
-    local tags = element.tags
-    if not tags or not tags.game_coin_shop then
-        return
-    end
+    local name = element.name
     local player = game.get_player(event.player_index)
     if not (player and player.valid) then
         return
     end
-    local action = HANDLERS[tags.act]
-    if action and action(player, tags) ~= false then
+    -- 顶栏入口钮（gui.lua 建、无 tags）：按名拦截开/关面板，必须排路由第一（契约 §3；旧轮实测教训：
+    -- 它排在面板内路由之后会被吃掉＝面板打不开）
+    if name == ENTRY_BUTTON then
+        if player.gui.screen[MAIN_FRAME] then
+            M.close(player)
+        else
+            M.open_or_refresh(player)
+        end
+    elseif name == NAME_CLOSE_CROSS or name == NAME_CHECKOUT_CLOSE then
+        -- 标题栏 ✕ 与页脚关闭钮同一收口：销两帧＋确认态清空＋opened 卸载（幂等）
+        M.close(player)
+    elseif name == NAME_EXCHANGE then
+        M.exchange_xp(player)
+        M.refresh(player)
+    elseif name == NAME_RESET then
+        -- 空账＝不开框直接拒绝不扣（纯话术、账面无变化，不重建）；有账＝开二次确认框
+        if not owns_anything(Diff.get(), player.name) then
+            player.print({ 'amap.game_coin_reset_empty' })
+            return
+        end
+        open_state(player).confirm_reset = true
+        M.refresh(player)
+    elseif name == NAME_CONFIRM_NO then
+        open_state(player).confirm_reset = nil
+        M.refresh(player)
+    elseif name == NAME_CONFIRM_YES then
+        -- 空账／余额不足二道闸在 M.reset_purchases 内重查：拒单＝框留（话术已出）零扣；成交＝态已收口
+        M.reset_purchases(player)
+        M.refresh(player)
+    elseif name:sub(1, #TIER_ICON_PREFIX) == TIER_ICON_PREFIX then
+        -- 层导航图标（前缀载荷＝层号）：换层只写界面态指针；锁定层图标 disabled 收不到点击＝
+        -- 指针只会落在已开层。k 形状守卫＝事件边界容错（名尾非数字/越界即忽略）
+        local k = tonumber(name:sub(#TIER_ICON_PREFIX + 1))
+        if k and SHELVES[k] then
+            local s = open_state(player)
+            if s.layer ~= k then
+                s.layer = k
+                M.refresh(player)
+            end
+        end
+    elseif name:sub(1, #CELL_PREFIX) == CELL_PREFIX then
+        -- 购买槽（前缀载荷＝商品 id）：点槽＝按标价直购，闸序与话术在 M.buy 收口
+        M.buy(player, name:sub(#CELL_PREFIX + 1))
         M.refresh(player)
     end
 end
