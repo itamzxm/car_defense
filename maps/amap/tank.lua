@@ -232,6 +232,43 @@ local function item_build_car(player)
         player.insert({name = 'wooden-chest', count = 1, quality = 'legendary'})
         player.print({"", "[color=255, 215, 0]", {"magic_wood.world_13_reward_chest"}, "[/color]"})
     end
+
+    -- 局外商店发放（02 §5 契约恢复）：已购即发——购次>0 且货账有该件才发，
+    -- 同名物品先聚合再钳 MAX_GRANT_PER_ITEM，找零金币并入 coin 一并发放。
+    local gcn = diff.game_coin_nodes
+    local purchased = map.game_coin_nodes and map.game_coin_nodes[player.name]
+    if gcn and purchased then
+        local granted = map.game_coin_granted and map.game_coin_granted[player.name]
+        local give = {}
+        for _, node in ipairs(gcn.list) do
+            local pack = purchased[node.id] and granted and granted[node.id]
+            if pack then
+                if pack.items > 0 then
+                    give[node.item] = (give[node.item] or 0) + pack.items
+                end
+                if pack.gold > 0 then
+                    give['coin'] = (give['coin'] or 0) + pack.gold
+                end
+            end
+        end
+        local give_names = {}
+        for give_name in pairs(give) do
+            give_names[#give_names + 1] = give_name
+        end
+        table.sort(give_names)
+        local parts = {}
+        for _, give_name in ipairs(give_names) do
+            local count = give[give_name]
+            if count > gcn.MAX_GRANT_PER_ITEM then
+                count = gcn.MAX_GRANT_PER_ITEM
+            end
+            player.insert({name = give_name, count = count})
+            parts[#parts + 1] = give_name .. '=' .. count
+        end
+        if #parts > 0 then
+            log('[game_coin_give] player=' .. player.name .. ' wave=' .. tostring(wave_number) .. ' give: ' .. table.concat(parts, ','))
+        end
+    end
 end
 local function kill_base_biter()
     local this = WPT.get()

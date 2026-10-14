@@ -26,6 +26,7 @@ local CONST = {
     SPELL_FRAME = 'tianfu_gui_frame',
     TALENT_FRAME_CONTAINER = 'tianfu_frame_table',
     BTN_TIANFU = 'tianfu',
+    BTN_GAME_COIN_SHOP = 'game_coin_shop_top_button',
     -- 标签页相关
     TABBED_PANE = 'tianfu_tabbed_pane',
     TAB_OCCUPATION_COOLDOWN = 'tab_occupation_cooldown',
@@ -82,8 +83,11 @@ Public.main_button_name = CONST.MAIN_BUTTON
 Gui.allow_player_to_toggle_top_element_visibility(CONST.MAIN_BUTTON)
 Gui.allow_player_to_toggle_top_element_visibility(CONST.BTN_TIANFU)
 Gui.allow_player_to_toggle_top_element_visibility(CONST.MAIN_FRAME)
+Gui.allow_player_to_toggle_top_element_visibility(CONST.BTN_GAME_COIN_SHOP)
 -- 天赋按钮游戏中高频使用，折叠时始终可见
 Gui.register_always_visible_top_element(CONST.BTN_TIANFU)
+-- 局外商店入口常驻：玩家把顶栏折叠也不会把买补给的入口藏没
+Gui.register_always_visible_top_element(CONST.BTN_GAME_COIN_SHOP)
 
 --[[
     辅助函数区
@@ -252,6 +256,18 @@ local function create_button(player)
     -- 文字按钮宽度自适应内容；左右留 4px 空隙（默认继承 button 的 8px，收窄到 4px）
     talent_button.style.left_padding = 4
     talent_button.style.right_padding = 4
+
+    -- 局外商店入口按钮（02 §7-4）：文字按钮与 [RPG]/天赋同栏同观感
+    local shop_button = Gui.add_top_element(player, {
+        type = 'sprite-button',
+        name = CONST.BTN_GAME_COIN_SHOP,
+        caption = {'amap.game_coin_shop_btn'},
+        tooltip = {'amap.game_coin_entry_tip'}
+    })
+    -- 与天赋按钮同款：浅灰字＋左右 4px 留白
+    shop_button.style.font_color = {165, 165, 165}
+    shop_button.style.left_padding = 4
+    shop_button.style.right_padding = 4
 end
 
 -- 创建统计项（带分隔线）
@@ -310,8 +326,8 @@ end
 
 -- 更新天赋按钮状态
 local function update_tianfu_button(player)
-    -- 缺天赋按钮即重建（add_top_element 幂等，不会长出重复按钮；报批单 R4 §2.1-4）
-    if not Gui.get_button_flow(player)[CONST.BTN_TIANFU] then
+    -- 缺天赋按钮或缺局外商店入口都重建（add_top_element 幂等，不会长出重复按钮；02 §7-5）
+    if not Gui.get_button_flow(player)[CONST.BTN_TIANFU] or not Gui.get_button_flow(player)[CONST.BTN_GAME_COIN_SHOP] then
         create_button(player)
     end
     
