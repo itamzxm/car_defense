@@ -126,7 +126,7 @@ end
 -- ==================== 持久账本通道（读面 nil 兜底不回填；写面回填骨架） ====================
 
 local PURCHASE_BOOKS = { 'game_coin_nodes', 'game_coin_spent', 'game_coin_granted' }            -- 买过与否判据面
-local WIPE_BOOKS = { 'game_coin_nodes', 'game_coin_spent', 'game_coin_granted', 'game_coin_xp_total' }  -- 重置销账面
+local WIPE_BOOKS = { 'game_coin_nodes', 'game_coin_spent', 'game_coin_granted' }  -- 重置销账面
 
 -- [名]＝数 形（余额／累计兑换）
 local function flat(m, key)
@@ -287,9 +287,11 @@ function M.exchange_xp(player)
     return true, 'OK'
 end
 
--- 重置已购（销账，不是退款）：手续费扣 3＋四本账整表清＋层指针强制回 1＋确认态收口。
+-- 重置已购（退币重买＝洗点：退 Σspent 全表、扣 3 枚手续费、清三本）：退款先入账、再扣 3 枚手续费——
+-- 可用额＝余额＋退款额，扣得动即成交，退款后仍不足 3 枚才拒（拒单＝零变更、一分不扣）；
+-- 手续费扣 3＋三本账整表清＋层指针强制回 1＋确认态收口。
 -- 稀有度层随逐件花费清空自然回落到只剩第 1 层（派生值不单独存账）；本局车内已装货不回收
--- （发放读发车当时账）；手续费不计入任何购物账。
+-- （发放读发车当时账）；手续费不计入任何购物账；game_coin_xp_total 零写（累计兑换显示保留不清）。
 function M.reset_purchases(player)
     if not player or not player.valid then
         return false, 'INVALID'
@@ -299,11 +301,15 @@ function M.reset_purchases(player)
     if not owns_anything(m, name) then
         return deny(player, { 'amap.game_coin_reset_empty' }, 'EMPTY')
     end
+    -- 退款面＝Σspent 全表（含旧链时代孤儿键；不按目录过滤、不区分新旧账；spent==nil → 0）
+    local spent = spent_of(m, name)
+    local refund = ND.total_spent_of(spent)
     local balance = coins_of(m, name)
-    if balance < RESET_FEE then
-        return deny(player, { 'amap.game_coin_no_money', balance, RESET_FEE }, 'NO_MONEY')
+    local available = balance + refund
+    if available < RESET_FEE then
+        return deny(player, { 'amap.game_coin_reset_no_money', available, RESET_FEE - available }, 'NO_MONEY')
     end
-    flat(m, 'game_coin')[name] = balance - RESET_FEE
+    flat(m, 'game_coin')[name] = available - RESET_FEE  -- 单次赋值＝不留可被同 tick 其它读面看见的中间态
     for _, key in ipairs(WIPE_BOOKS) do
         local t = m[key]
         if t then
@@ -313,7 +319,7 @@ function M.reset_purchases(player)
     local s = open_state(player)
     s.layer = 1
     s.confirm_reset = nil
-    player.print({ 'amap.game_coin_reset_done', balance - RESET_FEE })
+    player.print({ 'amap.game_coin_reset_done', refund, available - RESET_FEE })
     return true, 'OK'
 end
 
@@ -631,7 +637,7 @@ local function paint_checkout(frame, page)
         { font = 'default-small', tint = INK.steel })
     local reset_btn = foot.add({
         type = 'button', name = NAME_RESET, caption = { 'amap.game_coin_reset_btn' },
-        tooltip = page.stocked and { 'amap.game_coin_reset_tip' } or { 'amap.game_coin_reset_tip_empty' },
+        tooltip = page.stocked and { 'amap.game_coin_reset_tip', page.total_paid } or { 'amap.game_coin_reset_tip_empty' },
     })
     reset_btn.style.font_color = INK.gold
     foot.add({
@@ -640,14 +646,15 @@ local function paint_checkout(frame, page)
 end
 
 -- 二次确认框：屏幕层独立小窗；居中走引擎 force_auto_center（不读 display_resolution——端私有读禁入复制面）。
-local function paint_confirm(player)
+local function paint_confirm(player, page)
     local dialog = player.gui.screen.add({ type = 'frame', name = CONFIRM_FRAME, direction = 'vertical' })
     local body = dialog.add({ type = 'flow', direction = 'vertical', name = 'gcs_confirm_body' })
     body.style.padding = 14
     body.style.vertical_spacing = 8
     caption_label(body, 'gcs_confirm_title', { 'amap.game_coin_reset_confirm_title' },
         { font = 'default-large-bold', tint = INK.brass })
-    local detail = caption_label(body, 'gcs_confirm_text', { 'amap.game_coin_reset_confirm_body' }, { wrap = true })
+    local detail = caption_label(body, 'gcs_confirm_text',
+        { 'amap.game_coin_reset_confirm_body', page.total_paid }, { wrap = true })
     detail.style.maximal_width = 460
     local reassurance = caption_label(body, 'gcs_confirm_safe', { 'amap.game_coin_reset_confirm_safe' },
         { tint = INK.mint, wrap = true })
@@ -681,9 +688,10 @@ local function draw_everything(player, frame)
     paint_checkout(frame, page)
     local dialog = player.gui.screen[CONFIRM_FRAME]
     if page.state.confirm_reset then
-        if not (dialog and dialog.valid) then
-            paint_confirm(player)
+        if dialog and dialog.valid then
+            dialog.destroy()          -- 先拆后画：保证每次重建都重画到当下 Σspent（批复第 1 条）
         end
+        paint_confirm(player, page)
     elseif dialog and dialog.valid then
         dialog.destroy()
     end
@@ -775,7 +783,7 @@ local function on_gui_click(event)
         open_state(player).confirm_reset = nil
         M.refresh(player)
     elseif name == NAME_CONFIRM_YES then
-        -- 空账／余额不足二道闸在 M.reset_purchases 内重查：拒单＝框留（话术已出）零扣；成交＝态已收口
+        -- 空账／可用额不足二道闸在 M.reset_purchases 内重查：拒单＝框留（话术已出）零扣；成交＝态已收口
         M.reset_purchases(player)
         M.refresh(player)
     elseif name:sub(1, #TIER_ICON_PREFIX) == TIER_ICON_PREFIX then
