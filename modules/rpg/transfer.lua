@@ -1,21 +1,75 @@
 -- transfer.lua
 -- create_transfer_gui + execute_transfer：105 级玩家可将一半属性点和随机一半天赋转移给另一在线玩家
+--
+-- 元素生命周期契约（S 档修复）：
+-- 目标/取消按钮用固定元素名，Gui.on_click 在模块加载期注册一次；
+-- 目标身份由 Gui.set_data 挂在按钮元素上，点击时用 Gui.get_data 取回名字并现解玩家。
+-- 运行期注册的 handler 只存在于当前 VM，新 peer 载入存档后会拿到 nil handler，两端派发不一致。
 
 local Public = require 'modules.rpg.table'
 local Gui = require 'utils.gui'
 local WPT = require 'maps.amap.table'
 local tianfu_table = require 'maps.amap.tianfu_table'
 
+-- 固定元素名（模块前缀，避免与全库其他 GUI 名字碰撞）。
+-- 同一 frame 内多个目标按钮共用同一个名字，目标名走 Gui.set_data 按元素 index 携带。
+local TRANSFER_TARGET_BUTTON = 'tank_rpg_transfer_target_button'
+local TRANSFER_CANCEL_BUTTON = 'tank_rpg_transfer_cancel_button'
+
+local function on_transfer_click(event)
+  local player = event.player
+  if not player or not player.valid then
+    return
+  end
+
+  -- 按玩家现查 frame，不捕获创建时的 frame 引用。
+  local frame = player.gui.screen[Public.transfer_frame_name]
+  if not frame or not frame.valid then
+    return
+  end
+
+  if event.element.name == TRANSFER_CANCEL_BUTTON then
+    Gui.destroy(frame)
+    return
+  end
+
+  -- 目标转移需要角色；取消/关闭不要求角色（旧码取消也不校验角色）。
+  if not player.character then
+    return
+  end
+
+  -- 目标按钮：目标名在创建时写入元素 data，点击时现解玩家。
+  local target_name = Gui.get_data(event.element)
+  local target = target_name and game.get_player(target_name)
+  if not target or not target.valid then
+    return
+  end
+
+  -- 目标在开框后掉线时直接返回；重新连上后按钮仍可再点。
+  if not target.connected then
+    return
+  end
+
+  Public.execute_transfer(player, target)
+
+  -- 关闭界面（清理 data + 销毁）
+  Gui.destroy(frame)
+end
+
+-- 加载期注册一次；所有 peer 在模块加载时都拿到同一 handler，不依赖 create_transfer_gui 是否在本端跑过。
+Gui.on_click(TRANSFER_TARGET_BUTTON, on_transfer_click)
+Gui.on_click(TRANSFER_CANCEL_BUTTON, on_transfer_click)
+
 -- 创建属性点和天赋转移界面
 function Public.create_transfer_gui(player)
   local rpg_t = Public.get_value_from_player(player.index)
-  
+
   -- 检查玩家是否已经转移过属性
   if rpg_t.transfered_once then
     player.print("您已经转移过属性和天赋，每人仅可转移一次！", {r = 1, g = 0.5, b = 0.5})
     return
   end
-  
+
   --检查玩家等级是否达到105级
   if rpg_t.level < 105 then
     player.print("您的等级还未达到105级，无法转移属性！", {r = 1, g = 0.5, b = 0.5})
@@ -27,13 +81,13 @@ function Public.create_transfer_gui(player)
     player.print("您没有任何属性点或天赋可以转移！", {r = 1, g = 0.5, b = 0.5})
     return
   end
-  
+
   local frame = player.gui.screen.add({type = "frame", name = Public.transfer_frame_name, caption = {'amap.rpg_transfer_title'}, direction = "vertical"})
   frame.auto_center = true
-  
+
   local scroll_pane = frame.add({type = "scroll-pane", direction = "vertical"})
   scroll_pane.style.maximal_height = 300
-  
+
   -- 获取在线玩家列表（排除自己）
   local online_players = {}
   for _, p in pairs(game.connected_players) do
@@ -41,52 +95,37 @@ function Public.create_transfer_gui(player)
       table.insert(online_players, p)
     end
   end
-  
+
   -- 如果没有其他在线玩家
   if #online_players == 0 then
     frame.add({type = "label", caption = {'amap.rpg_transfer_no_player'}})
     local close_button = frame.add({type = "button", caption = {'amap.rpg_transfer_close'}})
     close_button.style.font = "default-bold"
-    close_button.name = "transfer_cancel_button"
-    Gui.on_click("transfer_cancel_button", function(event)
-      if frame and frame.valid then
-        frame.destroy()
-      end
-    end)
+    close_button.name = TRANSFER_CANCEL_BUTTON
     return
   end
-  
+
   -- 为每个在线玩家创建按钮
+  -- 每个按钮单独放进一个匿名 flow：Factorio 要求同一父元素下的子元素名唯一，
+  -- 固定名按钮不能作为同一父元素下的兄弟共存；按钮名保持固定，供加载期 handler 派发。
   for _, target_player in pairs(online_players) do
-    local button = scroll_pane.add({
-      type = "button", 
+    local row = scroll_pane.add({type = "flow"})
+    local button = row.add({
+      type = "button",
       caption = target_player.name,
-      name = "transfer_to_" .. target_player.index
+      name = TRANSFER_TARGET_BUTTON
     })
     button.style.font = "default-bold"
     button.style.minimal_width = 200
-    
-    -- 添加点击事件
-    Gui.on_click("transfer_to_" .. target_player.index, function(event)
-      -- 执行转移操作
-      Public.execute_transfer(player, target_player)
-      
-      -- 关闭界面
-      if frame and frame.valid then
-        frame.destroy()
-      end
-    end)
+
+    -- 目标名随元素走：点击时不需要闭包捕获，也不需要按 index 命名
+    Gui.set_data(button, target_player.name)
   end
-  
+
   -- 添加关闭按钮
   local close_button = frame.add({type = "button", caption = {'amap.rpg_transfer_cancel'}})
   close_button.style.font = "default-bold"
-  close_button.name = "transfer_cancel_button"
-  Gui.on_click("transfer_cancel_button", function(event)
-    if frame and frame.valid then
-      frame.destroy()
-    end
-  end)
+  close_button.name = TRANSFER_CANCEL_BUTTON
 end
 
 -- 执行属性点和天赋转移

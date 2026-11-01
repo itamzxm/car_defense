@@ -28,10 +28,10 @@ Gui.token =
 )
 
 -- handler_factory 的 handlers 表——模块级 local，不存入 global（函数无法序列化）。
--- 使用 Gui.on_click 注册 handler 的代码必须确保：
--- 1. handler 在模块加载时注册（而非运行时），或
--- 2. handler 仅修改玩家本地 GUI 状态，不修改 global/shared 状态。
--- 违反此规则会在新玩家加入后触发 desync。
+-- 使用 Gui.on_* 注册 handler 的代码必须在模块加载期注册（不能等运行期）：
+-- 运行期注册只存在于当前 VM；新 peer 载入存档后该名字的 handler 为 nil，
+-- 点击时各端派发不一致 → desync。需要按元素携带实例数据时用 Gui.set_data。
+-- 注册器在 _LIFECYCLE == 8 时会硬 error（见 handler_factory 末尾）。
 local gui_click_handlers = {}
 local gui_custom_close_handlers = {}
 local gui_checked_state_handlers = {}
@@ -191,9 +191,10 @@ local function clear_invalid_data()
 end
 Event.on_nth_tick(300, clear_invalid_data)
 
-local function handler_factory(event_id, handlers)
-    -- handlers 表必须在 global 中持久化（见顶部 Global.register），
-    -- 否则新连接客户端会丢失所有已注册的 GUI 回调，导致 desync。
+local function handler_factory(event_id, handlers, api_name)
+    -- handlers 表是 VM local，不进入 Global.register，也不跨存档/跨 peer 持久化。
+    -- 所有 Gui.on_* 注册必须在模块加载期完成；运行期注册无法到达新 peer，
+    -- handler 为 nil 是已知窗口（见下方 on_event 的 nil handler 分支）。
 
     local function on_event(event)
         local element = event.element
@@ -203,8 +204,9 @@ local function handler_factory(event_id, handlers)
 
         local handler = handlers[element.name]
         if type(handler) ~= 'function' then
-            -- 新连接客户端：handler 函数无法序列化，表结构保留但值为 nil。
-            -- 此时静默跳过——该 GUI 的注册流程会在下次相关事件触发时重新执行。
+            -- 新连接客户端：handlers 表是 VM local，未在加载期注册的名字在这里就是 nil。
+            -- 静默跳过（派发语义不变）——这正是运行期注册留下的已知窗口；注册器
+            -- 已用 _LIFECYCLE 闸在注册当场报错，不再产生新的缺口。
             return
         end
 
@@ -229,6 +231,14 @@ local function handler_factory(event_id, handlers)
     Event.add(event_id, on_event)
 
     return function(element_name, handler)
+        if _LIFECYCLE == 8 then
+            error(
+                (api_name or 'Gui.on_*') ..
+                    ' must be registered at module load; runtime registration desyncs new peers. ' ..
+                    'Register a stable element name at load and pass per-instance state via Gui.set_data(element, value); read it back with Gui.get_data(event.element).',
+                2
+            )
+        end
         handlers[element_name] = handler
     end
 end
@@ -263,13 +273,13 @@ end
 -- Can only have one handler per element name.
 -- Guarantees that the element and the player are valid when calling the handler.
 -- Adds a player field to the event table.
-Gui.on_checked_state_changed = handler_factory(defines.events.on_gui_checked_state_changed, gui_checked_state_handlers)
-Gui.on_click = handler_factory(defines.events.on_gui_click, gui_click_handlers)
-Gui.on_custom_close = handler_factory(defines.events.on_gui_closed, gui_custom_close_handlers)
-Gui.on_elem_changed = handler_factory(defines.events.on_gui_elem_changed, gui_elem_changed_handlers)
-Gui.on_selection_state_changed = handler_factory(defines.events.on_gui_selection_state_changed, gui_selection_state_handlers)
-Gui.on_text_changed = handler_factory(defines.events.on_gui_text_changed, gui_text_changed_handlers)
-Gui.on_value_changed = handler_factory(defines.events.on_gui_value_changed, gui_value_changed_handlers)
+Gui.on_checked_state_changed = handler_factory(defines.events.on_gui_checked_state_changed, gui_checked_state_handlers, 'Gui.on_checked_state_changed')
+Gui.on_click = handler_factory(defines.events.on_gui_click, gui_click_handlers, 'Gui.on_click')
+Gui.on_custom_close = handler_factory(defines.events.on_gui_closed, gui_custom_close_handlers, 'Gui.on_custom_close')
+Gui.on_elem_changed = handler_factory(defines.events.on_gui_elem_changed, gui_elem_changed_handlers, 'Gui.on_elem_changed')
+Gui.on_selection_state_changed = handler_factory(defines.events.on_gui_selection_state_changed, gui_selection_state_handlers, 'Gui.on_selection_state_changed')
+Gui.on_text_changed = handler_factory(defines.events.on_gui_text_changed, gui_text_changed_handlers, 'Gui.on_text_changed')
+Gui.on_value_changed = handler_factory(defines.events.on_gui_value_changed, gui_value_changed_handlers, 'Gui.on_value_changed')
 
 -- Register a handler for when the player shows the top LuaGuiElements with element_name.
 -- Assuming the element_name has been added with Gui.allow_player_to_toggle_top_element_visibility.
