@@ -684,10 +684,10 @@ local function spawn_unit_spawner_inhabitants(entity, cause)
     created_count = 0
   }
   
-  -- 过量杀虫惩罚：每次巢穴生成事件触发一次
+  -- 过量杀虫惩罚：每次巢穴生成事件触发一次（制作人 2026-11-09 裁决：恢复默认开启；世界可用 disable_nest_kill_punish 显式豁免；虫群加速回血 buff 按令不在本笔范围）
   local nk = WD.get('nest_kills_per_minute')
   local wd_tbl2 = WPT.get()
-  if nk >= 25 and World.get_field(wd_tbl2 and wd_tbl2.world_number, 'enable_nest_kill_punish') then
+  if nk >= 25 and not World.get_field(wd_tbl2 and wd_tbl2.world_number, 'disable_nest_kill_punish') then
     -- 初始 20%，每多杀 1 个虫巢 +1%，nk=80 时封顶 100%
     local over = nk - 25
     local chance = 0.2 + over * 0.01
