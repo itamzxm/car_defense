@@ -395,7 +395,7 @@ local function remove_unit(entity, skip_revive)
   end
   
   if active_threat_loss>= 64 then 
-    if math_random(1, 20) == 1 then
+    if math_random(1, 10) == 1 then
     local position=entity.position
     local entities = entity.surface.find_entities_filtered{position = position, radius = 5,type = 'corpse'}
     if #entities == 0 then return false end
