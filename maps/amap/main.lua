@@ -85,7 +85,6 @@ local PseudoBuilding = require 'maps.amap.pseudo_building.main'  -- 伪建筑框
 
 require 'maps.amap.wheel_of_fortune'
 require 'maps.amap.game_coin_shop'
--- require 'maps.amap.ghost_sweeper' -- MEMLEAK-D1-wire 已按制作人令摘除（2026-10-09）：每 30 tick 对 nauvis 全量 find_entities_filtered({type='entity-ghost'}) + 全表 prune＝扫全图，Lua 负载过高（玩家实测反馈）；该功能不需要。文件本体留档，不再加载。
 
 
 
