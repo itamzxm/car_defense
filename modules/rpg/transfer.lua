@@ -175,7 +175,6 @@ function Public.execute_transfer(source_player, target_player)
   
   -- 转移天赋
    local main_table = WPT.get()
-   local tianfu = tianfu_table.get()
    local source_skills = main_table.skill and main_table.skill[source_player.name]
    if source_skills and next(source_skills) then
      -- 确保目标玩家的skill表存在
@@ -235,21 +234,6 @@ function Public.execute_transfer(source_player, target_player)
              target_enabled[skill_id] = (source_enable_value == nil) and true or source_enable_value
 
              tianfu_table.grant_execution_indexes(target_player, skill_id)
-
-             -- 转移天赋执行表（tianfu[skill_id] = {玩家名...}）
-             if tianfu[skill_id] then
-               for idx, player_name in pairs(tianfu[skill_id]) do
-                 if player_name == source_player.name then
-                   table.remove(tianfu[skill_id], idx)
-                   break
-                 end
-               end
-             end
-
-             if not tianfu[skill_id] then
-               tianfu[skill_id] = {}
-             end
-             table.insert(tianfu[skill_id], target_player.name)
            end
          end
        end

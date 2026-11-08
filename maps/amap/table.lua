@@ -15,6 +15,8 @@ Global.register(
 )
 
 function Public.reset_table()
+  -- 天赋缓存失效代次：gui.lua 的 names/keys 缓存按它比对，复位一次 +1（旧档无此字段时从 0 起）
+  this.version = (this.version or 0) + 1
   -- @star
   -- these 3 are in case of stop/start/reloading the finstance
   this.car_reach={}
@@ -113,6 +115,7 @@ function Public.reset_table()
   this.first = true
   this.times = 1
   this.tianfu_names_cache={}
+  this.tianfu_keys_cache={}
   this.last = 0
   this.up_coin={}
   this.up_xp={}

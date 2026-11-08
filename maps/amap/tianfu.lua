@@ -33,16 +33,8 @@ local tianfu_blacklist = {
     ['zhiming'] = '会心一击'
 }
 local function is_tianfu_blacklisted(skill_name)
-    if tianfu_blacklist[skill_name] then return true end
-    -- 每个世界可在框架 def 的 disabled_talents 字段声明本世界禁用的天赋
-    local world_number = (WPT.get() or {}).world_number
-    if world_number then
-        local disabled = World.get_field(world_number, 'disabled_talents')
-        if disabled and disabled[skill_name] then
-            return true
-        end
-    end
-    return false
+    -- 只认文件顶部的静态黑名单。
+    return tianfu_blacklist[skill_name] ~= nil
 end
 
 
@@ -848,7 +840,9 @@ local function on_tick()
             end
         end
 
-        this.due_buckets = {}
+        -- 先在局部表里建完整桶链，成功后再原子替换 this.due_buckets：
+        -- 中途抛错（event_core 用 xpcall 吞异常）时旧桶原样保留，不会出现「桶已清空、重建没做完」的半截态。
+        local rebuilt_buckets = {}
         local rebuilt_skills = 0
         for player_name, skills in pairs(this.player_time_skills) do
             local player_index = nil
@@ -864,10 +858,10 @@ local function on_tick()
                     if cooldown <= 0 then cooldown = 1 end
                     cooldown = get_chaopin_cooldown(player_index, player_name, cooldown)
                     local next_tick = current_tick + cooldown
-                    local next_bucket = this.due_buckets[next_tick]
+                    local next_bucket = rebuilt_buckets[next_tick]
                     if not next_bucket then
                         next_bucket = {}
-                        this.due_buckets[next_tick] = next_bucket
+                        rebuilt_buckets[next_tick] = next_bucket
                     end
                     local next_player_skills = next_bucket[player_index]
                     if not next_player_skills then
@@ -880,13 +874,16 @@ local function on_tick()
             end
         end
 
-        this.fix_tianfu_1_done = true
+        this.due_buckets = rebuilt_buckets   -- 原子替换：旧桶只在完整重建后才会被替换
+        this.fix_tianfu_1_done = true        -- 重建成功即置位（不再等日志之后）
         log('[FIX-TIANFU-1] 存量修复完成: 四维钳制=' .. clamped_players .. ' 人, due_buckets 链重建=' .. rebuilt_skills .. ' 条')
     end
 
     -- 查当前 tick 的到期桶，桶里只放当前 tick 到期的 time_skill
     local bucket = this.due_buckets[current_tick]
     if bucket then
+        -- 先摘桶再处理：之后即使调用抛错（event_core 用 xpcall 吞异常），也不会留下“半截桶”或跳过清理。
+        this.due_buckets[current_tick] = nil
         local main_table = WPT.get()
         local enabled_all = main_table.tianfu_enabled
         local q_all = main_table.skill
@@ -894,6 +891,8 @@ local function on_tick()
         local time_skill_funcs = tianfu_time_skill
         -- time_skills 已是顶部 local（tianfu_time_skill.time_skills 的引用）
 
+        -- 第一遍：只做登记（纯表操作），把要调用的技能收进 pending_calls；登记与调用解耦
+        local pending_calls = {}
         for player_index, skills in pairs(bucket) do
             local player = game.players[player_index]
             if not player or not player.valid then
@@ -936,22 +935,29 @@ local function on_tick()
                     next_player_skills[#next_player_skills + 1] = skill_name
                 end
 
-                -- 调用天赋（仅在可调用且未黑名单且启用时）
+                -- 可调用条件与函数解析都放到第一遍，真正调用留给第二遍
                 if can_call and skill_still_learned
                    and not is_tianfu_blacklisted(skill_name)
                    and enabled[skill_name] ~= false then
-                    local skill_func = time_skill_funcs[skill_name]
-                    if skill_func then
-                        -- 调用前先记录触发时刻，供 GUI 冷却条计算剩余时间
-                        player_cooldowns[skill_name] = current_tick
-                        skill_func(player, q_table[skill_name] or 1)
+                    if time_skill_funcs[skill_name] then
+                        pending_calls[#pending_calls + 1] = {
+                            player = player,
+                            skill_name = skill_name,
+                            quality = q_table[skill_name] or 1,
+                            cooldowns = player_cooldowns
+                        }
                     end
                 end
             end
             ::next_player::
         end
 
-        this.due_buckets[current_tick] = nil
+        -- 第二遍：真正调用；触发时刻与调用同点，异常只会中断本次调用，不影响第一遍的登记与上面的摘桶
+        for _, call in ipairs(pending_calls) do
+            -- 调用前先记录触发时刻，供 GUI 冷却条计算剩余时间
+            call.cooldowns[call.skill_name] = current_tick
+            time_skill_funcs[call.skill_name](call.player, call.quality)
+        end
     end
 
     -- 每 3600 tick（约 1 分钟）清理一次
@@ -991,16 +997,17 @@ local function on_tick()
     local current_player = connected_players[this.batch_player_index]
     if current_player and current_player.valid and current_player.connected then
         if not this.choise_skill[current_player.name] then
+            -- 先置位再调用：调用抛错时不会退化成每 3 tick 重建一次天赋面板
+            this.choise_skill[current_player.name] = true
             choise_skill(current_player)
         end
-        this.choise_skill[current_player.name] = true
     end
 
     -- 移动到下一个玩家
     this.batch_player_index = this.batch_player_index + 1
 end
 
--- 独立的学习新天赋时钟事件（每30秒执行一次）
+-- 独立的学习新天赋时钟事件（每10秒执行一次：600 tick）
 local function on_tick_learn_skill()
     -- 获取当前连接的玩家列表（过滤副本玩家）
     local connected_players = {}
@@ -1094,17 +1101,16 @@ local function hushenfu_shield(event)
         this.hushenfu_shield[player.index] = 0
     end
 
-    -- 如果玩家受到了伤害且护盾量>0，直接给玩家加血。
+    -- 如果玩家受到了伤害且护盾量>0，用护盾把这次伤害治回来。
+    -- 护盾按实际伤害扣减（不再用 +1 抵消），回血量＝min(本次伤害, 剩余护盾)：既不超治，也不会越挨打越硬。
     if damage > 0 and this.hushenfu_shield[player.index] > 0 then
-        if this.hushenfu_shield[player.index] > damage then
-            this.hushenfu_shield[player.index] = this.hushenfu_shield[player.index] - damage + 1
-            --给玩家恢复生命值
-            player.character.health = player.character.health + this.hushenfu_shield[player.index]
-            player.character.health = player.character.health - 1
-        else
-            player.character.health = player.character.health + this.hushenfu_shield[player.index]
-            this.hushenfu_shield[player.index] = 0
+        local shield = this.hushenfu_shield[player.index]
+        local heal = damage
+        if heal > shield then
+            heal = shield
         end
+        this.hushenfu_shield[player.index] = shield - heal
+        player.character.health = player.character.health + heal
     end
 end
 
@@ -1949,7 +1955,7 @@ end
 
 Event.on_nth_tick(1, on_tick)
 Event.on_nth_tick(40, on_tick_shengguangzhongji)
-Event.on_nth_tick(60*10, on_tick_learn_skill)  -- 每30秒执行一次学习新天赋逻辑
+Event.on_nth_tick(60*10, on_tick_learn_skill)  -- 每10秒（600 tick）执行一次学习新天赋逻辑
 Event.add(defines.events.on_player_joined_game, on_player_joined_game)
 Event.add(defines.events.on_gui_click, on_gui_click)
 Event.add(defines.events.on_pre_player_died, on_pre_player_died)

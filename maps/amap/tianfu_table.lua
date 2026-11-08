@@ -54,6 +54,7 @@ function Public.reset_table()
     this.fumo_biters = {}  -- 附魔虫子表，存储玩家ID和对应的附魔虫子列表
     this.fumo_biter_to_player = {}  -- 附魔虫子到玩家的映射表，使用unit_number作为键
     this.hushenfu_shield = {}
+    this.yinglingwange_maxhp = {}
     this.yinxuejian_shield = {}
     this.fengyinjuanzhou_extra_mana = {}  -- 存储玩家通过封印卷轴获得的额外最大法力值
     this.fengyinjuanzhou_count = {}       -- 存储玩家封印灵魂的计数
