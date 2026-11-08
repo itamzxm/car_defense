@@ -553,6 +553,13 @@ local function set_next_wave()
         threat_gain = threat_gain * (wave_number * 0.001)
     end
 
+    -- 亡语额度溢出（制作人 2026-11-09 裁决）：每超出 1 次触发，本波进攻强度 +3%，结算后清零
+    local death_rattle_overflow = this.death_rattle_overflow
+    if death_rattle_overflow and death_rattle_overflow > 0 then
+        threat_gain = threat_gain * (1 + 0.03 * death_rattle_overflow)
+        this.death_rattle_overflow = 0
+    end
+
     local threat = WD.get('threat')
     WD.set('threat', threat + math_floor(threat_gain))
     local wave_enforced = WD.get('wave_enforced')

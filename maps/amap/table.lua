@@ -89,7 +89,8 @@ function Public.reset_table()
   this.baolei = 1
   this.baolei_y=0
   this.biter_wudi={}
-  this.biter_death_queue={}
+  this.death_rattle_counter=0
+  this.death_rattle_overflow=0
   this.spawn_order_index=1
   this.biter_dam=0
   this.turret={}

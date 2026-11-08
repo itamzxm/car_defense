@@ -278,6 +278,64 @@ local function get_random_spawn_category()
   return {def[1]}, def[2]
 end
 
+-- 亡语额度（制作人 2026-11-09 裁决）：全局计数器，每分钟最多触发 20 次亡语；
+-- 每次触发 +1，每 3 秒（180 tick）回 1 点，下限 0、上限 20；满 20 时本次触发被拒，
+-- 每被拒 1 次计 1 点溢出，溢出在下一波按每点 +3% 进攻强度结算（见 modules/wave_defense/main.lua）。
+local DEATH_RATTLE_QUOTA_MAX = 20
+local DEATH_RATTLE_REGEN_TICKS = 180
+
+-- 生成一条亡语实体（原队列的单条出队逻辑；队列移除后由 loaded_biters 直接调用）
+local function spawn_death_rattle(data)
+  local position = data.position
+  local surface = data.surface
+  local source = data.source
+  local name = data.name
+  local should_offset = data.change
+  local this_local = WPT.get()
+
+  if should_offset and name ~= 'biter-spawner' then
+    source = {
+      x = source.x + math.random(-5, 5),
+      y = source.y + math.random(-5, 5)
+    }
+  end
+
+  local spawn_multiple_biters = false
+
+  if name == 'shachong' then
+    local wave_number = WD.get('wave_number')
+    name = get_worm_name(wave_number)
+  end
+
+  local selected_quality = select_quality_by_chance()
+  local e
+
+  if not spawn_multiple_biters then
+    e = surface.create_entity(create_entity_params(name, source, surface, position, selected_quality))
+  else
+    for i = 1, 32 do
+      local quality = (selected_quality and i == 1) and selected_quality or nil
+      e = surface.create_entity(create_entity_params('behemoth-biter', source, surface, position, quality))
+    end
+  end
+
+  if e and e.valid then
+    if e.name == 'gun-turret' then
+      local ammo_name = arty.get_ammo()
+      e.insert { name = ammo_name, count = 200 }
+    end
+
+    if e.name == 'laser-turret' then
+      arty.add_laser(e)
+    end
+
+    if e.name == 'biter-spawner' then
+      e.destructible = false
+      this_local.biter_wudi[#this_local.biter_wudi + 1] = e
+    end
+  end
+end
+
 local function loaded_biters(entity, cause, count)
 
   if not entity or not entity.valid then
@@ -328,73 +386,23 @@ local function loaded_biters(entity, cause, count)
   end
 
   local this = WPT.get()
+  -- 额度闸：全局计数；满 20 拒绝本次触发并计 1 点溢出（按"死亡事件"计，不按产出的实体数计）
+  local quota = this.death_rattle_counter or 0
+  if quota >= DEATH_RATTLE_QUOTA_MAX then
+    this.death_rattle_overflow = (this.death_rattle_overflow or 0) + 1
+    return
+  end
+  this.death_rattle_counter = quota + 1
+
+  -- 队列已移除：本次触发的整轮亡语（count 个实体）当场生成，不再排队
   for i = 1, count do
-    this.biter_death_queue[#this.biter_death_queue + 1] = {
+    spawn_death_rattle({
       position = position,
       surface = entity.surface,
       source = entity.position,
       name = name,
       change = is_building
-    }
-  end
-end
-
-local function process_death_queue()
-  local this = WPT.get()
-  if #this.biter_death_queue == 0 then
-    return
-  end
-
-  local data = this.biter_death_queue[1]
-  table.remove(this.biter_death_queue, 1)
-  
-  local position = data.position
-  local surface = data.surface
-  local source = data.source
-  local name = data.name
-  local should_offset = data.change
-  local this_local = this
-  
-  if should_offset and name ~= 'biter-spawner' then
-    source = {
-      x = source.x + math.random(-5, 5),
-      y = source.y + math.random(-5, 5)
-    }
-  end
-  
-  local spawn_multiple_biters = false
-  
-  if name == 'shachong' then
-    local wave_number = WD.get('wave_number')
-    name = get_worm_name(wave_number)
-  end
-  
-  local selected_quality = select_quality_by_chance()
-  local e
-  
-  if not spawn_multiple_biters then
-    e = surface.create_entity(create_entity_params(name, source, surface, position, selected_quality))
-  else
-    for i = 1, 32 do
-      local quality = (selected_quality and i == 1) and selected_quality or nil
-      e = surface.create_entity(create_entity_params('behemoth-biter', source, surface, position, quality))
-    end
-  end
-  
-  if e and e.valid then
-    if e.name == 'gun-turret' then
-      local ammo_name = arty.get_ammo()
-      e.insert { name = ammo_name, count = 200 }
-    end
-    
-    if e.name == 'laser-turret' then
-      arty.add_laser(e)
-    end
-    
-    if e.name == 'biter-spawner' then
-      e.destructible = false
-      this_local.biter_wudi[#this_local.biter_wudi + 1] = e
-    end
+    })
   end
 end
 
@@ -462,5 +470,12 @@ local no_wudi = function()
 end
     
 Event.on_nth_tick(480, no_wudi)
-Event.on_nth_tick(1, process_death_queue)
+-- 亡语额度衰减：每 3 秒回 1 点，下限 0（上限在触发处判）
+Event.on_nth_tick(DEATH_RATTLE_REGEN_TICKS, function()
+  local this = WPT.get()
+  local quota = this.death_rattle_counter
+  if quota and quota > 0 then
+    this.death_rattle_counter = quota - 1
+  end
+end)
 Event.add(defines.events.on_entity_died, on_entity_died)
