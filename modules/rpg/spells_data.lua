@@ -503,19 +503,6 @@ local spells = {}
         enabled = true,
         sprite = 'virtual-signal/signal-Z'
     }
-    spells[#spells + 1] = {
-        name = {'spells.bullet_supply_tower'},
-        itam_code = true,
-        entityName = 'bullet_supply_tower',
-        target = true,
-        force = 'player',
-        level = 10,
-        type = 'special',
-        mana_cost = 100,
-        tick = 100,
-        enabled = true,
-        sprite = 'entity/passive-provider-chest'
-    }
 
 
 Data.spells = spells
@@ -537,7 +524,6 @@ Data.itam_spell = {
     ['yjjn'] = {max_range = 36, tick_speed = 1, need_times = 50, bonus = 1, base = 1},
     ['huanxing_huoshan_penfa'] = {max_range = 36, tick_speed = 1, need_times = 50, bonus = 1, base = 1},
     ['diankuang'] = {max_range = 36, tick_speed = 1, need_times = 50, bonus = 1, base = 1},
-    ['bullet_supply_tower'] = {max_range = 36, tick_speed = 1, need_times = 50, bonus = 1, base = 1},
 }
 
 Data.projectile_types = {

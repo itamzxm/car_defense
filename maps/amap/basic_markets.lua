@@ -456,7 +456,7 @@ function Public.mountain_market(surface, position, rarity, buy)
     return mrk
 end
 
--- 取物品的基准市场价值（供伪建筑 supply_tower 计费与 game_coin_nodes 商店定价）。
+-- 取物品的基准市场价值（供 game_coin_nodes 商店定价）。
 -- ★T30 A-2：实现＝加载期反查索引直读 O(1)（旧＝pairs 逐分支线性扫首个命中）；签名与返回语义不变
 -- （无此件 → nil），取值仲裁已显式钉死在 BRANCH_ORDER 声明序＝first-wins，与取证实测逐字一致。
 function Public.get_item_value(name)
