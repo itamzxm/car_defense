@@ -123,10 +123,3 @@ end
 if _DUMP_ENV then
     require 'utils.dump_env'
 end
-
--- 执行体留在归属模块：maps/amap/tianfu_time_skill.lua 末 Public.arm_exec_handler。
-if config.map.amap_main.enabled then
-    local Token = require 'utils.token'
-    local TianfuTimeSkill = require 'maps.amap.tianfu_time_skill'
-    TianfuTimeSkill.arm_exec_token = Token.register(TianfuTimeSkill.arm_exec_handler)
-end

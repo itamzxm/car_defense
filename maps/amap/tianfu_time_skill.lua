@@ -18,8 +18,6 @@ local Public = {}
 
 -- 黏土炸弹亡语系统（独立模块，自带 on_entity_died 事件注册）
 local ClayBomb = require 'maps.amap.tianfu_clay_bomb'
--- 建造师视觉反馈：黄色机械臂建造动画（辅助手天赋触发时播放）
-local BuilderArm = require 'maps.amap.builder_arm_fx'
 
 -- 品质系数表（Phase B 方案2）：核心数值 ≤10 用 LOW，>10 用 REG
 local COEFF_LOW = {1, 1.2, 1.4, 1.6, 1.8}
@@ -2307,15 +2305,7 @@ local function fuzhushou(player, q_idx)
         end
 
         if #pending_ghosts > 0 then
-            local first_ghost = pending_ghosts[1]
-            local aim_position
-            if first_ghost and first_ghost.valid then
-                aim_position = first_ghost.position
-            end
-            BuilderArm.spawn_builder_arm(player, aim_position, {
-                token = Public.arm_exec_token,
-                params = { player_index = player.index, ghosts = pending_ghosts }
-            })
+            revive_pending_ghosts(player, pending_ghosts)
         end
 
         return true
@@ -7553,10 +7543,6 @@ end
 -- 求生本能（装甲枝条件档）：效果在 get_heal_mult 内结算（生命<30% 时回复效果×2），此处为 tick 占位
 Public.qiushengbenneng = function(player, q_idx)
     return true
-end
-
-Public.arm_exec_handler = function(params)
-    revive_pending_ghosts(game.get_player(params.player_index), params.ghosts)
 end
 
 return Public
