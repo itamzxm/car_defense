@@ -503,8 +503,53 @@ function Public.set_new_spell(tbl)
     end
 end
 
+--- 剪掉法术池里「代码里已不存在」的条目。
+--- 背景：rpg_spells 是存档数据——代码侧删掉某条法术数据后，老档的池里仍会带着它，
+--- 面板会把它列出来，施法走到 main.lua 的 itam_spell[...] 访问处会 nil index 报错。
+--- 口径（制作人 2026-11-09 令）：只剪「代码法术表里已经没有同名 entityName」的条目；
+--- 没有 entityName 的老条目判不了，一律不剪；代码表读空时也不动（宁可不剪，不误剪）。
+--- 触发：首次读取（开面板／施法／设置面板都经 rebuild_spells）时剪一次并写回内存，
+--- 随下次存盘落档；新档本来没有孤儿条目，dropped=0 不写。全程一次扫描，之后零成本。
+local spells_pruned = false
+
+local function prune_orphan_spells()
+    if spells_pruned then
+        return
+    end
+    local spells = this.rpg_spells
+    if type(spells) ~= 'table' or #spells == 0 then
+        return
+    end
+    local known = {}
+    local declared = 0
+    for _, def in ipairs(Spells.conjure_items()) do
+        if def.entityName then
+            known[def.entityName] = true
+            declared = declared + 1
+        end
+    end
+    if declared == 0 then
+        return
+    end
+    local kept = {}
+    local dropped = 0
+    for i = 1, #spells do
+        local entry = spells[i]
+        if entry and entry.entityName and not known[entry.entityName] then
+            dropped = dropped + 1
+        else
+            kept[#kept + 1] = entry
+        end
+    end
+    if dropped > 0 then
+        this.rpg_spells = kept
+    end
+    spells_pruned = true
+end
+
 --- This rebuilds all spells.
 function Public.rebuild_spells(rebuild)
+    prune_orphan_spells()
     local spells = this.rpg_spells
 
     local new_spells = {}
