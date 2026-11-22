@@ -11,6 +11,7 @@ local tianfu = require 'maps.amap.tianfu'
 local rpgtable = require 'modules.rpg.table'
 local TianfuQuality = require 'maps.amap.tianfu_quality'  -- 天赋品质系统 helper（方案 D）
 local World = require 'maps.amap.world.framework'  -- 世界框架（world_bonus_type 声明式查表）
+local Settle = require 'maps.amap.settle_screen'  -- 局末结算屏（只借本 handler 处理「知道了」点击，不新增订阅）
 
 -- 模块公开接口
 local Public = {}
@@ -1877,6 +1878,12 @@ local function on_gui_click(event)
     local name = element.name
     local player = game.players[event.player_index]
     local this = WPT.get()
+
+    -- 局末结算屏「知道了」：只销毁本玩家那一屏（放在所有面板路由之前，按名拦截）
+    if name == Settle.CLOSE_BUTTON then
+        Settle.close(player)
+        return
+    end
 
     -- 处理天赋开关按钮点击
     if string.sub(name, 1, #CONST.TALENT_TOGGLE_BUTTON_PREFIX) == CONST.TALENT_TOGGLE_BUTTON_PREFIX then

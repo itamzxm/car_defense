@@ -25,6 +25,7 @@ local Modifiers = require 'player_modifiers'
 local arty = require "maps.amap.enemy_arty"
 local diff = require 'maps.amap.diff'
 local World = require 'maps.amap.world.framework'  -- 世界框架
+local Settle = require 'maps.amap.settle_screen'  -- 局末结算屏（开局基线＋局末快照）
 
 local Collapse = require 'modules.collapse'
 local global = require 'utils.global'
@@ -627,6 +628,8 @@ game.forces.player.technologies['atomic-bomb'].enabled=false
     game.surfaces["nauvis"].ignore_surface_conditions = false
     diff.apply_world_bonuses()
 
+    -- 局末结算屏：新局起点＝本局基线（本局值＝局末值−基线；存 diff 账本 settle_base）
+    Settle.snapshot_base()
     
 end
 

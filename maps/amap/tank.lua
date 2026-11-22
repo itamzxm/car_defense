@@ -15,6 +15,7 @@ local get_random_car = require"maps.amap.functions".get_random_car
 local Task = require 'utils.task'
 local Token = require 'utils.token'
 local Dungeon = require 'maps.amap.dungeon'
+local Settle = require 'maps.amap.settle_screen'
 
 local refresh_shop = require"maps.amap.rock".refresh_shop
 local ft = require"maps.amap.rock".ft
@@ -684,6 +685,8 @@ local function game_over()
 
     local wave_defense_table = WD.get_table()
     local wave_number = WD.get('wave_number')
+    -- 局末结算屏：破纪录要跟「本局开打前」的该世界历史最高比，必须在下面 map_record 改写之前取
+    local settle_record_before = map.map_record[map.world]
     local msg = {'amap.lost', wave_number}
     for _, p in pairs(game.connected_players) do
         Alert.alert_player(p, 25, msg)
@@ -746,6 +749,9 @@ local function game_over()
             end
         end
     end
+
+    -- 局末结算屏：局末值快照（此处 world_bonus 已含本局 ⇒ 系数/解锁＝本局后的状态；map.world 尚未换图）
+    Settle.snapshot_last(settle_record_before)
 
     map.sum = map.sum + 1
 
@@ -825,6 +831,9 @@ local function game_over()
         local index = player.index
         this.have_been_put_tank[index] = false
     end
+
+    -- 局末结算屏：换图已走完（Reset_map 之后）→ 给「输的那一刻在场」的每个玩家建屏
+    Settle.show_all()
 end
 
 local function on_player_mined_entity(event)
@@ -1106,6 +1115,8 @@ local function on_player_joined_game(event)
         this.start_game = 2
     end
 
+    -- 局末结算屏：中途加入补基线（他的本局从加入算，面板标「中途加入」）
+    Settle.add_base_player(player)
 end
 
 local function on_pre_player_left_game(event)
@@ -1315,6 +1326,9 @@ local function on_marked_for_deconstruction(event)
 end
 
 local function daojishi()
+    -- 局末结算屏：到期自动关（60 秒）——借本 60-tick 处理器顺带判一次，不新增事件订阅
+    Settle.tick()
+
     local this = WPT.get()
     local map = diff.get()
     
