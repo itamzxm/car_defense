@@ -13,6 +13,15 @@ local World = require 'maps.amap.world.framework'
 local tianfu=require 'maps.amap.tianfu'
 local GameCoinNodes = require 'maps.amap.game_coin_nodes'
 
+-- 世界是否仍在役：注册在框架里、且没被 selectable=false 下线。
+-- 下线世界（def 仍在、selectable=false）与已删除世界都**不再发放加成、也不再计入难度**，
+-- 否则会出现"面板里看不见这关、效果却还在"的幽灵加成（2026-11-22 制作人裁定：
+-- 世界下线后其加成必须同步停用，否则后人会把那点残留数值当 BUG 查）。
+local function world_is_live(world_id)
+    local def = World.get(world_id)
+    return def ~= nil and def.selectable ~= false
+end
+
 local SOLAR_SYSTEM_EDGE_NAME = 'solar-system-edge'
 
 
@@ -123,9 +132,11 @@ player_count=1
   end
 
  
+  -- 只累计在役世界的系数（见 world_is_live）：下线世界的系数不再抬高难度，
+  -- 与「面板看不到它」保持一致
   local total_world_bonus_coefficient = 0
   for world_id, world_data in pairs(map.world_bonus) do
-    if type(world_id) == 'number' and world_data and world_data.coefficient then
+    if type(world_id) == 'number' and world_data and world_data.coefficient and world_is_live(world_id) then
       total_world_bonus_coefficient = total_world_bonus_coefficient + world_data.coefficient
     end
   end
@@ -371,7 +382,8 @@ end
 --==============================================================================
 function Public.get_world_bonus_value(world_id, world_data)
     local bonus_type = World.get_field(world_id, 'world_bonus_type') or map.world_bonus_types[world_id]
-    if not bonus_type or type(world_data) ~= 'table' or not world_data.unlocked then
+    -- 下线世界：即使存档里还记着 unlocked，也不再算出数值（apply 与面板同走这一处判据）
+    if not world_is_live(world_id) or not bonus_type or type(world_data) ~= 'table' or not world_data.unlocked then
         return nil, bonus_type
     end
 
