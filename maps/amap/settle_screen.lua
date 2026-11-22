@@ -475,7 +475,8 @@ function Public.show_all()
         return
     end
     for _, entry in ipairs(last.players) do
-        local player = game.players[entry.name]
+        -- 必须走 game.get_player(名字)：game.players 是按 player.index 的字典，用名字当下标取不到人
+        local player = game.get_player(entry.name)
         if player and player.valid and player.connected then
             Public.show(player)
         end
