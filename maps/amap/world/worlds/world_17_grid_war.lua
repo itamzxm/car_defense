@@ -54,8 +54,9 @@ World.register(17, {
     --==========================================================================
     name_key = 'amap.world_name_17',
     desc_key = 'amap.world_name_info_17',
-    -- 参与随机/投票选图
-    selectable = true,
+    -- 已禁用（制作人 2026-11-22 令）：从随机选世界池与投票界面排除
+    -- （机制文件 word_grid_war 仍被 world_main.lua require 加载，内部以 map.world == 17 门控，不可选即不触发，无需删除）
+    selectable = false,
 
     --==========================================================================
     -- 时间与地形
@@ -119,8 +120,10 @@ World.register(17, {
         base_value = 3,
         max_value = 20
     },
-    -- 参与终极奖励（世界通关挑战）
-    joins_solar_system_edge = true,
+    -- 是否参与终极奖励（默认 true）
+    -- 已关闭：避免禁用后卡住终极奖励判定（World.query('joins_solar_system_edge', true) 仍会列出本世界，
+    --         但 world 17 不可选、map.edge_reached[17] 永不为 true，会导致「征服全部世界」永不成达成。同世界7/世界8处理）
+    joins_solar_system_edge = false,
 
     --==========================================================================
     -- 专属玩法钩子
