@@ -12,8 +12,9 @@
 --   4) 每 50 波集中进攻一次（仅波数为 50 整数倍的那一波刷虫，下一波即停），
 --      其余波只正常囤积威胁不刷虫；无存活堡垒则不进攻
 --      （modules/wave_defense/main.lua can_units_spawn 的 wave_attack_settings）
--- 通关奖励：无（world_bonus_type = nil），且不纳入世界通关挑战
---   （joins_solar_system_edge = false，不进终极奖励检查列表）
+-- 通关奖励：移动速度加成（character_running_speed_bonus，base 0.03 / max 0.2）
+-- 已下线（制作人 2026-11-22 令）：从随机选世界池、投票界面、世界加成面板排除，
+--   同时退出终极奖励检查列表（否则世界不可选、map.edge_reached[16] 永不为 true 会卡住全服奖励）
 
 local World = require 'maps.amap.world.framework'
 
@@ -82,11 +83,13 @@ World.register(16, {
         base_value = 0.03,
         max_value = 0.2
     },
-    -- 纳入世界通关挑战（终极奖励检查列表，替代原世界7席位）
-    joins_solar_system_edge = true,
+    -- 已关闭（制作人 2026-11-22 令下线）：退出终极奖励检查列表
+    -- 避免禁用后卡住终极奖励判定（同世界7/8/17 处理）
+    joins_solar_system_edge = false,
 
-    -- 参与随机选世界池
-    selectable = true,
+    -- 已禁用（制作人 2026-11-22 令）：从随机选世界池与投票界面排除
+    -- （世界注册与机制都在，将来把这两个字段改回 true 即可恢复）
+    selectable = false,
 })
 
 return world16
