@@ -1,3 +1,8 @@
+-- 早期工具散件（RedMew 遗留件）：distance/print_except/ternary/format_time 等零散 helper。
+-- 加载位置：仅 control.lua require（Module 返回值全库几乎无人接）；真正的活口是本文件对全局 math 的补丁
+--   ——math.round / math.clamp（见下方 -- luacheck: ignore math），加载后全库直接可用、无须 require。
+-- 危险面：全局 math 补丁的可用性依赖 control.lua 基建层加载顺序；新代码优先局部实现，别再往全局命名空间加方法。
+
 local Module = {}
 -- luacheck: ignore math
 
@@ -8,6 +13,7 @@ Module.distance = function(pos1, pos2)
 end
 
 -- rounds number (num) to certain number of decimal places (idp)
+-- 全局 math 补丁：全库共享（四舍五入到 idp 位小数，默认取整）
 function math.round(num, idp)
     local mult = 10 ^ (idp or 0)
     return math.floor(num * mult + 0.5) / mult

@@ -1,4 +1,12 @@
-﻿local Event = require 'utils.event'
+﻿-- 头顶飘字聊天：玩家聊天时在角色头顶 rendering.draw_text（同阵营可见，600 tick 自灭）。
+-- 加载位置：control.lua require（config.modules.floaty_chat.enabled 开关）。
+-- 机制：player_floaty_chat[player_index] 存当前飘字引用，新飘字先销毁旧的；y_offset 在 rpg 在场时略降
+--   （is_loaded('modules.rpg') 软探测，不硬依赖）；"/"开头命令不外播但飘字照画；
+--   消息会 print 到其它所有 force——本队看飘字、外队看聊天，是有意的跨队可见设计。
+-- 危险面：Global.register 发（下方 player_floaty_chat，存 rendering 引用）：表按 player_index 键控，
+--   玩家数据随存档持久化。
+
+local Event = require 'utils.event'
 local Global = require 'utils.global'
 
 local this =

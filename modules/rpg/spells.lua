@@ -7,6 +7,10 @@
 --   4. 在 handlers 表注册 handler
 --   5. 同步 locale/zh-CN/rpg.cfg 和 locale/en/rpg.cfg
 
+-- 危险面（本仓库补充）：下方 8 发 Token.register（jx_timeout/jgq_work/kill_forces/kill_turret/
+--   active_lava_burst_task/leizhenyu_work/diankuang_self_loss_token/diankuang_burst_token）全部加载期注册，
+--   token 序敏感——删/移/插队任一发＝其后全库 func_token 移位；新增 token 只许追加在本区序列尾部。
+
 local Public = {}
 
 -- 顶层 require（非 rpg 模块，无循环依赖）

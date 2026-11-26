@@ -1,3 +1,14 @@
+-- 地图坍缩机制（RedMew 件）：按方向逐条带把区域 tile 变 out-of-map，持续压缩玩家活动圈。
+-- 加载位置：maps/amap 的 main/tank/ic.gui/world_07/world_13 等多消费方 require——共享同一套坍缩状态。
+-- 机制：
+--   * directions 表按方向算下一条带 area（宽度＝min(地图宽, max_line_size)）；
+--   * on_tick 按 speed 分频调 progress：每波从乱序 tiles 尾部取 amount 张变 out-of-map；
+--     可选 kill（杀 5×5 内带血量实体）与 specific_entities 点名清理；tiles 用尽自动前移 area 续波。
+--   * on_init 默认：nauvis、北向、position{0,32}、max_line_size 256、speed 1、amount 8、start_now=true。
+-- 危险面：
+--   * Global.register 发（下方 collapse 全状态）：任一消费方 set_* 全局生效；tiles 数组进存档（体积随条带走）。
+--   * 本文件自注册 on_tick 是坍缩唯一驱动；start_now=true 时新图开局即开始坍缩。
+
 local Global = require 'utils.global'
 local Public = {}
 

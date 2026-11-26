@@ -1,3 +1,15 @@
+-- RPG 主面板：角色属性页（draw_main_frame 整页布局 / refresh_panel 重画入口）＋顶栏 [RPG] 按钮＋
+--   面板内法术栏与四属性加点按钮。
+-- 加载位置：经 rpg/core.lua 聚合（Public.gui）；元素名复用 rpg/table.lua 加载期 uid 名，
+--   本文件另发 12 个自己的 uid 名（panel_spell*/alloc_*，:35-49）——会话内自洽，改名＝面板失聪。
+-- 机制：
+--   * 顶栏按钮折叠常驻（register_always_visible_top_element），有未分配点数时 update_char_button 变红提示。
+--   * 加点走 apply_allocation（只花 points_left 上限内的请求）→ update_player_stats 刷角色数值。
+-- 危险面：
+--   * Gui.on_click handler 全部模块加载期注册（utils.gui 契约：运行期注册 desync）。
+--   * math.round 来自 utils.utils.lua 全局补丁；update_player_stats 是属性→角色数值唯一回写口
+--     （实现在 functions.lua），两处口径必须一致。
+
 local ComfyGui = require 'comfy_panel.main'
 local Session = require 'utils.datastore.session_data'
 local P = require 'player_modifiers'

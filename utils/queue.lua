@@ -1,3 +1,7 @@
+-- 环形 FIFO 队列（_head/_tail 双指针只进不退，不搬元素）：utils/task 的任务队列底座。
+-- 加载位置：utils/task.lua require（priority_queue 亦以本件为示例引用）。
+-- 形态约束：push 在 _head 端入、pop 从 _tail 端出；push_to_end 在 _tail-1 插队（下一个被 pop）。
+--   指针永不回卷，已出队槽位置 nil 释放；无容量上限与回收逻辑（量级小，不构成泄漏面）。
 local Queue = {}
 
 function Queue.new()

@@ -1,3 +1,11 @@
+-- 管理员视角查包：/inventory <玩家名> 打开目标玩家的背包/护甲/枪械/弹药/垃圾 Tab 面板（只读槽位展示）。
+-- 加载位置：control.lua require（config.modules.show_inventory.enabled 开关）。
+-- 机制：this.data[player_index] 存 {player_opened, last_tab, panel_type}，经 Global.register 持久化；
+--   目标背包变化（on_player_main_inventory_changed）时自动重画当前 Tab；gui_closed/离线前自动关窗。
+-- 危险面：
+--   * Global.register 发（下方 this.data）：存 LuaPlayer 引用，存档回载后失效，靠 validate_object 分支自愈清理。
+--   * commands.add_command('inventory')：看自己仅限 admin；看他人无权限校验（全员开放，权限面注意）。
+
 local Global = require 'utils.global'
 local Color = require 'utils.color_presets'
 local Event = require 'utils.event'

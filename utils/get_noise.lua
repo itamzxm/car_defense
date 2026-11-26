@@ -1,3 +1,9 @@
+-- 地形噪声模板集：bb_biterland/cave_rivers 等具名八度组合（modifier＝频率缩放，weight＝该八度权重）。
+-- 加载位置：maps/amap/world/world_function.lua require；底层采样走 utils.simplex_noise.d2。
+-- 机制：get_noise(name, pos, seed) 逐八度采样后按权重归一，返回 -1..1；
+--   每采一个八度 seed += 10000（魔法数：拉开各八度相位，模板内固定递进）。
+-- 危险面：world 生成期调用——模板/权重一改，同种子地形形态即变；表不许运行期改写。
+
 local simplex_noise = require 'utils.simplex_noise'.d2
 
 --add or use noise templates from here

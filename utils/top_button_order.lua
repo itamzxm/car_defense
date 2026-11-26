@@ -4,6 +4,8 @@
 -- 说明：
 --   - 未列入顺序的按钮（如 minimap_button）排在最后；
 --   - 波防条（wave_defense）在 mod_gui_top_frame 外（gui.top 右侧），不参与本排序。
+-- 加载位置：control.lua（时点晚于 comfy_panel.poll / rpg.table / amap.gui——加载期就要取它们的按钮名常量）。
+-- 危险面：Event.add×2（join/created 时重排）；TOP_BUTTON_ORDER 里的元素名是各模块的对外契约，改名即失序。
 local Event = require 'utils.event'
 local Gui = require 'utils.gui'
 local Poll = require 'comfy_panel.poll'

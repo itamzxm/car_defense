@@ -1,3 +1,7 @@
+-- 颜色常量板（RedMew 件）：HTML 色板（0-255）＋场景语义色（comfy/regular/admin/success/fail 等为 0-1 浮点）。
+-- 加载位置：27 处 require 'utils.color_presets'（antigrief、comfy_panel、commands、rpg、ic 系等）。
+-- 注意：两套取值范围混在同一张表里；自己拿键做计算前先看清是 0-255 还是 0-1。
+
 -- source: https://www.rapidtables.com/web/color/RGB_Color.html
 return {
     maroon = {r = 128, g = 0, b = 0},

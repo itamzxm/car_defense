@@ -1,3 +1,17 @@
+-- RPG 主循环：全场景 RPG 事件接线（击杀经验/挖矿/制作/修复/施法/复活/移动回蓝血）＋10 tick 心跳调度。
+-- 加载位置：maps/amap/main.lua require（经 rpg/core.lua 拿全量 API）；RPG 系唯一的批量事件注册点。
+-- 机制：
+--   * tick（on_nth_tick(10)，文件尾）三段分频：每 18001 tick 跑 global_pool 分红；每 30 tick 回血回蓝；
+--     每 60 tick add_bullet（爆裂弹头节流）＋auto_skill（周期技能触发链）。
+--   * on_entity_died 按 rpg_xp_yield 表发经验；副本 surface 短路（Instance.is_dungeon_surface）防副本刷经验；
+--     get_cause_player 表把载具/火车/战斗机器人击杀归因到玩家。
+--   * on_player_used_capsule＝施法入口：按胶囊 entityName 查 Spells.handlers 调度（统一签名）。
+-- 危险面：
+--   * Token.register 发（kill_forces，:105 附近，加载期）：token 序敏感，删/移＝其后 func_token 全体移位。
+--   * Event.add 发×14（文件尾集中注册，含 on_player_created 复用 on_player_joined_game）＋on_nth_tick(10)：
+--     全是高频/全服事件，动 handler 语义＝全场景 RPG 行为变化。
+--   * 经验归因、副本隔离、税入 global_pool 的口径是 wave_defense/tianfu 共同依赖的行为契约，改前对表。
+
 --RPG Modules
 local Public = require 'modules.rpg.core'
 local Spells = Public.spells

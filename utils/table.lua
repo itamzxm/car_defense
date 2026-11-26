@@ -1,4 +1,12 @@
-﻿--luacheck: globals table
+﻿-- table 标准库扩展：给全局 table 表挂 helper（remove_element/fast_remove/add_all/加权随机/二分查找等）。
+-- 加载位置：control.lua 基建层＋5 文件直 require；因为改的是全局 table，加载后全库生效。
+-- 危险面：
+--   * 全局命名空间注入（文件头 --luacheck: globals table）：尾部 require 'util' 把 base 的
+--     table.merge/compare/deepcopy 也挂进来——同名列冲突会静默覆盖，勿重复造同义方法。
+--   * get_random_* 系列用 math.random：只许在运行期事件里用，map 生成等确定性阶段禁用（desync）。
+--   * table.shuffle_table 可传 rng 保持确定性；table.mean 来自 utils.stats；table.inspect 来自 utils.inspect。
+
+--luacheck: globals table
 local Stats = require 'utils.stats'
 local floor = math.floor
 local remove = table.remove

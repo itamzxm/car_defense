@@ -1,3 +1,12 @@
+-- 通用工具集（RedMew Core 现役版）：玩家广播/管理员通告/命令审计日志/时间日期格式化/位置工具。
+-- 加载位置：antigrief、comfy_panel/config、commands/misc、ic/functions、datastore/jail+session 等 6 文件 require。
+-- 与 utils.utils.lua 的关系：同源两代（print_except/ternary 等同名并存），本件是现役版；
+--   utils.utils.lua 仅靠 math.round/math.clamp 全局补丁存活。
+-- 危险面：
+--   * 本件的 print(...) 依赖 utils/print_override.lua 的覆写语义（输出进 log 而非 stdout）；
+--     print_admins/log_command/action_warning 系列的去向随之定。
+--   * 本文件尾部 require 'util'（Factorio base）并把 util.moveposition 等挂到 Public，注意与场景内同名工具区分。
+
 -- Dependencies
 local Game = require 'utils.game'
 local Color = require 'utils.color_presets'
@@ -158,6 +167,7 @@ local function CurrentDate(z)
     return y + (m <= 2 and 1 or 0), m, d
 end
 
+-- 注意：写死 +2 小时时区偏移（减去负数＝加）与 12 小时制取模（%12）；月份/日期补零靠 0 .. 数字的字符串拼接
 function Public.CurrentTime(epoch)
     if not epoch then
         return
@@ -242,6 +252,7 @@ function Public.format_time(ticks)
 end
 
 --- Takes a time and returns it in days, hours, minutes etc.
+-- 魔法数：216000 tick＝1 游戏小时（60×60×60），5184000 tick＝1 天；以一天为界走两个格式化分支
 function Public.get_formatted_playtime(ticks)
     if ticks < 5184000 then
         local y = ticks / 216000

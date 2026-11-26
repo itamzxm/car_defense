@@ -1,3 +1,7 @@
+-- 第三方库内嵌：lua-simplexnoise 2d（上游 github.com/thenumbernine/lua-simplexnoise），输出约 -1..1。
+-- 加载位置：utils/get_noise.lua 与 maps/amap/world/world_function.lua 直用 Simplex.d2(x, y, seed)。
+-- 注意：上游库勿本地改；同 (x,y,seed) 输出确定——world 生成期幂等性依赖这一点。
+
 --from https://github.com/thenumbernine/lua-simplexnoise/blob/master/2d.lua
 --Mostly as a test, does not give same results as perlin but is designed to give patterns all the same
 

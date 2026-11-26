@@ -1,3 +1,12 @@
+-- Token 机制本体：加载期给"不能进 storage 的东西"（闭包等）发持久稳定的小整数号，运行期凭号取回。
+-- 加载位置：control.lua 第二层基建（event_core 之后、global 之前）；全库 47 文件 require 'utils.token'。
+-- 两套号池：
+--   * register（counter 从 200 起）：值留在内存 tokens 表，号本身可写进 storage（task 的 func_token 等）。
+--   * register_global（global_counter 从 0 起）：表数据持久化池，号→值在 on_init 批量落 storage.tokens；
+--     utils/global.lua 是唯一上层转发点，全库 Global.register 都从那走。
+-- 危险面：两个 register 都只许加载期调用（_LIFECYCLE==8 即 error，防 desync），且是全局序列发号：
+--   号序＝模块加载顺序，存档里存的是号码本身。删/移/插队任何一发＝其后所有 token 号移位，
+--   旧存档取回错对象。只许尾部追加，不许重排。
 local Token = {}
 
 local tokens = {}
@@ -64,6 +73,7 @@ function Token.set_global(token_id, var)
     storage.tokens[token_id] = var
 end
 
+-- 第三号段（100 起）：运行期临时 id（gui 元素命名等用）。模块级计数器，每次地图加载重置，不得持久化。
 local uid_counter = 100
 
 function Token.uid()

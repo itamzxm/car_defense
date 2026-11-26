@@ -1,3 +1,12 @@
+-- 原版 freeplay 的场景内替换（RedMew 件）：开局/重生物资、坠机点演出，全部经 remote 接口供外部配置。
+-- 加载位置：control.lua 基建层；on_init 检测 is_game_modded()（utils.data_stages）才启用物资注入分支。
+-- 机制：this 表（created/respawn/坠机物资等）经 Global.register 持久化；on_configuration_changed 兜底补缺失键。
+-- 危险面：
+--   * Global.register 发（下方）：物资表形态变更影响存档兼容；回包用闭包重绑定（this = t）——
+--     文件内所有引用必须经 this 上值，不许把表引用缓存进别的 local。
+--   * remote 接口 'freeplay'（:207）注册一次永不重建，setter/getter 是对外契约。
+--   * Event.add×5（文件尾）含自定义事件 'crash-site-skip-cutscene'（crash-site 库触发）。
+
 local Global = require 'utils.global'
 local Event = require 'utils.event'
 

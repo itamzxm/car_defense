@@ -1,3 +1,11 @@
+-- Map Info 面板：comfy_panel 的"地图信息"标签页，玩家首次加入（online_time==0）自动弹出。
+-- 加载位置：maps/amap/main.lua require；文案键 amap.map_info_*（locale）。
+-- 机制：map_info 表经 Global.register 持久化（世界/剧情模块可改写它定制文案，缺省回落 locale 键）；
+--   create_map_intro 以 token 挂进 comfy_panel 标签框架；对外经 Public.Pop_info() 暴露只读入口。
+-- 危险面：
+--   * Token.register 发（create_map_intro_token，加载期）：token 序敏感，删/移＝其后 func_token 全体移位。
+--   * Global.register 发（下方 map_info 六字段）：字段形态被 Pop_info 消费方依赖，改字段＝联动面。
+
 local Event = require 'utils.event'
 local Global = require 'utils.global'
 local Tabs = require 'comfy_panel.main'

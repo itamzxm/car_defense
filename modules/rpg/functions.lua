@@ -1,3 +1,18 @@
+-- RPG 数值引擎：经验/升级/属性派生（伤害、治疗、回蓝、一拳概率）/蓝血条绘制/全局经验池分发/属性重置。
+-- 加载位置：经 rpg/core.lua 聚合（Public.functions）；Public.gain_xp 是全场景加经验的统一入口
+--   （tianfu 系、rock、mining、wave_defense、enemy_arty 等都调它）。
+-- 机制：
+--   * gain_xp：个人经验＋按 personal_tax_rate 抽税入 global_pool；distribute_pool 按门槛把池子分给玩家
+--     （池相关两发延迟 token 见下方 :286 / :989 两处）。
+--   * level_up：升级发点数、刷血/蓝上限、播升级特效（visuals_delay＝1800 tick 的飘字节流）。
+--   * update_health/update_mana：把 rpg_t 属性换算成角色上限并经 player_modifiers 回写。
+-- 危险面：
+--   * Token.register 发×4（lowdowm_1 :110 / desync :135 / 池相关 :286 / 分发相关 :989，全部加载期）：
+--     token 序敏感，删/移＝其后 func_token 全体移位，只许尾部追加。
+--   * 文件头 require 'modules.rpg.transfer'（副作用加载）：转移界面的 Gui handler 在那一刻注册——
+--     本件必须在加载期被 require，否则转移按钮无 handler。
+--   * rpg_reset_all_players 清全服玩家属性，仅限重置流程调用。
+
 local Public = require 'modules.rpg.table'
 local Task = require 'utils.task'
 local Gui = require 'utils.gui'

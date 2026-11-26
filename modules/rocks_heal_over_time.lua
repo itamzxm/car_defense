@@ -1,0 +1,1 @@
+-- 本文件有意留空：仅作 world_main.lua 的 require 占位，无实际功能、无导出。

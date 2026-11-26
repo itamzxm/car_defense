@@ -1,3 +1,7 @@
+-- 第三方库原样内嵌：kikito/inspect.lua 3.1.0（MIT），人类可读的表序列化，调试展示用。
+-- 加载位置：utils/table.lua 把它挂为 table.inspect；utils/dump_env.lua 也直用。
+-- 注意：上游库勿本地改；要定制输出用 options.process 过滤（范例见 dump_env 的 filter）。
+
 local inspect = {
     _VERSION = 'inspect.lua 3.1.0',
     _URL = 'http://github.com/kikito/inspect.lua',

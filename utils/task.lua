@@ -4,6 +4,16 @@
 -- github: https://github.com/Refactorio/RedMew
 -- ======================================================= --
 
+-- 伪线程调度：定时回调（set_timeout*）＋分帧任务队列（queue_task），回调一律传 token 号不传闭包。
+-- 加载位置：30 文件 require 'utils.task'（tianfu 系、wave_defense、rpg、小游戏延时需求方）。
+-- 机制：
+--   * 定时回调：callbacks 按到期 tick 的小顶堆（priority_queue），on_tick 到点弹出执行；
+--   * 任务队列：task_queue 默认每 tick 消化 1 个；每 300 tick 按 log10(总权重+1) 自适应提速，
+--     任务函数返回 true＝"没做完，下 tick 继续"，weight 即预估占用 tick 数（参与提速计算）。
+-- 危险面：
+--   * Global.register 发（callbacks/task_queue/primitives 三件持久化）：队列里存 func_token 号，
+--     依赖 Token.register 序列稳定；堆 comparator 在 on_load 回填后需 PriorityQueue.load 重挂。
+--   * 本文件注册了自己的 on_tick（文件尾），与全库其他 on_tick 共存（多 handler 机制），只消化本队列。
 local Queue = require 'utils.queue'
 local PriorityQueue = require 'utils.priority_queue'
 local Event = require 'utils.event'

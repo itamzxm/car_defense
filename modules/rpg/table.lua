@@ -1,4 +1,18 @@
--- one table to rule them all!
+-- RPG 总状态表（存档敏感面）：rpg_t（每玩家属性）/rpg_extra（全局开关与数值）/rpg_spells（法术池）三件一体。
+-- 加载位置：RPG 系依赖根，26 文件 require 'modules.rpg.table'（子模块经 rpg/core.lua 回挂；天资系、tank、
+--   mining、top_button_order 等直取数值）；GUI 元素名常量也全部从这里发。
+-- 机制：
+--   * this 经 Global.register 持久化（下方三键）；on_init 才 reset_table 填默认——加载期只定形、不落数据。
+--   * 17 个 GUI 元素名在加载期 Gui.uid_name 生成并挂到 Public（下方 uid 名区），是全 RPG GUI 的跨文件契约。
+--   * rpg_spells 初值来自 Spells.conjure_items()（代码表），随存档走；孤儿法术修剪见 prune_orphan_spells
+--     （下方长注释，口径为制作人令）。
+-- 危险面：
+--   * Global.register 发（下方 this 三键）：键签名即存档兼容面；rpg_extra 多字段被 wave_defense/tianfu 等
+--     跨模块消费（enable_wave_defense/personal_tax_rate/surface_name 等），改字段＝连环断。
+--   * reset_table 只许在 on_init/重置流程调——运行期误调＝清光全服玩家属性。
+--   * 经验曲线 experience_levels：每级需求＝级数×8 累加，封顶 1000 级（下方循环）。
+
+-- one table to rule them all!-- one table to rule them all!
 local Global = require 'utils.global'
 local Spells = require 'modules.rpg.spells'
 local Event = require 'utils.event'

@@ -1,5 +1,17 @@
---this adds a button that stashes/sorts your inventory into nearby chests in some kind of intelligent way - mewmew
--- modified by gerkiz
+-- 一键整理背包：把背包物品按「同类→空箱→同类别→混箱」次序塞进附近箱子（mewmew 件，gerkiz 改）。
+-- 加载位置：maps/amap/main.lua require。
+-- 机制：
+--   * 触发：顶栏木箱按钮或底栏按钮（bottom_button 模式）；左键全收、右键只收矿石、CTRL+右键入炉、
+--     SHIFT 系上 wagon（insert_into_furnace/wagon 由 Public setter 开，默认 false）。
+--   * 找箱半径＝character_reach_distance_bonus+10（wagon 模式用 small_radius=2 小域）；
+--     chest_is_valid 拒收正被机械臂喂料的箱子（含长臂四向探测），wagon 模式只填过滤槽。
+--   * whitelist 在 on_init/on_configuration_changed 从 prototypes 的 mineable products 自动构建。
+-- 危险面：
+--   * Global.register 发（下方 this 六键）：floating_text_y_offsets 是本轮飘字偏移暂存，stash 尾部清空。
+--   * 覆写 Event.on_configuration_changed 本体（文件尾）：本模块加载后该函数被换成只重建 whitelist——
+--     本件加载很晚、现网无人再注册该事件，但续写代码禁用此写法。
+--   * SHIFT+wagon 分支调用的 insert_into_wagon/insert_into_wagon_filtered 在文件内不存在（只有 Public 方法）：
+--     开 wagon 模式即 nil 调用，别开、别学。
 
 local Global = require 'utils.global'
 local Event = require 'utils.event'

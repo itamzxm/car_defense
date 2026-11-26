@@ -1,3 +1,13 @@
+-- 岩石爆矿脉：主世界玩家挖岩石/残骸时按 1/chance（默认 1/768）触发随机矿脉生成。
+-- 加载位置：maps/amap/main.lua 与 maps/amap/world/world_main.lua require。
+-- 机制：
+--   * 矿种抽奖表在 on_init 展开成重复填充数组（安氏 mod 在场时整体换 angels 矿表）；
+--   * 矿量随距地图中心增长（get_amount：dist×2+1500，乘 amount_modifier 再乘 0.75~1.25 掷动）；
+--   * draw_chain 随机游走铺矿：从已铺矿随机取点向四邻扩，128 轮上限，count 只按实际铺到数扣减；
+--   * 副本玩家（force ~= 'player'）不触发；纯塔防世界可经 World 框架 disable_rock_ore 字段整体关闭。
+-- 危险面：storage.rocks_yield_ore_veins 在 on_init 直建直写（非 Global.register 管道），本文件自产自销；
+--   set_raffle 依赖 prototypes 查询，只能 on_init/runtime 跑，不许加载期调用。
+
 local math_random = math.random
 local diff = require 'maps.amap.diff'
 local World = require 'maps.amap.world.framework'

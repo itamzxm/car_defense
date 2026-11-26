@@ -1,3 +1,9 @@
+-- GUI/命令防抖：prevent_spam[player_index]＝上次动作 tick，默认 7 tick 内重复动作按 spam 丢弃。
+-- 加载位置：comfy_panel 系、utils/gui.lua、charging_station、rpg/main 等 9 处 require。
+-- 机制：is_spamming 过冷却后顺手刷新时间戳；game.tick_paused 时直接放行（暂停不算 spam）。
+-- 危险面：Global.register 发（下方 this 三键）：注册时表非空（default_tick/_DEBUG），有顶层 key 签名可比对；
+--   字段改名＝存档错配面。
+
 local Event = require 'utils.event'
 local Global = require 'utils.global'
 local Public = {}

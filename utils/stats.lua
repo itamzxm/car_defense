@@ -1,4 +1,7 @@
-﻿local Public = {}
+﻿-- 纯函数统计小件：mean/median/mode/standardDeviation/maxmin（自动跳过非 number 项）。
+-- 加载位置：utils/table.lua require 并把 mean 挂为 table.mean。
+
+local Public = {}
 
 -- Get the mean value of a table
 function Public.mean(t)

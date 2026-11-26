@@ -1,3 +1,13 @@
+-- Global 机制本体：模块 state 表的登记/持久化/取回管道（全库 Global.register / register_init 唯一入口）。
+-- 加载位置：control.lua 第三层基建；全库 42 文件 require 'utils.global'；内部依赖 event_core + token。
+-- Global.register(tbl, cb) 三步走：
+--   1) 加载期 Token.register_global 给 tbl 发号（下方 :134 是全库唯一转发点，号序＝加载顺序）；
+--   2) on_init：Token.init_globals 把各表初值批量落进 storage.tokens，然后 cb(取回的表)；
+--   3) on_load：从 storage.tokens 取表回填。全程不写 storage——Factorio 2.0 禁止 on_load 写，写即 CRC 失败。
+-- 危险面：
+--   * token 序敏感：存档按号取表，删/移任何一发 Global.register＝其后号码全体移位，各模块 this 互相串门。
+--   * 错位自愈只覆盖"注册时非空表"：find_correct_data 用顶层 key 签名在 storage.tokens 里重找正确数据；
+--     注册时空表（local this = {}）无签名可比，只能信任编号——新模块用空表注册时要有这个预期。
 local Event = require 'utils.event_core'
 local Token = require 'utils.token'
 
@@ -131,6 +141,7 @@ function Global.register(tbl, callback)
     else
         filepath = source
     end
+    -- 全库唯一 Token.register_global 转发点：所有 Global.register 的表从这里进持久化号池
     local token = Token.register_global(tbl)
 
     -- 记录 token -> filepath 映射

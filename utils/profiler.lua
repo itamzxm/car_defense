@@ -1,3 +1,9 @@
+-- 调试性能分析器：/startProfiler /stopProfiler（admin）用 debug.sethook('cr') 建调用树，dump 进 log。
+-- 加载位置：control.lua require。
+-- 危险面：
+--   * 覆写全局 error（:79）：error 抛出即自动停 profiler——全局副作用件。
+--   * hook 期间全库函数调用被拦截，UPS 大降，只许排障；运行白名单（allowed 表）写死上游作者名，_DEBUG 例外。
+
 local table_sort = table.sort
 local string_rep = string.rep
 local string_format = string.format

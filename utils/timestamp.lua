@@ -1,3 +1,7 @@
+-- 第三方库裁剪内嵌：luatz/timetable（上游 github.com/daurnimator/luatz），unix epoch ↔ 年月日时分秒互转。
+-- 加载位置：chatbot.lua require。
+-- 注意：上游裁剪版勿本地改；from_timetable 的闰年补偿公式（365×年差＋闰年差）是核心，动前对照上游。
+
 --- source https://github.com/daurnimator/luatz/blob/master/luatz/timetable.lua
 -- edited down to just what is needed.
 

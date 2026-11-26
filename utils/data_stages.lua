@@ -1,4 +1,8 @@
 --luacheck: ignore
+-- 生命周期常量与加载环境探针：定义全局 _STAGE（control=4…runtime=8），control.lua 拿它置 _LIFECYCLE。
+-- 加载位置：control.lua 第一件 require——必须早于一切做 _LIFECYCLE/_STAGE 判断的模块。
+-- 注意：_STAGE、get_game_version、is_loaded、is_game_modded、is_mod_loaded 全是全局定义
+--   （文件头 --luacheck: ignore），全库共享这一份；_LIFECYCLE 变量本身由 utils/event_core.lua 的聚合回调切换。
 local branch_version = '1.1' -- define what game version we're using
 local sub = string.sub
 

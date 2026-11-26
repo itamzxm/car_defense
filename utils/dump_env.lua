@@ -1,3 +1,7 @@
+-- 调试工具（默认关）：把整个 _ENV dump 进 env_dump.lua，供 desync 报告比对参考机/复现机的加载环境。
+-- 加载位置：control.lua 仅在 _DUMP_ENV=true 时 require（control.lua:123）——平时不加载、零开销。
+-- 危险面：启用后任一玩家 join 即 game.tick_paused=true 暂停游戏并写文件，需 /c game.tick_paused=false 手动恢复。
+
 -- A small debugging tool that writes the contents of _ENV to a file when the game loads.
 -- Useful for ensuring you get the same information when loading
 -- the reference and desync levels in desync reports.

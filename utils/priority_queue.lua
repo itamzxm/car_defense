@@ -1,3 +1,8 @@
+-- 二叉最小堆（comparator 存元表）：utils/task 定时回调堆的底座，pop 恒出最小元素。
+-- 加载位置：utils/task.lua require。
+-- 危险面：堆本身经 Global.register 持久化，但元表（comparator）不随存档走——
+--   on_load 回填后必须 PriorityQueue.load(heap, comparator) 重挂元表（见 task.lua 回调），否则 push/pop 即崩。
+
 local floor = math.floor
 local getmetatable = getmetatable
 local setmetatable = setmetatable

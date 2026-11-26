@@ -1,3 +1,10 @@
+-- 玩家取回工具（RedMew 件）：绕 Factorio API 的 player 索引错位 bug。
+-- 加载位置：comfy_panel/poll、utils/core.lua、datastore/jail+session 等 require。
+-- 机制：game.players[index] 在玩家改名等场景不保证等于原对象（见下方 :14 上游注释块）；
+--   get_player_by_index 先直查，index 对不上查 bad_name_players 映射（持久化），最后全量扫描兜底并记入映射。
+-- 危险面：Global.register 发（下方 bad_name_players）：注册时空表、无签名可比对，on_load 直接信任编号
+--   （utils/global.lua find_correct_data 的 expected_keys==nil 分支）。
+
 local Global = require 'utils.global'
 local pairs = pairs
 

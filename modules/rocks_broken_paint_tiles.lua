@@ -1,3 +1,9 @@
+-- 碎石褪土：挖掉/打死岩石时，把脚下劣质土按替换表降一级（每格 50% 概率独立掷）。
+-- 加载位置：maps/amap/world/world_main.lua require。
+-- 机制：replacement_tiles 单向降级链（nuclear-ground→dirt-7→…→dirt-2）；coords 是岩石周围 13 格模板；
+--   只替换不阻挡行走的格子（collides_with("player") 为假）。
+-- 危险面：math.random 直用（事件内合法）；无 storage、无 token，纯事件件。
+
 --Mining or breaking a rock paints the tiles underneath
 local event = require 'utils.event'
 

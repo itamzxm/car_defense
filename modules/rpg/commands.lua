@@ -1,3 +1,9 @@
+-- RPG 命令：/rpg <玩家名> 全员可查他人属性；_DEBUG 构建另有 give_xp / rpg_debug_module /
+--   rpg_debug_one_punch / rpg_cheat_stats 四条 admin 调试命令（正常构建不注册）。
+-- 加载位置：经 rpg/core.lua 聚合（Public.commands）。
+-- 危险面：rpg_cheat_stats 会把全服玩家属性拉满（level 1000/one_punch/mana 50000）——仅 _DEBUG 存在；
+--   本件用了 math.round（utils.utils.lua 的全局 math 补丁，依赖 control.lua 已加载该件）。
+
 local Public = require 'modules.rpg.table'
 local Utils = require 'utils.core'
 local Color = require 'utils.color_presets'

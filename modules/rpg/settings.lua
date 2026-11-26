@@ -1,3 +1,13 @@
+-- RPG 设置/法术栏 GUI：属性设置面板（extra_settings）、法术快捷栏（spell_gui_settings）、法术图鉴（spell_info_gui）。
+-- 加载位置：经 rpg/core.lua 聚合（Public.settings），由 rpg/gui.lua 的按钮拉起；元素名全部复用
+--   rpg/table.lua 加载期生成的 uid 名（本文件不自造名）。
+-- 机制：
+--   * 面板输入控件打包进 data 表经 Gui.set_data 挂在保存按钮上，保存时一次性回写 rpg_t/rpg_extra；
+--     各开关的可见性受 rpg_extra 总开关与 gui_settings_levels 等级门槛双控，untrusted 玩家另受 Session 信任表限制。
+--   * update_spell_gui 维持法术栏三快捷位的 sprite/tooltip/选中态与蓝量显示。
+-- 危险面：保存回写直接改玩家属性并经 player_modifiers 刷新角色数值——换算口径必须与 functions.lua 的
+--   update_player_stats 对表，两处不一致即"面板数值与实际不符"。
+
 local Public = require 'modules.rpg.table'
 local Gui = require 'utils.gui'
 local P = require 'player_modifiers'

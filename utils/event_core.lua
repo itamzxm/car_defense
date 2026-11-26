@@ -1,3 +1,15 @@
+-- 事件分发内核：同一事件挂多个 handler 的最小实现（script.on_event 原生每事件只收一个 handler）。
+-- 加载位置：control.lua 基建第一件（早于 token/global/event）；业务代码一律走 utils.event（带生命周期校验），
+--   直 require 本件只有 global.lua 这种"必须早于 event.lua 就绪"的基建。
+-- 机制：event_handlers[事件名]={handler,...} 追加池；首个 handler 登记时才真正 script.on_event 挂内核，
+--   内核侧永远只挂本文件的聚合分发器，handler 增删不再碰 script.on_event。
+-- 危险面：
+--   * _LIFECYCLE 状态机在此切换（5=init/6=load/7=config_change/8=runtime，常量见 utils/data_stages.lua），
+--     全库"加载期限定"检查（Token.register、Event.add 等）全依赖它。
+--   * on_init/on_load 的 handler 池执行一次即清空；utils/event.lua 的 add_handlers 在三个生命周期点重放
+--     removable handler，靠的正是这个池子。
+--   * _DEBUG 下 handler 直呼不 xpcall（异常直接炸出来）；发布态 xpcall 吃掉异常只写 log——
+--     线上 handler 没生效先查 log 的 traceback，别怀疑没挂上。
 -- This module exists to break the circular dependency between event.lua and storage.lua.
 -- It is not expected that any user code would require this module instead event.lua should be required.
 

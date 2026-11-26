@@ -1,4 +1,18 @@
-﻿--luacheck: ignore function_table
+﻿-- ══ 本仓库补充说明（上游 RedMew/Comfy 移植件，深改前对照上游同构件）══
+-- 职责：全场景事件统一入口（91 文件 require 'utils.event'）。在 event_core 之上补两件事：
+--   1) 生命周期校验：_LIFECYCLE==8（运行期）调用注册类接口一律 error，防运行期改注册表 desync；
+--   2) 运行期可增删 handler：add_removable / add_removable_function / add_removable_nth_tick(_function) 系列
+--      不直接挂内核，先把 handler（token 号或 load 可编译的函数串）记进 4 张登记表，经下方 Global.register
+--      持久化；on_init / on_load / on_configuration_changed 时 add_handlers() 统一重放挂回内核。
+-- 危险面：
+--   * Global.register 发（4 张登记表）＝存档形态面：登记表结构变更影响旧存档兼容。
+--   * function_table / function_nth_tick_table 是全局变量（_G，非 local；见文件头 luacheck: ignore）：
+--     存 load() 编译出的运行期 handler 供 remove_* 反查，add_handlers 每次重建。占用全局命名空间，勿撞名。
+--   * Event.add 第三参 filters 全库存量 13 处（3 处 on_entity_damaged＋10 处 mined_entity）是冻结面，
+--     不许增删改——filters 变更会改变事件命中面，存档与行为双风险。
+--   * remove_* 系列在某事件 handler 清空时用 script_on_event(event, nil) 摘内核挂载；
+--     登记表计数与实际挂载必须一致，否则会误摘别人的 handler。
+--luacheck: ignore function_table
 --luacheck: ignore function_nth_tick_table
 --luacheck: globals script
 --- This Module allows for registering multiple handlers to the same event, overcoming the limitation of script.register.

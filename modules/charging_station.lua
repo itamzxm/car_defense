@@ -1,3 +1,10 @@
+-- 便携充电站：点顶栏电池按钮，从 13 格内蓄电器抽电给装甲网格设备充电（Hanakocz 件）。
+-- 加载位置：maps/amap/main.lua require。
+-- 机制：每次点击充一轮；discharge_accumulators 只抽 energy>3MJ 的蓄电器、单台最多抽 2MJ，
+--   全程按 storage.charging_station_multiplier 换算（默认 1:1）；只充 generator_power==0 的设备（发电机跳过）。
+-- 危险面：storage.charging_station_multiplier 在 on_init 直建（非 Global.register 管道），本文件自产自销；
+--   顶栏按钮走 Gui.add_top_element＋on_gui_click 按元素名分发（点击已接 SpamProtection 防抖）。
+
 --made by Hanakocz
 --charge your armor equipment from nearby accumulators!
 --change storage.charging_station_multiplier if you want different conversion rate than 1:1.

@@ -1,3 +1,14 @@
+-- 玩家浮动警告条系统：左侧堆叠 frame＋进度条倒计时，到时自动销毁（RedMew 件）。
+-- 加载位置：maps/amap 的 functions/mining/rock/tank、tianfu 系、wave_defense/main、rpg/functions 等 14 处 require。
+-- 机制：
+--   * active_alerts[id]＝frame_holder，经 Global.register（下方 :18）持久化；id 由 id_counter 自增。
+--   * on_tick 闭包在加载期 Token.register；首个 alert 出现才 Event.add_removable_nth_tick(2, on_tick) 挂上，
+--     全部消失后自摘——本库 runtime 可增删事件的标准样板（看 :112 与 :166 两个 next(active_alerts) 分支）。
+--   * 元素名全走 Gui.uid_name；click 派发集中在 Gui.on_click 五连（:138-142）。
+-- 危险面：
+--   * Token.register 发（下方 on_tick＝Token.register(...)，加载期）：token 序敏感，删/移＝其后 func_token 全体移位。
+--   * Global.register 发（active_alerts/id_counter）：存档后 frame 引用可能失效，靠 update_alert 的 valid 检查兜底。
+
 local Event = require 'utils.event'
 local Global = require 'utils.global'
 local Gui = require 'utils.gui'
@@ -160,6 +171,7 @@ local function update_alert(id, frame, tick)
     end
 end
 
+-- 加载期登记的 on_tick 闭包本体（每 2 tick 驱动一次进度条/到期销毁/空表自摘）
 on_tick =
     Token.register(
     function(event)

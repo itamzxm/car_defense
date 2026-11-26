@@ -1,3 +1,16 @@
+-- GUI 框架本体：按元素名分发 GUI 事件＋元素数据背包（set_data/get_data）＋顶栏按钮折叠系统。
+-- 加载位置：30 文件 require 'utils.gui'（rpg、wave_defense、comfy_panel、ic 等一切有界面的模块）。
+-- 机制要点：
+--   * Gui.on_* 经 handler_factory 每类 GUI 事件挂一个 Event.add 聚合分发器（共 7 类，见 :276-282）；
+--     handler 表是 VM local，只许模块加载期注册（_LIFECYCLE==8 硬 error），实例状态用 Gui.set_data 随元素走。
+--   * data/element_map/settings 经 Global.register 持久化（下方 Gui.token）；fold_state 有意不持久化
+--     （见 :15 注释：防 gui token 字段签名变化导致旧存档错配），玩家重连后折叠态重置。
+-- 危险面：
+--   * Global.register 发（下方 Gui.token＝Global.register(...)）：三张表进 storage，字段签名变更＝存档兼容面。
+--   * Event.add 发×3：on_player_joined_game/on_player_created（建顶栏按钮）/on_player_left_game（清折叠态），
+--     外加 handler_factory 内部那一发 7 类 GUI 事件聚合挂载——删任何一发都动全库 GUI 分发。
+--   * Event.on_nth_tick(300)：全库 GUI 失效元素数据清理循环（clear_invalid_data）。
+
 local Token = require 'utils.token'
 local Event = require 'utils.event'
 local Global = require 'utils.global'

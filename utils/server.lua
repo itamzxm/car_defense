@@ -1,3 +1,17 @@
+-- 服务器桥：与 web 面板/Discord 的全部出站通信（raw_print＋方括号 tag 协议）＋web 端持久数据存取。
+-- 加载位置：control.lua 基建层；18 文件 require 'utils.server'。
+-- 机制：出站＝raw_print("[TAG] 载荷") 打到 stdout，由外部桥接进程按 tag 解析
+--   （[DISCORD*]/[DATA-SET]/[DATA-GET]/[PLAYER-JOIN] 等全套 tag 常量见 :44-73）；
+--   入站＝web 端把结果按回调 token 注回场景。raw_print 是绕过 print_override 覆写的真 stdout 通道，勿改用 print。
+-- 危险面：
+--   * Token.register 发×3（default_ping_token / cancelable_callback_token / timeout_token，全部加载期）：
+--     token 序敏感，删/移任一发＝其后 func_token 全体移位。
+--   * Global.register 发（下方 4 件持久化）：server_time/server_ups/start_data/requests；
+--     requests 是在途数据请求登记表，形态变更影响存档兼容。
+--   * Event.add 发×4：on_player_joined_game/on_player_left_game/on_console_command（管理员 ban/unban 的
+--     Discord 通报）/on_player_died。
+--   * 'cc' 命令（:946 附近）：仅服务器身份可调的任意 Lua 求值入口（loadstring），是 web 面板操作本场景的总闸。
+
 local Token = require 'utils.token'
 local Task = require 'utils.task'
 local Global = require 'utils.global'
@@ -289,6 +303,8 @@ function Public.stop_scenario()
     raw_print(message)
 end
 
+-- 加载期 Token.register 三连之一（另两个：cancelable_callback_token/timeout_token）：
+-- web 回包按 token 号找回调执行，号序随加载顺序固定
 local default_ping_token =
     Token.register(
     function(sent_tick)
