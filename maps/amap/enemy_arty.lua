@@ -123,10 +123,6 @@ function Public.has_pending_tasks()
     return construction_queue.tasks and construction_queue.current_index <= #construction_queue.tasks
 end
 
--- 获取当前队列长度
-function Public.get_queue_length()
-    return construction_queue.tasks and #construction_queue.tasks or 0
-end
 
 -- 执行单个分批任务
 function Public.execute_batch_task(task)
@@ -419,12 +415,6 @@ end
 function Public.add_flame(k)
     arty_count.flame[#arty_count.flame + 1] = k
 end
-function Public.add_tesla(k)
-    arty_count.tesla[#arty_count.tesla + 1] = k
-end
-function Public.add_rocket(k)
-    arty_count.rocket[#arty_count.rocket + 1] = k
-end
 
 function Public.add_arty(k)
     arty_count.arty[#arty_count.arty + 1] = k
@@ -443,34 +433,6 @@ function Public.get(key)
     return arty_count[key]
   else
     return arty_count
-  end
-end
-
-function Public.check_and_add_to_attack_table(entity)
-  if not entity or not entity.valid then return end
-  if #arty_count.all == 0 then return end
-  
-  local entity_pos = entity.position
-  for _, artillery in pairs(arty_count.all) do
-    if artillery and artillery.valid then
-      local artillery_pos = artillery.position
-      local distance_squared = 
-        (artillery_pos.x - entity_pos.x)^2 + 
-        (artillery_pos.y - entity_pos.y)^2
-      if distance_squared <= arty_count.radius * arty_count.radius then
-        local already_exists = false
-        for _, existing in pairs(arty_count.can_attack_table) do
-          if existing == entity then
-            already_exists = true
-            break
-          end
-        end
-        if not already_exists then
-          arty_count.can_attack_table[#arty_count.can_attack_table + 1] = entity
-        end
-        return
-      end
-    end
   end
 end
 
@@ -1107,16 +1069,7 @@ local function check_roboport_destructible()
         return
     end
     
-    local turret_types = {
-        "gun-turret",
-        "laser-turret", 
-        "flamethrower-turret",
-        "artillery-turret",
-        "small-worm-turret",
-        "medium-worm-turret",
-        "big-worm-turret",
-        "behemoth-worm-turret"
-    }
+    local turret_types = ROBOPORT_GUARD_TURRET_TYPES
     
     for baolei_id, baolei_data in pairs(arty_count.arty) do
         if baolei_data and baolei_data.roboport and baolei_data.roboport.valid then
@@ -1892,7 +1845,7 @@ local function do_artillery_turrets_targets()
     end
     arty_count.fire[index] = now
 
-    local position = arty_count.all[index].position
+    local position = turret.position
 
     local this = WPT.get()
     if not this.active_surface_index or not game.surfaces[this.active_surface_index] then return end
@@ -1901,7 +1854,7 @@ local function do_artillery_turrets_targets()
     local entities = {}
     
     -- Add all online players
-    local arty_surface = arty_count.all[index].surface
+    local arty_surface = turret.surface
     for _, player in pairs(game.connected_players) do
         if player and player.valid and player.character and player.character.valid then
             if player.physical_surface ~= arty_surface then
@@ -1966,6 +1919,19 @@ local REBUILDABLE_TURRETS = {
     ['artillery-turret'] = true,
     ['tesla-turret'] = true,
     ['rocket-turret'] = true
+}
+
+-- 堡垒守军炮塔类型（check_roboport_destructible 用：清单内有存活炮塔则机器人平台保持不可拆）。
+-- 原为函数内每次调用重建的字面量表（1/30 秒一次的重复分配），外提为模块级只读常量；内容与顺序与原表逐字节一致。
+local ROBOPORT_GUARD_TURRET_TYPES = {
+    "gun-turret",
+    "laser-turret", 
+    "flamethrower-turret",
+    "artillery-turret",
+    "small-worm-turret",
+    "medium-worm-turret",
+    "big-worm-turret",
+    "behemoth-worm-turret"
 }
 
 -- 炮塔死亡后尝试从黄箱补给重建
