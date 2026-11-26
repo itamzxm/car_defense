@@ -135,13 +135,6 @@ end
 
 Public.is_dungeon_surface = is_dungeon_surface
 
--- 从副本 surface 名提取 player_index
--- 仅对 dungeon_ 前缀解析（一对一归属）；lounge_ 为共享 surface，返回 nil（走 find_active_dungeons_on_surface 共享分发）
-local function parse_player_index_from_surface(surface_name)
-    if not is_dungeon_surface(surface_name) then return nil end
-    return tonumber(string.match(surface_name, "^dungeon_(%d+)$"))
-end
-
 -- 查找 surface 上的所有 active 副本玩家（共享 surface 分发用）
 -- 休息室（lounge_<unit_number>）允许多玩家共享同一 surface：
 -- 返回数组：{ {player_index = ..., data = ...}, ... }，无则空表
@@ -351,80 +344,6 @@ local function cleanup_top_gui(player)
     if top[GUI_COINS] then top[GUI_COINS].destroy() end
 
     -- 玩法模块自定义的顶栏按钮由模块 on_cleanup_gui 负责清理
-end
-
---==============================================================================
--- GUI - 玩法选择
---==============================================================================
-
--- 显示玩法选择 GUI（可选 initial_type：预选某个玩法直接跳到难度选择）
-function Public.show_selection_gui(player, initial_type)
-    if not player or not player.valid then return end
-
-    -- 若指定了 initial_type 且注册表中存在，直接跳难度选择
-    if initial_type and instance_registry[initial_type] then
-        Public.show_difficulty_selection_gui(player, initial_type)
-        return
-    end
-
-    local screen = player.gui.screen
-    if screen[GUI_INSTANCE_SELECTION_FRAME] then
-        screen[GUI_INSTANCE_SELECTION_FRAME].destroy()
-        return
-    end
-
-    if #instance_order == 0 then
-        player.print({'amap.instance_no_module'}, {r = 1, g = 0.5, b = 0})
-        return
-    end
-
-    local frame = screen.add({
-        type = 'frame',
-        name = GUI_INSTANCE_SELECTION_FRAME,
-        caption = {'amap.instance_selection_title'},
-        direction = 'vertical'
-    })
-    frame.auto_center = true
-
-    local scroll = frame.add({
-        type = 'scroll-pane',
-        vertical_scroll_policy = 'auto',
-        horizontal_scroll_policy = 'never'
-    })
-    scroll.style.maximal_height = 400
-    scroll.style.minimal_width = 320
-
-    local tbl = scroll.add({type = 'table', column_count = 1})
-    tbl.style.horizontal_spacing = 5
-    tbl.style.vertical_spacing = 5
-
-    for _, type_name in ipairs(instance_order) do
-        local def = instance_registry[type_name]
-        local flow = tbl.add({type = 'flow', direction = 'vertical'})
-
-        local title = flow.add({
-            type = 'label',
-            caption = {def.display_name_key}
-        })
-        title.style.font = 'default-bold'
-        title.style.font_color = {1, 0.84, 0}
-
-        if def.description_key then
-            local desc = flow.add({
-                type = 'label',
-                caption = {def.description_key}
-            })
-            desc.style.single_line = false
-        end
-
-        local btn = flow.add({
-            type = 'button',
-            name = 'instance_select_' .. type_name,
-            caption = {'amap.instance_select'}
-        })
-        btn.style.minimal_width = 200
-        btn.tags = {instance_type = type_name}
-    end
 end
 
 --==============================================================================
@@ -782,7 +701,6 @@ end
 --==============================================================================
 
 local clean_epic_chests
-local find_epic_chest_by_unit_number
 
 -- 玩家选好难度后调用：真正进入副本
 -- type_name: 玩法类型；difficulty: easy/normal/hard
@@ -1433,15 +1351,6 @@ function Public.is_epic_chest(entity)
     return true
 end
 
--- 按 unit_number 在已注册列表中查找对应 entry {entity, text_id}
-find_epic_chest_by_unit_number = function(unit_number)
-    if not unit_number then return nil end
-    local chests = clean_epic_chests()
-    for _, entry in ipairs(chests) do
-        if entry.entity and entry.entity.unit_number == unit_number then return entry end
-    end
-    return nil
-end
 
 -- 删除指定史诗木箱（按 entity 引用）并从注册表中移除
 -- 同时销毁对应的地图标签（ChartTag）
