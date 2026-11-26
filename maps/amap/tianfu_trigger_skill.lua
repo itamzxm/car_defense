@@ -2440,105 +2440,6 @@ Public.peishentuanyuan = peishentuanyuan
 Public.tishenshu = tishenshu
 Public.shoujiao_wuqi = shoujiao_wuqi
 
----- 弹幕攻击辅助函数：发射弹药
-local function fire_barrage_ammo(player, target, q_idx)
-    -- 检查玩家和目标的有效性
-    if not player or not player.valid or not player.character then
-        return false
-    end
-    
-    if not target or not target.valid then
-        return false
-    end
-    
-    -- 获取玩家背包中的弹药
-    local character = player.character
-    local ammo_inventory = character.get_inventory(defines.inventory.character_main)
-    
-    -- 支持的弹药类型列表
-    local supported_ammo = {
-        'firearm-magazine',           -- 黄子弹
-        'piercing-rounds-magazine',   -- 红子弹
-        'uranium-rounds-magazine',    -- 贫铀弹
-        'shotgun-shell',              -- 霰弹
-        'piercing-shotgun-shell',     -- 穿甲霰弹
-        'rocket',                     -- 火箭弹
-        'explosive-rocket',           -- 爆裂导弹
-        'flamethrower-ammo',          -- 火焰喷射器弹药
-        'cannon-shell',               -- 加农炮炮弹
-        'explosive-cannon-shell',     -- 爆炸加农炮炮弹
-        'uranium-cannon-shell',       -- 贫铀加农炮炮弹
-        'explosive-uranium-cannon-shell', -- 爆炸贫铀加农炮炮弹
-        'artillery-shell',            -- 炮弹
-        'grenade',                    -- 手榴弹
-        'cluster-grenade',            -- 集束手榴弹
-      
-    }
-    
-    -- 找到背包中支持的弹药
-    local available_ammo = {}
-    for _, ammo_name in pairs(supported_ammo) do
-        local count = ammo_inventory.get_item_count(ammo_name)
-        if count > 0 then
-  
-            table.insert(available_ammo, {name = ammo_name, count = count})
-        end
-    end
-     
-    -- 如果没有支持的弹药，返回false
-    if #available_ammo == 0 then
-        return false
-    end
-    
-    -- 随机选择一个弹药类型
-    local selected_ammo = available_ammo[math.random(1, #available_ammo)]
-    
-    
-    -- 消耗一发弹药
-    character.remove_item({name = selected_ammo.name, count = 1})
-    
-    -- 根据弹药类型发射相应的投射物
-    local surface = player.physical_surface
-    local position = player.physical_position
-    local projectile_data = {
-        ['firearm-magazine'] = {name = 'shotgun-pellet', count = 1, speed = 1},
-        ['piercing-rounds-magazine'] = {name = 'piercing-shotgun-pellet', count = 1, speed = 1},
-        ['uranium-rounds-magazine'] = {name = 'piercing-shotgun-pellet', count = 1, speed = 1},
-        ['shotgun-shell'] = {name = 'shotgun-pellet', count = 1, speed = 1},
-        ['piercing-shotgun-shell'] = {name = 'piercing-shotgun-pellet', count = 1, speed = 1},
-        ['rocket'] = {name = 'rocket', count = 1, speed = 1},
-        ['explosive-rocket'] = {name = 'explosive-rocket', count = 1, speed = 1},
-        ['flamethrower-ammo'] = {name = 'flamethrower-fire-stream', count = 1, speed = 1},
-        ['cannon-shell'] = {name = 'cannon-projectile', count = 1, speed = 1},
-        ['explosive-cannon-shell'] = {name = 'explosive-cannon-projectile', count = 1, speed = 1},
-        ['uranium-cannon-shell'] = {name = 'uranium-cannon-projectile', count = 1, speed = 1},
-        ['explosive-uranium-cannon-shell'] = {name = 'explosive-uranium-cannon-projectile', count = 1, speed = 1},
-        ['artillery-shell'] = {name = 'artillery-projectile', count = 1, speed = 1},
-        ['grenade'] = {name = 'grenade', count = 1, speed = 1},
-        ['cluster-grenade'] = {name = 'cluster-grenade', count = 1, speed = 1},
-        ['atomic-bomb'] = {name = 'atomic-rocket', count = 1, speed = 1}
-    }
-    
-    local ammo_info = projectile_data[selected_ammo.name]
-    if not ammo_info then
-        return false
-    end
-    
-    -- 发射投射物
-    for i = 1, ammo_info.count do
-        surface.create_entity({
-            name = ammo_info.name,
-            position = position,
-            force = player.force,
-            source = character,
-            target = target,
-            speed = ammo_info.speed
-        })
-    end
-    
-    return true
-end
-
 --- 亡灵大军天赋：在击杀虫子的时候，有30%的概率封印其灵魂，封印到64个的时候，合并放出这些灵魂（召唤虫子）
 local function wanglingdajun(player, entity, q_idx)
     -- 检查是否是虫子单位
@@ -2712,6 +2613,8 @@ end
 Public.dijiaojiaotu = dijiaojiaotu
 
 -- 五行诀天赋：如果魔法是最高属性，击杀虫子有5%概率触发随机元素效果
+-- wuxingjue 五行元素名单：每次触发内容不变，提为模块级只读常量
+local elements = {'fire', 'water', 'lightning', 'wind', 'dark'}
 local function wuxingjue(player, event_data, q_idx)
    
     -- 获取玩家RPG属性
@@ -2747,7 +2650,6 @@ local function wuxingjue(player, event_data, q_idx)
     end
     
     -- 随机选择一种元素效果
-    local elements = {'fire', 'water', 'lightning', 'wind', 'dark'}
     local selected_element = elements[math.random(1, #elements)]
  
     -- 根据选择的元素执行不同效果
