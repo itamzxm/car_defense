@@ -520,7 +520,6 @@ end
 
 
 -- /tk 提款命令：只从 map.cunkuang 读/扣；存入端已废弃（rock.lua 的存入逻辑整段注释），新玩家余额恒为 nil。
--- 下方构造的 data 表（target 引用未定义全局、恒 nil）无人使用＝死代码。
 commands.add_command(
     'tk',
     '从你的火箭账户中提款',
@@ -550,10 +549,6 @@ commands.add_command(
             return
         end
 
-        local data = {
-            player = player,
-            target = target
-        }
             local coin = tonumber(param)
             if not coin then
               player.print({'amap.invalid_number_input'})
@@ -858,15 +853,6 @@ local function on_player_joined_game(event)
   
 end
 
-local function on_player_changed_position(event)
-
-  local player = game.players[event.player_index]
-    if player.character == nil then
-    return
-   end
-
-            
-end
 
 -- 终极奖励触发：每个世界各用飞船抵达一次星系边缘（集齐全部世界才发奖励）
 local function on_solar_system_edge_reached(event)
