@@ -1,3 +1,7 @@
+-- word_water_world.lua —— 水世界机制模块：深水区放置限制（on_built_entity 判定）、每 30 分钟捕鱼任务（fish 种清单读
+-- storage.watery_world_fishes，初始化在 world_main）。经 world_main 直接 require（不在 worlds/ 注册目录内）。
+-- 加载位置：仅被 maps/amap/world/world_main.lua require。
+-- 危险面：事件注册 2 处（on_built_entity / on_nth_tick(1800) 捕鱼）；零 Token.register / 零 Global.register。
 local WPT = require 'maps.amap.table'
 local diff = require 'maps.amap.diff'
 local Event = require 'utils.event'

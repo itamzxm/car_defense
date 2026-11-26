@@ -1,3 +1,11 @@
+-- world_main.lua —— 世界子系统装载器＋主世界地表钩子：集中 require 全部 worlds/world_XX 注册模块（顺序＝World.register 注册序），
+-- 并挂 on_init、每 5 分钟世界13 区域检查、on_chunk_generated 主世界地形分发、on_built_entity 钩子；
+-- 同时是 storage.rocks_yield_ore_* 与 storage.watery_world_fishes 的真实初始化处
+-- （amap/main.lua 里的同名赋值写的是 utils.global 模块表＝无效写，见该处注）。
+-- 加载位置：仅被 maps/amap/main.lua require（副作用 require）。
+-- 危险面①：require 清单顺序＝世界注册顺序，且 worlds/world_XX 内有 Token.register（如 world_21）——
+--   增删/调换 require＝其后 Token 序移位；
+-- 危险面②：事件注册 4 处（on_init / on_nth_tick(300) / on_chunk_generated / on_built_entity）。
 local WPT = require 'maps.amap.table'
 local diff = require 'maps.amap.diff'
 local world_function = require 'maps.amap.world.world_function'

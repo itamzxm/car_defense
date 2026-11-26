@@ -1,5 +1,7 @@
 -- maps/amap/world/worlds/world_19_mechanical_canyon.lua
 -- 世界 19：机械峡谷
+-- 加载位置：require 'maps.amap.world.worlds.world_19_mechanical_canyon'＝world_main.lua；经 World.register(19) 注册（消费方＝框架查询 API）。
+-- 危险面：零 Token.register / 零直接事件注册（事件走框架声明式分发）；结算奖励 starting_legendary_robot 的实现在 diff.lua apply_world_bonuses。
 --
 -- 特点：长条狭谷。中间 192 格正常地型（同山谷），左右各 192 格极密集石头
 --       （密度 = 山谷 4 倍，石下正常生成矿物；仅限距中心上下 1472 格内），

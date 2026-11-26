@@ -1,5 +1,7 @@
 -- maps/amap/world/worlds/world_08_no_ore.lua
 -- 世界 8：无矿石
+-- 加载位置：require 'maps.amap.world.worlds.world_08_no_ore'＝world_main.lua；经 World.register(8) 注册（消费方＝框架查询 API）。
+-- 危险面：零 Token.register / 零直接事件注册（事件走框架声明式分发）。
 --
 -- 特点：小地图 700×700、max_flame=0、虫族扩张极慢（60*60*60*60）、
 -- 虫子出生边界处理（boundary_limit=300，超出时重置到目标位置）、

@@ -1,3 +1,9 @@
+-- ic/functions.lua —— 车辆内部空间（ic＝inside car）实现库：给玩家 car/tank 建车内房间面、车门进出、
+-- 车辆死亡/拆除清理、房间面物品转运等纯函数集。
+-- 加载位置：require 'maps.amap.ic.functions'＝ic/main·gui·minimap。
+-- 危险面：Token.register 2 发（延迟工具回调）——Token 序敏感，删/移＝其后 func_token 全体移位；
+--   零 Global.register / 零直接事件注册（事件统一在 ic/main.lua）；
+--   车内 surface 名＝数字字符串（车辆 unit_number，tank.lua 以 tonumber 判定「在自己车内」）。
 local Utils = require 'utils.core'
 local Color = require 'utils.color_presets'
 local Alert = require 'utils.alert'

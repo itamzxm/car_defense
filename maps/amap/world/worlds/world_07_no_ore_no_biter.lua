@@ -1,5 +1,7 @@
 -- maps/amap/world/worlds/world_07_no_ore_no_biter.lua
 -- 世界 7：无矿石无虫子世界
+-- 加载位置：require 'maps.amap.world.worlds.world_07_no_ore_no_biter'＝world_main.lua；经 World.register(7) 注册（消费方＝框架查询 API）。
+-- 危险面：零 Token.register / 零直接事件注册（事件走框架声明式分发）。
 --
 -- 特点：单方向虫子进攻（k=2 左下方向）、silo 跟踪、崩落机制、
 -- 每 992 米生成 3 个堡垒 + 火箭发射井、弹药减伤 50%。

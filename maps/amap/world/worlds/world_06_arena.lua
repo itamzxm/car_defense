@@ -1,5 +1,7 @@
 -- maps/amap/world/worlds/world_06_arena.lua
 -- 世界 6：竞技场
+-- 加载位置：require 'maps.amap.world.worlds.world_06_arena'＝world_main.lua；经 World.register(6) 注册（消费方＝框架查询 API）。
+-- 危险面：零 Token.register / 零直接事件注册（事件走框架声明式分发）。
 --
 -- 特点：小地图 1250×1250、max_flame=2、虫族扩张间隔缩短（10min/5min）、
 -- 100 人 settlers、自定义经验奖励（custom_type='function'）。

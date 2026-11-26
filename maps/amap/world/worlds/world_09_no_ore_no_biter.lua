@@ -1,5 +1,7 @@
 -- maps/amap/world/worlds/world_09_no_ore_no_biter.lua
 -- 世界 9：无矿石无虫子
+-- 加载位置：require 'maps.amap.world.worlds.world_09_no_ore_no_biter'＝world_main.lua；经 World.register(9) 注册（消费方＝框架查询 API）。
+-- 危险面：零 Token.register / 零直接事件注册（事件走框架声明式分发）。
 --
 -- 特点：超小地图 214 宽、max_flame=0、silo 模式（k=silo_3_or_roll，强 x 对齐）、
 -- 弹药减伤 75~90%、允许填海、实验室速度奖励。

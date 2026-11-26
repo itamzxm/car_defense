@@ -1,3 +1,14 @@
+-- enemy_arty.lua —— 敌方堡垒（baolei）与敌方炮兵系统：按波次造堡垒（机器人分批施工队列＋外墙/内墙/炮塔/核心建筑），
+-- 敌方各型炮塔向玩家建筑开火、发射井世界预约 10 连发核弹、反应堆死亡熔毁删区块重生成、世界16 fixed_wave 堡垒节奏。
+-- 加载位置：require 'maps.amap.enemy_arty'＝C:/Users/cm146/AppData/Roaming/Factorio/scenarios/坦克保卫战\modules\wave_defense\main.lua:3, C:/Users/cm146/AppData/Roaming/Factorio/scenarios/坦克保卫战\maps\amap\biter_die.lua:16, C:/Users/cm146/AppData/Roaming/Factorio/scenarios/坦克保卫战\maps\amap\rock.lua:20, C:/Users/cm146/AppData/Roaming/Factorio/scenarios/坦克保卫战\maps\amap\main.lua:34, C:/Users/cm146/AppData/Roaming/Factorio/scenarios/坦克保卫战\maps\amap\island_manager.lua:3, C:/Users/cm146/AppData/Roaming/Factorio/scenarios/坦克保卫战\maps\amap\world\word__jixianchengshi.lua:5, C:/Users/cm146/AppData/Roaming/Factorio/scenarios/坦克保卫战\maps\amap\world\world_helpers.lua:21, C:/Users/cm146/AppData/Roaming/Factorio/scenarios/坦克保卫战\maps\amap\world\worlds\world_07_no_ore_no_biter.lua:15, C:/Users/cm146/AppData/Roaming/Factorio/scenarios/坦克保卫战\maps\amap\world\worlds\world_13_train_escape.lua:16, C:/Users/cm146/AppData/Roaming/Factorio/scenarios/坦克保卫战\maps\amap\world\worlds\world_21_lava_heart.lua:55。
+-- 危险面：Global.register 1 发（arty_count＝全部敌方炮兵/施工状态，见其前注）；Token.register 3 发
+--   （shot_hd 延迟核弹 / artillery_target_callback 分帧炮击 / remove_steel_chests_callback 延迟清钢箱）——
+--   Token 序敏感，删/移任何一发＝其后 func_token 全体移位；
+--   事件注册：10 个 on_nth_tick（2 施工队列 / 60 完工检查 / 10 炮击目标维护 / 5 能量弹 / 120 火焰弹 /
+--   2000×3 枪·电·火箭弹幕 / 1800 机器人平台可拆判定 / 3600 堡垒节奏＋核弹预约）＋ on_robot_built_entity、
+--   on_built_entity（与前同一 handler）、on_entity_died、on_init；
+--   storage 形态：arty_count 的炮塔登记表（gun/laser/flame/tesla/rocket/arty/all/attack_table/can_attack_table）
+--   由开火循环消费，neet_to_kill[堡垒id]＝结构清单（拆完才解锁机器人平台可破坏），reset_table 全量重建。
 local Event = require 'utils.event'
 
 local Global = require 'utils.global'
@@ -11,6 +22,8 @@ local WPT = require 'maps.amap.table'
 local Loot = require 'maps.amap.loot'
 local WD = require 'modules.wave_defense.table'
 local World = require 'maps.amap.world.framework'
+-- 敌人炮台配置表（堡垒炮塔抽取池）：worth＝造价权重（预算 all_worth=波次×0.84 逐个扣减决定数量）、
+-- wave_number＝解锁波次、ban＝附加限制标记（消费处判断）。
 -- 敌人炮台配置表
 local enemy_turret = {
     [2] = {
@@ -321,6 +334,7 @@ local artillery_target_entities = {
     'spitter-spawner'
 }
 
+-- 危险面：Global.register 1 发（arty_count）＝本模块全部敌方炮兵/施工状态；恢复回调整体换绑本地 upvalue，on_init 时 reset_table 建表。
 Global.register(arty_count, function(tbl)
     arty_count = tbl
 end)
@@ -364,6 +378,8 @@ local on_init = function()
     Public.init_construction_queue()
 end
 
+-- Token 1/3（shot_hd）：向 wave_defense 当前目标头顶（y−100）发 atomic-rocket；发射井世界由 get_new_arty 预约 10 连发
+-- （第 n 发延迟 3n 分钟），普通世界波次达标后单发预约。
 local shot_hd = Token.register(function(entity)
 
     if not entity or not entity.valid then
@@ -1321,6 +1337,8 @@ local function urgrade_ammo(wave_number)
     end
 end
 
+-- 造一座堡垒：广播位置 → 升级弹药档 → 按波次预算（wave×0.84，超 1200 部分转修理加成）抽炮塔组合、
+-- 按 500 波起线性增长（1000 封顶）定施工/修理机器人数 → 外墙/内墙/炮塔/核心建筑分批入施工队列。
 function Public.baolei(position, wave_number, surface, cleanup_terrain, skip_count)
     if cleanup_terrain == nil then
         cleanup_terrain = true
@@ -1747,6 +1765,8 @@ local function get_new_arty()
 
 end
 
+-- Token 2/3（artillery_target_callback）：延迟炮击单发——对射程内目标落 artillery-projectile；
+-- 目标是蜘蛛或穿 mech-armor 的角色则改落 rocket。
 local artillery_target_callback = Token.register(function(data)
     local position = data.position
     local entity = data.entity
@@ -1798,6 +1818,7 @@ local artillery_target_callback = Token.register(function(data)
     end
 end)
 
+-- Token 3/3（remove_steel_chests_callback）：延迟 10 秒清堡垒落点 16×16 内钢箱/坠毁箱，并重置 roboport_wave 标记。
 local remove_steel_chests_callback = Token.register(function(data)
     local position = data.position
     local surface = data.surface
@@ -2035,6 +2056,8 @@ local function try_rebuild_turret(dead_entity, baolei_id)
     end
 end
 
+-- 死亡入口：核反应堆死亡＝熔毁（删 3×3 区块、按种子重生成地形＋广播警告）；堡垒炮塔死亡→try_rebuild_turret 原地重建；
+-- neet_to_kill＝每座堡垒的结构清单（kill_wall 清墙、check_roboport_destructible 以「拆完没」判机器人平台可否被摧毁）。
 local function on_entity_died(event)
     local entity = event.entity
 
@@ -2240,6 +2263,8 @@ local function on_entity_died(event)
 
 end
 
+-- 玩家建筑登记（on_robot_built_entity 与 on_built_entity 共用本 handler＝手放/机放都算）：
+-- nauvis 上 artillery_target_entities 名单内的建筑进 attack_table，已入射程的同步进 can_attack_table 供炮击循环消费。
 local function on_robot_built_entity(event)
  
     local e = event.entity
@@ -2348,6 +2373,8 @@ local function on_robot_built_entity(event)
     end
 end
 
+-- 主循环分频：3600（1 小时）堡垒节奏＋核弹预约 / 10 炮击目标维护 / 5 能量弹 / 120 火焰弹 / 2000 枪·电·火箭三档弹幕 /
+-- 2 施工队列驱动 / 60 完工检查 / 1800 机器人平台可拆性。
 Event.on_nth_tick(60 * 60, get_new_arty)
 Event.on_nth_tick(2000, gun_bullet)
 Event.on_nth_tick(2000, tesla_bullet)
@@ -2396,7 +2423,7 @@ local function check_finish_construction()
 end
 
 -- 添加事件处理器
-Event.on_nth_tick(2, process_construction_queue)  -- 每tick检查并执行任务
+Event.on_nth_tick(2, process_construction_queue)  -- 每 2 tick 检查并执行一批施工任务（注释订正：注册周期是 2 tick，不是每 tick）
 Event.on_nth_tick(60, check_finish_construction)   -- 每秒检查建设完成情况
 Event.on_nth_tick(1800, check_roboport_destructible)  -- 每30秒检查机器人平台是否应该可被摧毁
 

@@ -1,3 +1,14 @@
+-- biter_class.lua —— 虫子职业系统：把虫升级为 BOSS/法师虫/战士虫/自爆虫四类，各带专属行为；
+-- 法师虫按 2-tick 心跳施法（8 法术等权抽取），战士虫攻击命中时 25% 概率反放技能，BOSS 死亡按记录数量分批刷小怪，
+-- 自爆虫死亡记亡语数量（结算在 biter_die.lua）。
+-- 加载位置：require 'maps.amap.biter_class'＝biter_die（自爆虫亡语）、wave_defense/threat_events（发 BOSS 与职业虫）、
+--   amap/main、tianfu_time_skill。
+-- 危险面：Token.register 4 发（kill_summoned_units / spawn_biter_batch_token / fire_missile_token / warrior_rocket_token）
+--   全部喂给 Task 延迟执行——Token 序敏感，删/移任何一发＝其后 func_token 全体移位；
+--   Global.register 1 发（this：boss/mage/warrior/suicide 四张 unit_number 分类表，on_init/reset_table 清空）；
+--   事件注册 4 处：on_init、on_nth_tick(2, process_mage_spells)（高频心跳）、on_entity_died、
+--   on_entity_damaged 带第三参 filters＝存量冻结面（见文件尾注）；
+--   storage 形态：mage_biter_units[n]={entity,cast_time}，suicide_biter_units[n]=亡语数量（biter_die 消费），boss_units[n]=死亡刷怪数。
 -- Biter class module for managing special biter types
 local Event = require 'utils.event'
 local Global = require 'utils.global'
@@ -39,6 +50,7 @@ local function create_flying_text(entity, text)
     end
 end
 
+-- Token 1/4：召唤物清单 60 秒后统一 destroy（由 revive_corpses 投递）。
 local kill_summoned_units = Token.register(function(data)
     for _, v in pairs(data) do
         if v and v.valid then
@@ -48,6 +60,8 @@ local kill_summoned_units = Token.register(function(data)
 end)
 
 local goal = {'unit', 'turret','combat-robot','character','spider-unit'}
+-- 附近敌意目标搜索（找到角色则只返回角色）。坑：radius 形参未生效——内部 find_entities_filtered 写死 radius=26，
+-- 调用方传的 16/20/30/32 只改可读性不改行为；要改搜索范围必须动这里的 26。
 local function find_nearby_entities(surface, position, radius, force)
     local entities = surface.find_entities_filtered({
         position = position,
@@ -406,6 +420,8 @@ local function electric_beam_attack(entity)
     end
 end
 
+-- 尸体复活：吃掉 33 格内尸体（每具 5 点，封顶 2000 点），按召唤者身价筛可选虫种（贵者优先）、总量 ≤20 只；
+-- 召唤物入清单走 Token 1/4 在 60 秒后统一销毁。
 local function revive_corpses(entity)
     
     
@@ -517,6 +533,7 @@ local function revive_corpses(entity)
     end
 end
 
+-- 法师虫法术表：spell_keys 8 键等权随机抽取（无人机/点燃/加速队友/电弧/复活尸体/火盾/水龙弹/雷鸣万钧）。
 local mage_spells = {
     spell_offensive_drone = function(entity)
         throw_offensive_drone(entity)
@@ -565,6 +582,8 @@ Global.register(
 
 local spawn_biter_batch_token
 
+-- Token 2/4：BOSS 死亡小怪分批生成链——每 4 tick 一批 8 只，批次链自续（处理完自己再投递自己），
+-- 最后一批收尾时清掉 boss_units 记录。
 spawn_biter_batch_token =
 Token.register(
 function(data)
@@ -762,6 +781,8 @@ end
 
 
 
+-- 法师虫施法心跳（每 2 tick）：cast_time +2，满 300（≈5 秒）随机施法一次并清零；实体失效即销账；
+-- 首次进入时若分类表缺失会整体重建（存档兼容兜底）。
 local function process_mage_spells()
 
     if not this.mage_biter_units then 
@@ -1053,6 +1074,9 @@ local warrior_skill_keys = {
 
 }
 
+-- 战士虫的攻击命中玩家角色/电塔时（filter 见文件尾 Event.add），25% 概率抽 1 个技能反打。
+-- 坑：技能查找只走 warrior_skills 表——offensive 表里的 stun/aoe/heal/rockets 四个技能永不触发，
+-- 只占抽签权重（ warrior_skill_keys 是两张表键的合并）；改技能前先看清这两张表的分裂。
 local function on_entity_damaged(event)
     local entity = event.entity
     if not (entity and entity.valid) then return end
@@ -1075,6 +1099,8 @@ local function on_entity_damaged(event)
     end
 end
 
+-- 危险面：此处 on_entity_damaged 带第三参 filters（只收 character / electric-turret 被击）
+-- ＝全库 13 处「filters 存量冻结面」之一，不许增删过滤器。
 Event.add(defines.events.on_entity_damaged, on_entity_damaged, {
     {filter = "type", type = 'character'}, 
     {filter = "type", type = 'electric-turret'}

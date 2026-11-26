@@ -1,5 +1,7 @@
 -- maps/amap/world/worlds/world_12_beishuiyizhan.lua
 -- 世界 12：背水一战
+-- 加载位置：require 'maps.amap.world.worlds.world_12_beishuiyizhan'＝world_main.lua；经 World.register(12) 注册（消费方＝框架查询 API）。
+-- 危险面：零 Token.register / 零直接事件注册（事件走框架声明式分发）；机制本体在 word_beishuiyizhan.lua（on_nth_tick(1) 心跳在那边）。
 --
 -- 特点：silo 模式（silo_3_points）、火焰塔上限 0、
 -- 弹药减伤（grenade/landmine -75%，artillery-shell -90%，无 flamethrower）、

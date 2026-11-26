@@ -1,5 +1,7 @@
 -- maps/amap/world/worlds/world_10_special_rule.lua
 -- 世界 10：特殊规则世界（曹营）
+-- 加载位置：require 'maps.amap.world.worlds.world_10_special_rule'＝world_main.lua；经 World.register(10) 注册（消费方＝框架查询 API）。
+-- 危险面：零 Token.register / 零直接事件注册（事件走框架声明式分发）。
 --
 -- 特点：堡垒只生成在下方（only_below 模式）、火焰塔上限 3、
 -- 伤害加成奖励（damage_bonus）、有 silo 时虫子方向随机 3 或 4。

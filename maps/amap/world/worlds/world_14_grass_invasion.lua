@@ -1,5 +1,7 @@
 -- maps/amap/world/worlds/world_14_grass_invasion.lua
 -- 世界 14：草星入侵
+-- 加载位置：require 'maps.amap.world.worlds.world_14_grass_invasion'＝world_main.lua；经 World.register(14) 注册（消费方＝框架查询 API）。
+-- 危险面：零 Token.register / 零直接事件注册（事件走框架声明式分发）。
 --
 -- 特点：默认堡垒模式（default）、火焰塔上限 10（默认）、
 -- 解锁 gleba 星球、允许填海、解锁火箭发射井科技、

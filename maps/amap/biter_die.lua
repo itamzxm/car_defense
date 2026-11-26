@@ -1,3 +1,9 @@
+-- biter_die.lua —— 敌对单位死亡亡语：按波次窗口轮转刷出反击实体（虫巢/炮塔/胶囊/地雷等），带品质抽签与全局触发额度闸。
+-- 加载位置：仅被 maps/amap/main.lua require（amap 主装载序列）。
+-- 危险面：Token.register 1 发（do_die，死 token 但占序号，见其前注）；事件注册 3 处——Event.add(on_entity_died) 主入口、
+--   on_nth_tick(480) 恢复无敌虫巢可破坏、on_nth_tick(DEATH_RATTLE_REGEN_TICKS=180) 亡语额度回点；
+--   storage 形态：读写 amap.table 的 spawn_order_index（亡语轮转指针）、death_rattle_counter / death_rattle_overflow
+--   （额度闸，溢出由 wave_defense 结算为下一波进攻强度）、biter_wudi（无敌虫巢清单）；波次读 wave_defense.table 的 wave_number。
 local Event = require 'utils.event'
 local WPT = require 'maps.amap.table'
 local WD = require 'modules.wave_defense.table'
@@ -35,6 +41,7 @@ local spawn_bonus = {
   ['cluster-grenade'] = {bonus = 450},        -- 市场价 90 × 5（保持不调整），退场 800
 }
 
+-- 顶部这份 quality_upgrades 是死表：真实抽签权重在 calculate_quality_raffle 内按波次重建，本表无任何引用（调权重勿改这里）。
 local quality_upgrades = {
   { name = "legendary", base_chance = 0.005 },
   { name = "epic",      base_chance = 0.015 },
@@ -177,6 +184,8 @@ local function create_entity_params(name, position, surface, target, quality)
   }
 end
 
+-- 危险面：Token.register 1 发（do_die）＝原「亡语队列」的延迟执行回调；队列已移除后全库无 Task 派发点＝死 token，
+--   但注册即占 Token 序号——Token 序敏感，删/移此发＝其后 func_token 全体移位。文件顶的 utils.task require 也随之空挂。
 local do_die = Token.register(
   function(data)
     local position = data.position
@@ -336,6 +345,8 @@ local function spawn_death_rattle(data)
   end
 end
 
+-- 亡语主路径：按轮转选类 → 建筑类贴靠落点（与击杀者距离≤18 落原地，>18 朝击杀者偏移至多 3 格）→
+-- 按 spawn_bonus 以波次算数量 → 过额度闸（按死亡事件计，不按产出实体数计）→ 当场逐个生成。
 local function loaded_biters(entity, cause, count)
 
   if not entity or not entity.valid then
@@ -419,6 +430,7 @@ local on_entity_died = function(event)
   end
 
   local unit_number = entity.unit_number
+    -- 自爆虫亡语优先于阵营/类型过滤：数量在其生成时记入 suicide_biter_units，死亡时无论死于谁手都按记录数量结算并销账。
     local biter_class_data = BiterClass.get()
     if biter_class_data.suicide_biter_units[unit_number] then
       loaded_biters(entity, event.cause, biter_class_data.suicide_biter_units[unit_number])
@@ -443,6 +455,7 @@ local on_entity_died = function(event)
   local wave_number = WD.get('wave_number')
   if wave_number < 800 then return end
   
+  -- 触发概率 k（单位 %）：下面的线性公式已被覆写成死代码，实际 k=1（<1600 波）或 k=2（≥1600 波）。
   local k = wave_number * 0.002 - 1
   if k >= 3 then k = 3 end
   k = 1
@@ -455,6 +468,7 @@ local on_entity_died = function(event)
   end
 end
 
+-- 每 480 tick（8 秒）把 biter_wudi 里的无敌虫巢恢复为可破坏；列表中已失效的引用不会被摘除（只在 valid 时才 table.remove）。
 local no_wudi = function()
   local this = WPT.get()
   local i = 1

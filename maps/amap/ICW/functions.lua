@@ -1,3 +1,10 @@
+-- ICW/functions.lua —— 世界13 火车内部空间（ICW＝Inside-Car World）实现库：车厢内部 surface 创建/装修、
+-- 车门进出、车厢登记与重建、火车血量、车内物品转运、战利品车厢、铺装跟踪等纯函数集。
+-- 加载位置：require 'maps.amap.ICW.functions'＝ICW/main.lua（事件层）、rock.lua、world/world_helpers.lua。
+-- 对外接口（节选）：Public.create_train_surface / register_wagon / use_door_with_entity / item_transfer /
+--   damage_train·heal_train / spawn_loot_wagon_on_map / pave_terrain_for_train。
+-- 危险面：本文件零 Token.register / 零 Global.register / 零直接事件注册（事件统一在 ICW/main.lua）；
+--   车厢内部 surface 的命名与寻址约定见 create_train_surface / create_wagon_room 实现。
 local ICW = require 'maps.amap.ICW.table'
 local WPT = require 'maps.amap.table'
 

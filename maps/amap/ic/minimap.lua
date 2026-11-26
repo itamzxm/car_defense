@@ -1,3 +1,7 @@
+-- ic/minimap.lua —— 车内空间小地图：顶栏开关按钮＋车内面的小地图渲染与自动跟随。
+-- 加载位置：require 'maps.amap.ic.minimap'＝amap/main.lua（reset_map 时 kill_minimap 清渲染）与 ic/main.lua。
+-- 危险面：零 Token.register / 零 Global.register / 零直接事件注册（行为由 ic/gui 与 ic/main 驱动调用）；
+--   对外接口 Public.toggle_button / toggle_auto / minimap / update_minimap / toggle_minimap / changed_surface / kill_minimap。
 local Public = {}
 
 local ICT = require 'maps.amap.ic.table'

@@ -1,3 +1,8 @@
+-- ic/gui.lua —— 车内空间主面板 GUI：顶栏入口与车内管理页签（comfy_panel Tabs 集成），
+-- 并监听 used_car_door 自定义事件做开门联动。
+-- 加载位置：require 'maps.amap.ic.gui'＝ic/main.lua、ic/minimap.lua。
+-- 危险面：事件注册 2 处（on_gui_closed / ICT.events.used_car_door）；零 Token.register / 零 Global.register；
+--   对外接口 Public.draw_main_frame / toggle / add_toolbar / remove_toolbar / integration_frame_name。
 local ICT = require 'maps.amap.ic.table'
 local Functions = require 'maps.amap.ic.functions'
 local Color = require 'utils.color_presets'

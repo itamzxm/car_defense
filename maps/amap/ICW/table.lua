@@ -1,3 +1,9 @@
+-- ICW/table.lua —— 世界13 火车内部空间的状态表：Global.register(this) 持久化全部车厢/门/区域状态，
+-- 并定义 2 个自定义事件名（on_player_kicked_from_surface_icw / used_train_door）供跨模块收发。
+-- 加载位置：require 'maps.amap.ICW.table'＝amap/main.lua、tank.lua、rock.lua、ICW/functions·main·link_chest_gui、world_13。
+-- 危险面：Global.register 1 发（整个 this 表，恢复时换绑本地 upvalue）；
+--   对外接口 reset / get / set / set_wagon_areas / allowed_surface；
+--   allowed_surface＝当前允许生成 ICW 内部面的主 surface 名（reset_map 每局重绑）。
 local Global = require 'utils.global'
 local Event = require 'utils.event'
 

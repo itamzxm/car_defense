@@ -1,5 +1,7 @@
 -- maps/amap/world/worlds/world_13_train_escape.lua
 -- 世界 13：火车大逃亡
+-- 加载位置：require 'maps.amap.world.worlds.world_13_train_escape'＝world_main.lua；经 World.register(13) 注册（消费方＝框架查询 API）。
+-- 危险面：零 Token.register / 零直接事件注册（事件走框架声明式分发）；ICW 火车内部空间被本世界启用（tank.lua/ICW 系联动）。
 --
 -- 特点：exclude 模式（不调 Public.baolei，由专属逻辑生成）、
 -- 火焰塔上限 1、弹药减伤 50%、解锁三星球（vulcanus/fulgora/gleba）、

@@ -1,3 +1,11 @@
+-- tianfu.lua —— 天赋系统核心：职业选择＋5 选 1 抽选（choise_zhiye/choise_skill，刷新递增计价）、黑名单、
+-- 被动天赋每 tick 轮询生效（on_tick）、护盾（影血剑/护身符）与天使免死的死亡拦截、胶囊触发、击杀/受击类被动。
+-- 加载位置：require 'maps.amap.tianfu'＝amap/main.lua（reset_table 链）、diff.lua（/itam 命令）、gui.lua（面板）。
+-- 危险面：本文件零 Token.register / 零 Global.register（状态全挂 tianfu_table 与 amap.table，注册序零影响）；
+--   事件注册：on_nth_tick(1) 被动轮询（全库最高频面之一，新增判断先掂量代价）、on_nth_tick(40) 圣光重击、
+--   on_nth_tick(600) 每 10 秒习得新天赋；Event.add 约 11 处，其中 on_player_mined_entity / on_entity_damaged
+--   带第三参 filters＝存量冻结面（on_entity_damaged 属 3 处受保护注册之一），不许增删过滤器；
+--   storage 形态：tianfu_enabled / skill / skill_owners / 天赋专属护盾与无敌期表（TPT 与 WPT 两边都落字段）。
 local Event = require 'utils.event'
 local Loot = require 'maps.amap.loot'
 local rpgtable = require 'modules.rpg.table'
@@ -123,6 +131,7 @@ end
 local time_skills = tianfu_time_skill.time_skills
 local trigger_skills = tianfu_trigger_skill.trigger_skills
 
+-- 天赋复位：转投 TPT.reset_table() → 从 time/once/trigger 三张技能表重建 all_skill 与冷却基表 → 强关所有玩家的天赋选择框。
 function Public.reset_table()
     -- 使用 tianfu_table.lua 中的重置功能
     TPT.reset_table()
@@ -160,6 +169,7 @@ function Public.reset_table()
         end
     end
 end
+-- 文件中部 require（相对文件头延后执行）——本文件虽无 Token 注册，移动 require 仍改变模块加载顺序，勿随手挪动。
 local TianfuData = require 'maps.amap.tianfu_data'
 local tianfu_categories = TianfuData.tianfu_categories
 local tianfu_icons = TianfuData.tianfu_icons
@@ -254,6 +264,8 @@ end
 -- tier: 品质档位 'low'(默认) / 'mid' / 'high'，仅透传给候选卡片 roll，不落 global。
 -- 只有商店"中级/高级购买天赋"会传 mid/high；其余调用(进游戏/选职业/重开)不传→默认 low。
 -- is_refresh: 天赋刷新按钮的重抽标记；true 时不重置刷新计数（递增价继续），并在暂存表读档位
+-- 天赋抽选核心：必须先选职业（未选则弹职业界面）；品质档位（low/mid/high）贯穿刷新（重抽保持同档）；
+-- 非刷新入口一律清零刷新次数＝递增价回到首刷价（this.xuanze 闸防重复弹窗）。
 local function choise_skill(player, tier, is_refresh)
     local this = TPT.get()
     -- 获取main_table
@@ -819,6 +831,8 @@ local function get_chaopin_cooldown(player_index, player_name, base_cooldown)
     return math.max(1, math.floor(base_cooldown * (1 - reduction)))
 end
 
+-- 被动天赋主轮询（每 tick，全库最高频事件之一）：遍历在线玩家已启用天赋的持续效果；
+-- 另含一次性 RPG 四维下限修复（fix_tianfu_1_done 闸，只跑一次）。性能敏感：新增被动判断先掂量每 tick 代价。
 local function on_tick()
     local this = TPT.get()
     local current_tick = game.tick
@@ -1114,6 +1128,8 @@ local function hushenfu_shield(event)
     end
 end
 
+-- 死亡拦截链入口：先判副本隔离（副本死亡不吃主世界天赋、主世界天使不救副本），再走天使（tianshi）复活判定；
+-- 护盾类（影血剑/护身符）不在死亡时处理，而在 on_entity_damaged 里回血。
 local function on_pre_player_died(event)
     local this = TPT.get()
     local dying_player = game.players[event.player_index]
@@ -1805,6 +1821,8 @@ local function on_tick_shengguangzhongji()
     end
 end
 
+-- 受击触发面（filter 限定 character / electric-turret，见文件尾注册）：神赐之手无敌期血量回满、
+-- 影血剑/护身符护盾回血、其余受击类天赋判定。
 local function on_entity_damaged(event)
 
     local entity = event.entity
@@ -1959,6 +1977,8 @@ Event.on_nth_tick(60*10, on_tick_learn_skill)  -- 每10秒（600 tick）执行�
 Event.add(defines.events.on_player_joined_game, on_player_joined_game)
 Event.add(defines.events.on_gui_click, on_gui_click)
 Event.add(defines.events.on_pre_player_died, on_pre_player_died)
+-- 危险面：下方两条带第三参 filters 的注册＝存量冻结面——on_player_mined_entity（14 类）属 mined_entity 存量，
+-- on_entity_damaged（character/electric-turret）属全库 3 处受保护注册之一；都不许增删过滤器。
 Event.add(defines.events.on_player_mined_entity, on_player_mined_entity,{
     {filter = "type", type = 'simple-entity'},
     {filter = "type", type = 'linked-chest'},

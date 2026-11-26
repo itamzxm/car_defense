@@ -1,3 +1,11 @@
+-- gui.lua —— 天赋主面板 GUI：顶栏主按钮＋天赋页签（职业/技能升级/冷却/其他玩家/世界加成/天赋分类）＋天赋开关与删除，
+-- 兼管局外商店顶栏入口；局末结算屏的「知道了」点击也借本文件 on_gui_click 分发（不新增订阅）。
+-- 加载位置：require 'maps.amap.gui'＝amap/main.lua 主装载序列（副作用 require）。
+-- 危险面：本文件零 Token.register / 零 Global.register（状态全挂 amap.table 与 tianfu_table，注册序零影响）；
+--   事件注册 5 处：on_player_joined_game、on_gui_click、on_gui_selection_state_changed、
+--   on_nth_tick(60) 冷却面板刷新、on_nth_tick(600) 全量 GUI 刷新；
+--   storage 形态：tianfu_names_cache / tianfu_keys_cache 按 WPT.version 代次失效（reset_table 复位一次 +1 即全体重建）；
+--   MAIN_BUTTON/MAIN_FRAME 走 Gui.uid_name()（启动期唯一），页签/内容区用固定字符串名。
 -- 模块依赖声明
 local Event = require 'utils.event'
 local WPT = require 'maps.amap.table'
@@ -10,6 +18,7 @@ local WD = require 'modules.wave_defense.table'
 local tianfu = require 'maps.amap.tianfu'
 local rpgtable = require 'modules.rpg.table'
 local TianfuQuality = require 'maps.amap.tianfu_quality'  -- 天赋品质系统 helper（方案 D）
+-- 注意：World 在文件头已 require 过（第 7 行），此处为重复声明——同名 local 遮蔽、值相同＝无害冗余，顺手清需连同第 7 行一起。
 local World = require 'maps.amap.world.framework'  -- 世界框架（world_bonus_type 声明式查表）
 local Settle = require 'maps.amap.settle_screen'  -- 局末结算屏（只借本 handler 处理「知道了」点击，不新增订阅）
 
@@ -146,6 +155,8 @@ local function is_talent_blacklisted(talent_id)
 end
 
 -- 获取天赋名称列表（带缓存）
+-- 天赋名/键缓存：缓存键＝玩家名，有效性＝WPT.version 代次比对（reset_table 每次复位 +1，见 amap/table.lua）——
+-- 换局/重置后旧缓存整体作废；写入方变化时记得 clear_tianfu_cache。
 local function tianfu_names(player)
     local this = WPT.get()
     local cache_key = player.name
@@ -1869,6 +1880,8 @@ local function on_player_joined_game(event)
 end
 
 -- GUI点击事件处理
+-- 总点击分发：主按钮开关面板、页签切换、天赋开关/全部启停/删除、局外商店入口、结算屏「知道了」（Settle 借道）等；
+-- 元素定位走 Gui 元素名比对，新增按钮先在 CONST 登记 uid。
 local function on_gui_click(event)
     local element = event.element
     if not element.valid then 

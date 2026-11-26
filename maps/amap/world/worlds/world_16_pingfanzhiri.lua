@@ -1,5 +1,7 @@
 -- maps/amap/world/worlds/world_16_pingfanzhiri.lua
 -- 世界 16：平凡之日
+-- 加载位置：require 'maps.amap.world.worlds.world_16_pingfanzhiri'＝world_main.lua；经 World.register(16) 注册（消费方＝框架查询 API）。
+-- 危险面：零 Token.register / 零直接事件注册（事件走框架声明式分发）；fixed_wave 堡垒节奏的执行在 enemy_arty.lua（30 分钟硬间隔时钟）。
 --
 -- 特殊地形：无（默认地形）
 -- 特殊机制：

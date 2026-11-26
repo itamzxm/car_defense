@@ -1,5 +1,8 @@
 -- maps/amap/world/worlds/world_21_lava_heart.lua
 -- 世界 21：熔岩之心（2026-08 改版）
+-- 加载位置：require 'maps.amap.world.worlds.world_21_lava_heart'＝world_main.lua；经 World.register(21) 注册。
+-- 危险面：Token.register 1 发（fire_nuke_token＝延迟核弹投递）——Token 序敏感，删/移此发＝其后 func_token 全体移位；
+--   零直接事件注册（事件走框架声明式分发）。
 --
 -- 地形（自下而上）：
 --   主基地：288×288 方块（默认随机矿同四季 + 中心 4 块 40×40 矿各 4M），

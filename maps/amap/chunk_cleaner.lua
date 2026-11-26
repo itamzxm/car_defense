@@ -1,3 +1,4 @@
+-- 【死文件】全库零 require＝不加载的死文件，W2d 处置候选，勿在文件外引用。
 local Event = require 'utils.event'
 local Global = require 'utils.global'
 local WPT = require 'maps.amap.table'

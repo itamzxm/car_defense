@@ -1,5 +1,8 @@
 -- maps/amap/world/word_grid_war.lua
 -- 世界 17「网格战争」核心机制模块
+-- 加载位置：require 'maps.amap.world.word_grid_war'＝world_main.lua、worlds/world_17_grid_war.lua；
+--   另导出 fortress_position_valid 供 stronghold_generation_algorithm_v2 做堡垒避让。
+-- 危险面：事件注册 2 处（on_nth_tick(120) 延迟填充队列 / on_entity_died 清空判定）。
 --
 -- 职责（本文件是纯机制层，不含 World.register，注册见 worlds/world_17_grid_war.lua）：
 --   1. 确定性网格散布：纯 hash 计算，不依赖 storage，任何时刻任何机器结果一致

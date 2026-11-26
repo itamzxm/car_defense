@@ -1,3 +1,9 @@
+-- ICW/main.lua —— 世界13 火车内部空间的事件层：进出火车（on_player_driving_changed_state）把玩家搬进/搬出车厢内部面、
+-- 车厢实体死亡/被拆的清理、每 tick 车内系统推进（物品转运/健康检查）。
+-- 加载位置：仅被 maps/amap/main.lua require（副作用 require＝ICW 子系统激活入口）。
+-- 危险面：事件注册 8 处（on_init / on_tick / on_player_driving_changed_state / on_entity_died /
+--   on_player_mined_entity＋on_robot_mined_entity 共用 on_mined_entity（无 filters）/ on_built_entity / on_train_created）；
+--   零 Token.register / 零 Global.register（状态在 ICW.table）。
 local Event = require 'utils.event'
 local Functions = require 'maps.amap.ICW.functions'
 local ICW = require 'maps.amap.ICW.table'

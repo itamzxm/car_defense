@@ -1,5 +1,7 @@
 -- maps/amap/world/worlds/world_17_grid_war.lua
 -- 世界 17：网格战争
+-- 加载位置：require 'maps.amap.world.worlds.world_17_grid_war'＝world_main.lua；经 World.register(17) 注册（消费方＝框架查询 API）。
+-- 危险面：零 Token.register / 零直接事件注册（事件走框架声明式分发）；机制本体在 word_grid_war.lua（on_nth_tick(120) 填充队列在那边）。
 --
 -- 玩法：以世界 1 为基底（65 分钟、默认堡垒模式），但移除石头/野外建筑生成。
 --       旷野绝对空白（无矿、无树、无水、无野外虫巢），一切价值集中在

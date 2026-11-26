@@ -11,6 +11,8 @@
 --   3. 所有 GUI 事件用 Event.add 在模块加载时统一注册，
 --      通过 element.name 字符串路由到对应处理逻辑。
 --   4. 运行时状态存 global（ICW.get()），不通过闭包捕获。
+-- 加载位置：require 'maps.amap.ICW.link_chest_gui'＝tank.lua（放置/打开关联箱时调用）。
+-- 对外接口：Public.get_default_link_id / show_link_chest_gui / update_link_chest_label；事件注册 2 处（on_gui_click / on_gui_closed）。
 ----------------------------------------------------------------
 local ICW = require 'maps.amap.ICW.table'
 local Event = require 'utils.event'

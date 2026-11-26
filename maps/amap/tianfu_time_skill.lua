@@ -1,3 +1,14 @@
+-- tianfu_time_skill.lua —— 持续/定时型天赋的技能实现库：按 tick 轮询的持续效果与按时限结束的到期回调，
+-- 技能名→实现 的映射表在纯数据模块 tianfu_time_skills_data（本文件尾部经 Public.time_skills 原样转出口）。
+-- 加载位置：require 'maps.amap.tianfu_time_skill'＝tianfu.lua（每 tick 轮询派发）与 tianfu_trigger_skill.lua（互相调用）。
+-- 危险面①：Token.register 13 发＝各持续天赋的到期/分帧回调——移速加成到期（dl_timeout/jifengbu_timeout）、
+--   解除无敌（un_wudi）、回响（huixiang_echo_token）、结界工（jgq_work）、召唤物清理（kill_forces）、
+--   绝命人亡语（juemuren_death_callback）、发射（fashe）、万老天雷 tick（wanlaotianlei_tick）、
+--   特斯拉电池弹射×2（tesla_battery_bounce_token/token2）、熔岩喷发（lava_eruption_task）、骑灵到期（qiling_expire）——
+--   Token 序敏感，删/移任何一发＝其后 func_token 全体移位，在途回调随之失配；
+-- 危险面②：本文件零直接事件注册（黏土炸弹亡语在独立模块 tianfu_clay_bomb 自带 on_entity_died，见文件头 require 处注释）；
+-- 危险面③：品质系数 COEFF_LOW / COEFF_REG（核心数值 ≤10 用 LOW、>10 用 REG，5 档倍率）；
+--   storage 形态同触发库：WPT.tianfu_enabled / skill、TPT.skill_owners、player_modifiers 分类加成条目。
 local Token = require 'utils.token'
 local Task = require 'utils.task'
 local Loot = require 'maps.amap.loot'
@@ -315,6 +326,8 @@ huixiang_echo_token = Token.register(function(data)
 end)
 local car_name = { 'car', 'tank', 'spidertron' }
 
+-- 技能名→实现 的映射表在纯数据模块 tianfu_time_skills_data（增删技能清单去那边改）；
+-- 持续型天赋由 tianfu.lua 的每 tick 轮询驱动，定时收尾走下方各 Token 回调。
 local time_skills = require 'maps.amap.tianfu_time_skills_data'.time_skills
 
 
@@ -417,6 +430,7 @@ local jgq_work = Token.register(function(player)
         end
     end
 end)
+-- 延迟清场：批量销毁召唤出的实体清单（各召唤类天赋的到期回收共用出口）。
 local kill_forces = Token.register(function(data)
     for _, v in pairs(data) do
         if v and v.valid then
@@ -5825,6 +5839,7 @@ end
 
 
 -- 公共接口
+-- 转出口：tianfu.lua 每 tick 轮询此表实现持续型天赋（键＝技能 id，值＝实现函数）。
 Public.time_skills = time_skills
 
 -- 导出所有技能函数（仅声明，具体实现在tianfu.lua中）

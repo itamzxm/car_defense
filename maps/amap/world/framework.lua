@@ -9,6 +9,8 @@
 --
 -- 新增世界流程见《世界添加说明-新框架版.md》（5 步，参照副本框架）。
 
+-- 加载位置：require 'maps.amap.world.framework' 遍布全库（amap 各热点件＋全部 worlds/world_XX，30+ 处）＝全世界配置查表枢纽。
+-- 危险面：声明式事件分发铁律（世界模块不得自行 Event.add / Event.on_nth_tick，见下方注）；def 字段名是跨模块契约，改名＝跨模块断。
 local Event = require 'utils.event'
 -- 必须在控制阶段 require：Factorio 运行期调用 require 会直接抛
 -- "Require can't be used outside of control.lua parsing"。

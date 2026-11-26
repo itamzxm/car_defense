@@ -1,3 +1,7 @@
+-- word__jixianchengshi.lua —— 世界11「机械城市」核心机制模块（能量网络/回收箱效率），纯机制层：
+-- World.register 注册在 worlds/world_11_jixianchengshi.lua，本文件经 world_helpers 转出口。
+-- 加载位置：require 'maps.amap.world.word__jixianchengshi'＝world_helpers.lua（转出口）、worlds/world_11_jixianchengshi.lua。
+-- 危险面：事件注册 2 处——on_entity_damaged 带第三参 filters＝存量冻结面，不许增删过滤器；on_nth_tick(60) 能量网络心跳。
 local WPT = require 'maps.amap.table'
 local diff = require 'maps.amap.diff'
 local Task = require 'utils.task'

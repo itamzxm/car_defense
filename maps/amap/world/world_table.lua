@@ -1,3 +1,6 @@
+-- world_table.lua —— 世界子系统持久化状态表（Global.register(this) 恢复换绑），世界19 机械峡谷、word_beishuiyizhan 等消费。
+-- 加载位置：require 'maps.amap.world.world_table'＝amap/main.lua（reset_map 时 reset_table）、surface.lua、word_beishuiyizhan、world_19。
+-- 危险面：Global.register 1 发（整个 this 表）；对外接口 reset_table / get / set；on_init 复位。
 local Global = require 'utils.global'
 local Event = require 'utils.event'
 

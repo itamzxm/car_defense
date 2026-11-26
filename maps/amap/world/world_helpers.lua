@@ -5,6 +5,9 @@
 -- 包含：权重常量、虫巢价值表、宝箱/商店/工厂/虫巢生成函数、
 -- 区域克隆函数、星球地表创建函数、世界 7/13 共用的地形配置表、
 -- 世界 13 专属的定时检查函数。
+-- 加载位置：require 'maps.amap.world.world_helpers'＝world_main 与 8 个 worlds/world_XX。
+-- 危险面：零 Token.register / 零 Global.register / 零直接事件注册（纯函数库）；
+--   weight_shop/weight_build/weight_box/weight_epic_box 权重＝各世界地表填充的稀缺度旋钮。
 
 local Public = {}
 

@@ -1,3 +1,10 @@
+-- ic/main.lua —— 车内空间（ic）事件层：进出车辆搬运玩家、车辆死亡/拆除清理、GUI 开关与点击路由、
+-- 踢人自定义事件回环、每 tick 车内系统推进。
+-- 加载位置：仅被 maps/amap/main.lua require（副作用 require＝ic 子系统激活入口）。
+-- 危险面：事件注册 14 处（on_init / on_tick / on_gui_opened / on_gui_closed / on_player_driving_changed_state /
+--   on_entity_died / on_built_entity / on_player_mined_entity＋on_robot_mined_entity 带第三参 filters＝存量冻结面、
+--   on_gui_click / on_player_changed_surface / 自定义 on_player_kicked_from_surface / on_gui_switch_state_changed /
+--   on_robot_built_entity）；零 Token.register / 零 Global.register（状态在 ic.table）。
 local Event = require 'utils.event'
 local Functions = require 'maps.amap.ic.functions'
 local IC = require 'maps.amap.ic.table'

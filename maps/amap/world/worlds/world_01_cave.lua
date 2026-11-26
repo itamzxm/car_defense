@@ -1,5 +1,7 @@
 -- maps/amap/world/worlds/world_01_cave.lua
 -- 世界 1：洞穴世界
+-- 加载位置：require 'maps.amap.world.worlds.world_01_cave'＝world_main.lua；经 World.register(1) 注册（消费方＝框架查询 API）。
+-- 危险面：零 Token.register / 零直接事件注册（事件走框架声明式分发）。
 --
 -- 特点：洞穴地形、高资源频率、丰富矿产。max_flame 走通用进化逻辑。
 -- 参考：原 world_table.lua 中 world_time[1] / world_surface_mapping[1] /

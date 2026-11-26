@@ -1,3 +1,12 @@
+-- tank.lua —— 玩家载具（car/tank/spidertron）所有权与生命周期中枢：放车发开局物资、车等级与光环、载具即波防目标、
+-- 发射井/载具全灭判负、异次元面（世界7/8）与 ICW 车内空间的进出和污染搬运、掉线车保护、重开倒计时与 game_over 结算。
+-- 加载位置：require 'maps.amap.tank'＝amap/main.lua 主装载序列。
+-- 危险面：Token.register 3 发（zysc 市场搬迁 / give_car 延迟发车 / new_biter 世界8复活）——Token 序敏感，
+--   删/移任何一发＝其后 func_token 全体移位；
+--   事件注册 17 处：7 个 on_nth_tick（60 倒计时心跳 / 300 重开条件 / 900×2 清车＋污染 / 3600 超波减伤 / 5min 市场预告 / 72000 目标重选）
+--   ＋ 10 个 Event.add；其中 on_player_mined_entity / on_robot_mined_entity 带第三参 filters＝存量冻结面（见文件尾注）；
+--   storage 形态：this.tank / whos_tank / have_been_put_tank / die_time / car_wudi（掉线保护清单）/
+--   draw_circle / car_level_text（渲染句柄，车被拆/死亡时必须销毁）。
 local Event = require 'utils.event'
 local WPT = require 'maps.amap.table'
 local RPG = require 'modules.rpg.table'
@@ -23,6 +32,7 @@ local Collapse = require 'modules.collapse'
 
 local Reset_map = require 'maps.amap.main'.reset_map
 
+-- 计入载具体系的实体名（car/tank/spidertron/wood）。
 local car_name = {
     ["car"] = true,
     ["tank"] = true,
@@ -30,6 +40,7 @@ local car_name = {
     ["wood"] = true
 }
 
+-- 车载开局物资基线：item_build_car 按此发放（战斗物资随波次升级档位，其余按原量）。
 local car_items = {
     ['gun-turret'] = 16,
     ['firearm-magazine'] = 240,
@@ -41,6 +52,7 @@ local car_items = {
     ['offshore-pump'] = 1,
     ['raw-fish'] = 10
 }
+-- 击杀计钱炮塔类型：玩家放置时记入 gun_turret 归属表（建时记主，mined/died 销账）。
 local entities_that_earn_coins = {
     ['artillery-turret'] = true,
     ['gun-turret'] = true,
@@ -59,6 +71,8 @@ local function unstuck_player(index)
   player.teleport(position, surface)
 end
 
+-- Token 1/3（zysc）：市场搬迁仪式——拆旧商店、silo 上方重建 market、刷新货架、清火车组装机、全员解卡；
+-- 由 tpshop（世界7，每 5 分钟轮询）延迟 1 分钟投递。
 local zysc = Token.register(function()
     local this = WPT.get()
     if this.shop and this.shop.valid then
@@ -93,12 +107,14 @@ local zysc = Token.register(function()
     end
 end)
 
+-- Token 2/3（give_car）：延迟 60 tick 补发一辆 car（世界7/8 异次元门往返用，规避 build 事件竞态）。
 local give_car = Token.register(function(player)
     player.insert({
         name = 'car',
         count = 1
     })
 end)
+-- Token 3/3（new_biter）：世界8专属——120 格外的虫巢/炮塔被杀后 8 小时在原位复活（炮塔按波次升档）。
 local new_biter = Token.register(function(data)
 
     local e = data.surface.create_entity({
@@ -108,6 +124,8 @@ local new_biter = Token.register(function(data)
     })
 end)
 
+-- 开局发车物资：基线表＋波次弹药升级（≥450 穿甲 / ≥1000 铀弹）→ 世界专属加码（14 太空件、3 填海、7 关联箱、13 铁轨）→
+-- 竞技场/天赋次数/终极奖励加码 → 局外商店（game_coin）已购发放。世界框架可经 on_car_placed 钩子整体接管。
 local function item_build_car(player)
     game.print({'amap.build_car', player.name})
     player.print({"", "[color=255, 100, 100]", {"amap.car_jingao"}, "[/color]"})
@@ -342,6 +360,9 @@ local function check_silo_and_car_status()
 end
 
 
+-- 放置主入口：炮塔记归属；关联箱限 nauvis＋绑定归属（世界13 自动接车厢输入箱）；
+-- 世界7/8 的 car 放置＝异次元门（主面放车传进异次元、异次元放车传回）；异次元里的 tank/spidertron＝本命车；
+-- 5 分钟阵亡保护期（die_time）内再造车自动退回背包；首辆车发开局物资＋光环圈与 LV 文本；波防目标改钉到车。
 local function on_player_build_entity(event)
     local this = WPT.get()
     local entity = event.entity
@@ -679,6 +700,8 @@ local function on_player_build_entity(event)
 
 end
 
+-- 判负结算：破纪录与世界加成解锁/升级（解锁与增值分开播报）→ 结算屏局末快照 → 选下一世界（投票结果优先、
+-- 否则从可选世界随机）→ 踢出副本 → 备份 RPG 施法设置 → Reset_map 换图 → 恢复设置 → 建结算屏。
 local function game_over()
     local this = WPT.get()
     local map = diff.get()
@@ -1071,6 +1094,7 @@ local tpshop = function()
     end
 end
 
+-- 每 20 分钟（72000 tick）：先结清掉线保护清单，再把波防目标重新钉稳（silo 优先，无 silo 钉存活车）。
 local choois_target = function()
     local this = WPT.get()
     for i, v in ipairs(this.car_wudi) do
@@ -1119,6 +1143,8 @@ local function on_player_joined_game(event)
     Settle.add_base_player(player)
 end
 
+-- 掉线保护分级：在线 ≤30 分钟＝车就地死亡并退 1 辆 car；超过＝车转无敌＋禁用挂起（car_wudi 清单），
+-- 由 choois_target 每 20 分钟统一恢复可破坏。
 local function on_pre_player_left_game(event)
 
     local player = game.players[event.player_index]
@@ -1158,6 +1184,7 @@ local function clean_invalid_car()
     get_car_number()
 end
 
+-- 友军误伤清零：玩家阵营打载具时把血量退回受击前（final_health + final_damage）；车本尊自己开炮除外。
 local function on_entity_damaged(event)
 local entity=event.entity
     if not entity.valid then
@@ -1187,6 +1214,8 @@ local entity=event.entity
     end
 end
 
+-- 每 15 秒污染搬运：异次元面 / 世界13 火车 ICW 面 / 各家车内空间的污染（×2）搬回主面（世界7/8 压到商店处，
+-- 其余压到车所在位置）；顺带做判负检查与首波目标初始化。
 local function car_pollute()
     local this = WPT.get()
     local wave_number = WD.get('wave_number')
@@ -1325,6 +1354,8 @@ local function on_marked_for_deconstruction(event)
     end
 end
 
+-- 每秒心跳：世界7 保护蜘蛛——危险位自动下移、崩落线逼近就后撤；start_game=3 的重开倒计时（归零走 game_over）；
+-- 顺带驱动局末结算屏自动关闭（Settle.tick，不新增订阅）。
 local function daojishi()
     -- 局末结算屏：到期自动关（60 秒）——借本 60-tick 处理器顺带判一次，不新增事件订阅
     Settle.tick()
@@ -1466,6 +1497,8 @@ Event.on_nth_tick(60 * 60, function()
     reduce_player_damage_over_time()
 end) 
 Event.add(defines.events.on_player_respawned, on_player_respawned)
+-- 危险面：下面两条 mined 事件带第三参 filters（12 类白名单）＝全库 13 处「filters 存量冻结面」的 mined_entity 存量，
+-- 不许增删过滤器（新增 mined 处理请新开无 filter 监听再内判）。
 Event.add(defines.events.on_player_mined_entity, on_player_mined_entity,{
     {filter = "type", type = 'simple-entity'},
     {filter = "type", type = 'linked-chest'},

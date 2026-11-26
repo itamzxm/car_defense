@@ -1,3 +1,12 @@
+-- main.lua —— amap 场景主装载与主循环：集中 require 全部子系统（顺序即装载序），提供 Public.reset_map 开局/重开总流程，
+-- 并挂每秒主循环（生产/经验/角色守护/刷虫点/车辆加成/史诗木箱投递）。
+-- 加载位置：被场景 control.lua require 'maps.amap.main'（tank.lua 另取其 reset_map 做重开入口）。
+-- 危险面①（最重要）：下方 require 清单的顺序＝amap 全部子系统的加载序＝utils.token / utils.global 注册序的锚点——
+--   新增、删除或调换任何一行 require 都会把其后所有 Token.register / Global.register 的序号整体移位（存档兼容直接报废）；
+-- 危险面②：事件注册 3 处（on_init / on_chunk_generated / on_nth_tick(60, on_tick)）；
+--   on_init 把 diff.world 置 1 后跑 reset_map——所有世界的开局参数（弹药系数/科技/行星面/Collapse/IC/ICW）都在 reset_map 里定型；
+-- 危险面③：storage 形态——本文件大量读写 amap.table（active_surface_index / silo / roll / biter_point_step /
+--   no_character_since / qcdj 等），并与 wave_defense 双向消费（spawn_position / target / spawn_positions）。
 local Public = {}
 -- hi guy!
 local reset_pos = require'stronghold_generation_algorithm_v2'.reset_table
@@ -33,6 +42,7 @@ local Instance = require 'maps.amap.instance.instance'  -- 史诗木箱 spawn AP
 
 require "maps.amap.vote_choise_map"
 
+-- Collapse 吞噬白名单：崩落线碾过这些类型的实体才真正吞掉（其余类型免疫）。
 local collapse_kill = {
     entities = {
         ['laser-turret'] = true,
@@ -53,6 +63,7 @@ local collapse_kill = {
 }
 
 
+-- 「玩家建筑」类型清单：get_biter_point 判定建成区外缘的探测依据（改防线判定先改这里）。
 local player_build = {'steam-turbine', 'assembling-machine-1', 'assembling-machine-2', 'assembling-machine-3',
                       'oil-refinery', 'chemical-plant', 'car', 'spidertron', 'tank', 'character', 'gun-turret',
                       'electric-mining-drill', 'laser-turret', 'steam-engine', 'big-mining-drill'    ,'foundry'
@@ -61,6 +72,7 @@ local player_build = {'steam-turbine', 'assembling-machine-1', 'assembling-machi
   ,'heating-tower','rail-support'}
 local tianfu = require 'maps.amap.tianfu'
 
+-- 以下为副作用 require：模块在加载期自行注册事件/Token/Global（无返回值消费），顺序敏感同头部说明。
 require 'maps.amap.mining'
 require 'maps.amap.mining_drill_red_tag'
 require "modules.rocks_yield_ore_veins"
@@ -448,6 +460,10 @@ local function apply_technology_settings(world_number)
     end
 end
 
+-- 开局/重开总流程（on_init 与重开都走这里）：清血量池＋清在途 Task 回调（必须先于建 surface，见下方既有注）→
+-- 建主 surface（世界 7/8/13 另建异次元资源面）→ 复位 WPT/arty/RPG/tianfu/WorldTable → 套世界专属参数
+-- （弹药/扩张/行星/科技，框架字段优先、旧表 fallback）→ 配 Collapse 崩落线 → IC/ICW 复位并绑定主 surface →
+-- 世界 on_world_start 钩子 → 世界加成发放 → 结算屏基线快照。
 function Public.reset_map()
 
     local this = WPT.get()
@@ -609,7 +625,9 @@ function Public.reset_map()
     ICW.reset()
     ICW.allowed_surface(game.surfaces[this.active_surface_index].name)
 
-      global.rocks_yield_ore_maximum_amount = 999
+      -- 注意：这里的 global 是 utils.global 模块表（不是引擎 storage）——本处写入无人读取＝无效写，
+-- 真实初始化在 world_main.lua 的 storage 同名字段，消费方 rocks_yield_ore.lua / word_water_world 读 storage。
+global.rocks_yield_ore_maximum_amount = 999
   global.rocks_yield_ore_base_amount = 100
   global.rocks_yield_ore_distance_modifier = 0.020
   global.watery_world_fishes = {}
@@ -653,6 +671,8 @@ local on_init = function()
     }
 end
 
+-- 车辆光环加成（每 600 tick）：玩家在自家坦克 140 格内 / 火车内部空间 / 名下车内空间（IC 车表）/ 学了「汽车人」天赋
+-- 即吃 XP＋金币；累计进度每 1800 点升一级车等级（qcdj），头顶 LV 文本同步改字。
 local car_buff = function()
     local this = WPT.get()
     local rpg_t = RPG.get('rpg_t')
@@ -738,6 +758,7 @@ local car_buff = function()
     end
 end
 
+-- 波次推进发薪（每秒检查）：wave_number 超过上次记录（this.number）才发一次全员 +5 XP；副本面玩家跳过。
 local gain_xp = function()
     local this = WPT.get()
     local wave_number = WD.get('wave_number')
@@ -772,6 +793,8 @@ local gain_xp = function()
     end
 end
 
+-- 刷虫点决策（每 600 tick）：先处理噩梦萦绕的锁定目标，再按世界框架 biter_spawn_rule 分派
+-- （崩落线跟随 / 四路齐攻 / 堡垒出生 / 经典四向）；经典四向走「建成区外缘」邻接不变量（下方有详注）。
 local function get_biter_point()
     local this = WPT.get()
     local wave_defense_table = WD.get_table()
@@ -1024,6 +1047,9 @@ local function get_biter_point()
     -- game.print('[gps=' .. temp_pos.x .. ',' .. temp_pos.y .. ',' .. surface.name .. ']')
 end
 
+-- 每秒主循环的分频调度：60（秒级）＝生产线产出＋波次经验＋缺角色守护（300 tick 宽限后补建）；
+-- 600（10 秒）＝生产线活性＋刷虫点＋车辆加成；1800（30 秒）＝世界框架 on_tick 钩子；
+-- 54000（15 分钟）＝野生工业跳线；108000（30 分钟）＝史诗木箱投递（200 波后，24 米内随机落点，全局上限 5）。
 local on_tick = function()
     local tick = game.tick
     local this = WPT.get()
@@ -1126,6 +1152,8 @@ end
 
 
 
+-- 区块生成钩子：把 wave_defense 的进攻目标钉在发射井（this.silo）上；(0,0) 区块首次生成时做开图仪式
+-- （临时宝箱→rock.ft/rock.market、清全局经验池、more_biter 归零），只做一次（treasure_chest_created 闸）。
 -- 区块生成事件监听函数
 local function on_chunk_generated(event)
     local surface = event.surface

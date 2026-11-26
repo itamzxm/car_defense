@@ -1,3 +1,9 @@
+-- world_function.lua —— 各世界地表/地形生成函数库：洞穴、星球主题岩石散布（雪原/冰晶/格里巴/火山/福尔格拉）、
+-- 水域、十字路口、区域划分（quarter）、岛屿中心查找等，供各世界 terrain_generator 逐 tile/逐区块调用。
+-- 加载位置：require 'maps.amap.world.world_function'＝world_main、world_helpers 与多个 worlds/world_XX。
+-- 危险面：零 Token.register / 零 Global.register / 零直接事件注册（纯函数库）；noise/seed 直接决定地形——
+--   同 seed 下改生成逻辑＝老地图重生成时地形突变。
+-- 注意：本文件是纯 LF 换行（全库少数），编辑时保持。
 local Public = {}
 local simplex_noise = require 'utils.simplex_noise'.d2
 local get_noise = require "utils.get_noise"

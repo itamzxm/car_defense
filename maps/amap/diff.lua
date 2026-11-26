@@ -1,9 +1,20 @@
+-- diff.lua —— amap 难度总控＋全局战绩/游戏币状态中心：60 tick 主循环把波次/在线人数/世界加成折算进 wave_defense 参数，
+-- 并承载所有世界共享的战绩表（record/map_record/游戏币/世界加成/存款）。
+-- 加载位置：require 'maps.amap.diff' 遍布全库（wave_defense 主控与面板、amap gui/main/tank、各世界模块、game_coin_shop、
+--   settle_screen、rocks 系等 20+ 处）——diff.get() 的 map 表是跨模块状态枢纽，map.world（当前世界号）被几乎所有世界模块消费。
+-- 危险面：Global.register 2 发——下方 do 块里的空表注册是无操作占位（回调丢弃恢复值），真正的状态载体是 map；
+--   事件注册 5 处：on_init、on_nth_tick(60, set_diff)（60-tick 幂等轮询扳机）、on_nth_tick(600, changer_color)、
+--   on_player_joined_game、on_space_platform_changed_state（老引擎无此事件时按 defines 探测跳过）；
+--   storage 形态：map.game_coin / map.game_coin_waves 被游戏币商店消费、map.world_bonus 被加成结算与面板消费、
+--   map.cunkuang（火箭存款）不在 reset_table 内＝跨局保留。
 local map = {}
 local Public = {}
 
 local Global = require 'utils.global'
 local WD = require 'modules.wave_defense.table'
 local WPT = require 'maps.amap.table'
+-- 无操作占位注册：把空表挂进 storage 又在恢复回调里丢弃——不承载任何状态，仅占一个 storage 键位与一个 Global 注册序位。
+-- 勿顺手删除：utils/global 的恢复回调按注册序执行，删/移＝其后注册全体移位。
 do
     Global.register({}, function() end)
 end
@@ -25,6 +36,7 @@ end
 local SOLAR_SYSTEM_EDGE_NAME = 'solar-system-edge'
 
 
+-- 真正的状态载体：map 表整体入 storage，恢复时换绑本地 upvalue；所有字段经 Public.get() 暴露给全库。
 Global.register(
 map,
 function(tbl)
@@ -33,6 +45,7 @@ end
 )
 
 
+-- 在线有效人数：挂机（afk_time ≥ 36000 tick = 10 分钟）不计；算出来 ≤0 按 1 人计。
 local function calc_players()
   local players = game.connected_players
   local total = 0
@@ -80,6 +93,8 @@ local function settle_game_coin()
 end
 Public.settle_game_coin = settle_game_coin
 
+-- 难度主循环（每 60 tick）：进化度削火焰炮上限 → 世界框架 max_flame 覆盖 → ≥1000 波处决生产线 →
+-- 折算 threat_gain_multiplier / wave_interval（多条世界专属曲线在末尾整体覆盖通用公式）→ 敌方弹药伤害系数 → 游戏币记波。
 local set_diff = function()
 
   local this = WPT.get()
@@ -99,12 +114,14 @@ local set_diff = function()
   end
 
   
-  local diff_k=1
+    -- diff_k 难度系数恒为 1（历史调参入口）：后文 <0.8 下限与 >3 上限两处夹取均为死代码
+local diff_k=1
 
 
   local wave_number = WD.get('wave_number')
 
-  if  this.enable_wild_factorio and wave_number>=1000 and map.world~=6  then
+    -- 野生工业处决线：≥1000 波（世界 6 豁免）一次性摧毁全部生产线 assembler 并关闸，不回滚
+if  this.enable_wild_factorio and wave_number>=1000 and map.world~=6  then
     local production = WPT.get_production_table()
     for key, factory in pairs(production.assemblers) do
       local entity = factory.entity
@@ -142,10 +159,13 @@ player_count=1
   end
   local world_bonus_difficulty = total_world_bonus_coefficient / 100
   local max_threat = (1.3 + 0.1*player_count + world_bonus_difficulty)*diff_k
-  wave_defense_table.threat_gain_multiplier =  math.min(max_threat,5)
+    -- 威胁增益 = (1.3 + 0.1×有效人数 + 世界加成系数合计/100) × diff_k，封顶 5
+wave_defense_table.threat_gain_multiplier =  math.min(max_threat,5)
 
 
-  wave_defense_table.wave_interval = 2420/diff_k-player_count*20
+    -- 波次间隔通用公式：2420/diff_k − 20×人数（<500 波强制按 1 人计）；下方多条 if 是历次调参补丁
+-- （死威胁走 1080 档、世界 6 固定 1080 档、1300~2005 波走 1380 档），最终会被世界专属曲线覆盖
+wave_defense_table.wave_interval = 2420/diff_k-player_count*20
   if  wave_defense_table.wave_interval <= 1380 then 
     wave_defense_table.wave_interval=1380/diff_k
   end
@@ -208,7 +228,8 @@ local wave_multiplier = 0.7 + math.floor(wave_number / 500) * 0.5
   game.forces.enemy.set_ammo_damage_modifier("artillery-shell", final_damage*3)
   game.forces.enemy.set_ammo_damage_modifier("melee", final_damage*1.5)
   game.forces.enemy.set_ammo_damage_modifier("biological", final_damage)
-  wave_defense_table.average_unit_group_size=128
+    -- 单位群规模写死 128：wave_defense 按群生成时的平均群规模（远高于原版默认，虫海强度来源之一）
+wave_defense_table.average_unit_group_size=128
 
   -- 游戏币 60-tick 轮询记波：Event.on_nth_tick(60, set_diff) 即轮询扳机（幂等，
   -- 见 settle_game_coin 注释；只做表读写，无引擎写操作）
@@ -498,6 +519,8 @@ end
 
 
 
+-- /tk 提款命令：只从 map.cunkuang 读/扣；存入端已废弃（rock.lua 的存入逻辑整段注释），新玩家余额恒为 nil。
+-- 下方构造的 data 表（target 引用未定义全局、恒 nil）无人使用＝死代码。
 commands.add_command(
     'tk',
     '从你的火箭账户中提款',
@@ -613,6 +636,8 @@ end
 )
 
 
+-- UTF-8 感知的彩虹字：arr 是多字节首字节掩码表（0xc0/0xe0/0xf0/0xf8/0xfc），从串尾按字节反推字符边界，
+-- 逐字符包上 36 色循环的 [color=#] 标签，整体套 heading-1 字体。
 local function rainbow_text(str) 
   local len = #str; 
   local left = len; 
@@ -679,6 +704,8 @@ function Public.game_info()
 end
 
 
+-- 头衔渲染维护（每 600 tick）：给 record 名单玩家头顶画称号文本＋定制头像 png；渲染对象失效时销毁重建，
+-- 玩家掉线即移出待渲染表；jiyang2017 走专属三连字（难顶/无敌/完美）。
 local function changer_color()
   for k,player in pairs(map.color) do
     if player.valid then
@@ -897,6 +924,7 @@ Event.on_nth_tick(60, set_diff)
 Event.on_nth_tick(600, changer_color)
 Event.add(defines.events.on_player_joined_game, on_player_joined_game)
 
+-- 条件注册：老版本引擎无 on_space_platform_changed_state 时整体跳过（星系边缘终极奖励仅在新引擎生效）
 if defines.events.on_space_platform_changed_state then
     Event.add(defines.events.on_space_platform_changed_state, on_solar_system_edge_reached)
 end

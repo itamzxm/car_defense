@@ -1,3 +1,7 @@
+-- word_beishuiyizhan.lua —— 世界12「背水一战」核心机制模块（战略点折算/生物实验室/科研完成加成），纯机制层：
+-- World.register 注册在 worlds/world_12_beishuiyizhan.lua，本文件经 world_helpers 转出口。
+-- 加载位置：require 'maps.amap.world.word_beishuiyizhan'＝world_helpers.lua、worlds/world_12_beishuiyizhan.lua。
+-- 危险面：事件注册 3 处（on_entity_died / on_nth_tick(1) 每 tick 战略点心跳 / on_research_finished）。
 local WPT = require 'maps.amap.table'
 local diff = require 'maps.amap.diff'
 local Event = require 'utils.event'

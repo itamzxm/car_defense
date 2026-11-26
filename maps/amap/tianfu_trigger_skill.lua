@@ -1,4 +1,15 @@
 -- tianfu_trigger_skill.lua
+-- tianfu_trigger_skill.lua —— 触发型天赋的技能实现库：击杀/受击/用胶囊/科研完成等触发点由 tianfu.lua 事件层判定，
+-- 再按 trigger_skills 表（数据在 tianfu_trigger_skills_data，本文件尾部原样转出口）调到这里的具体实现。
+-- 加载位置：仅被 maps/amap/tianfu.lua require（消费链：tianfu 事件层 → 本文件）。
+-- 危险面①：Token.register 17 发（全库最密）＝各天赋的延迟/分帧副作用——连锁反应二段（liansuofanying_chain_token）、
+--   闪电链分帧（do_lightning_chain）、导弹/无人机（fire_missile_token/fire_drone_token）、各类到期解除
+--   （un_wudi / remove_shencizhishou_effect / wangzhezhengmu_expire / yinglingwange_speed_timeout /
+--   yichanzhixingren_exp_timeout / huoshuidongyin_invul_timeout / lose_dexterity / countdown_tick 等）——
+--   Token 序敏感，删/移任何一发＝其后 func_token 全体移位，在途回调随之失配；
+-- 危险面②：事件注册仅 1 处（on_entity_died → on_wangzhezhengmu_died，见文件尾）；
+-- 危险面③：品质系数约定——COEFF_LOW / COEFF_REG 均为 5 档倍率表，按品质档 q_idx(1-5) 取值；
+--   storage 形态：WPT.tianfu_enabled / skill 与 TPT.skill_owners 判定归属与启用，WPT.print_cooldown 限飘字频率。
 local Token = require 'utils.token'
 local Task = require 'utils.task'
 local Event = require 'utils.event'
@@ -16,6 +27,7 @@ local tianfu_time_skill = require 'maps.amap.tianfu_time_skill'
 
 local Public = {}
 
+-- 品质系数表（下标 1-5 ＝ normal→legendary）：LOW/REG 当前同值；天赋效果按 q_idx 取倍率。
 local COEFF_LOW = {1, 1.2, 1.4, 1.6, 1.8}
 local COEFF_REG = {1, 1.2, 1.4, 1.6, 1.8}
 local QUALITY_NAMES = {'normal', 'uncommon', 'rare', 'epic', 'legendary'}
@@ -149,6 +161,7 @@ local function upgrade_spell(player, object_entityName, print_name, up, q_idx)
     return RPG_spee.spells.upgrade_spell(player, object_entityName, up)
 end
 -- 触发技能表
+-- 技能名→实现 的映射表在纯数据模块 tianfu_trigger_skills_data（增删技能清单去那边改，本文件只做实现与转出口）。
 local trigger_skills = require 'maps.amap.tianfu_trigger_skills_data'.trigger_skills
 
 local grant_kill_coin
@@ -156,6 +169,8 @@ local grant_kill_coin
 
 -- 辅助函数
 local liansuofanying_chain_token
+-- 溅射公共实现：半径内按距离衰减伤害（走 EntityCache 缓存搜索、上限 15 目标）；
+-- 学了「连锁反应」→ 击杀时 10 tick 后二段溅射（≤2 层，威力 ×0.5×品质系数），链式投递靠 liansuofanying_chain_token。
 local function splash_damage(surface, position, final_damage_amount, radius, no_firend_damage, player, q_idx, chain_depth)
     local create = surface.create_entity
     local damage = final_damage_amount
@@ -1422,6 +1437,7 @@ local function dgjx(player, q_idx)
 end
 
 
+-- 延迟闪电链：把 Spells.lightning_chain 挪进 Task 分帧执行（连招/批量触发时避免单 tick 卡顿）。
 local do_lightning_chain =
 Token.register(
 function(data)
@@ -1991,6 +2007,7 @@ end
 
 
 -- 公共接口
+-- 转出口：tianfu.lua 事件层经此表派发触发技能（键＝技能 id，值＝实现函数）。
 Public.trigger_skills = trigger_skills
 
 -- 导出所有技能函数
@@ -3634,6 +3651,7 @@ local function on_wangzhezhengmu_died(event)
     end
     splash_damage(entity.surface, entity.position, damage, blast_radius, true, player)
 end
+-- 文件内唯一直接事件注册：on_entity_died → on_wangzhezhengmu_died（王者征募天赋的死亡钩子，函数体见上）。
 Event.add(defines.events.on_entity_died, on_wangzhezhengmu_died)
 
 -- 任一玩家死亡时以其为中心 24 米清算（伤害=死者生命上限×{50,60,70,80,100}%，不波及我方），
