@@ -12,6 +12,11 @@ local Event = require 'utils.event'
 local SpamProtection = require 'utils.spam_protection'
 local Gui = require 'utils.gui'
 
+-- 文件内常量（数值与原硬编码逐一相同，勿改）：搜索半径 13 格；蓄电器存电须 >3MJ 才抽；单台单轮至多抽 2MJ
+local ACCUMULATOR_SEARCH_RADIUS = 13
+local ACCUMULATOR_MIN_ENERGY = 3000000
+local ACCUMULATOR_MAX_DRAIN = 2000000
+
 Gui.allow_player_to_toggle_top_element_visibility('charging_station')
 
 local function draw_charging_gui()
@@ -24,16 +29,16 @@ local function draw_charging_gui()
 end
 
 local function discharge_accumulators(surface, position, force, power_needs)
-    local accumulators = surface.find_entities_filtered {name = 'accumulator', force = force, position = position, radius = 13}
+    local accumulators = surface.find_entities_filtered {name = 'accumulator', force = force, position = position, radius = ACCUMULATOR_SEARCH_RADIUS}
     local power_drained = 0
     power_needs = power_needs * storage.charging_station_multiplier
     for _, accu in pairs(accumulators) do
         if accu.valid then
-            if accu.energy > 3000000 and power_needs > 0 then
-                if power_needs >= 2000000 then
-                    power_drained = power_drained + 2000000
-                    accu.energy = accu.energy - 2000000
-                    power_needs = power_needs - 2000000
+            if accu.energy > ACCUMULATOR_MIN_ENERGY and power_needs > 0 then
+                if power_needs >= ACCUMULATOR_MAX_DRAIN then
+                    power_drained = power_drained + ACCUMULATOR_MAX_DRAIN
+                    accu.energy = accu.energy - ACCUMULATOR_MAX_DRAIN
+                    power_needs = power_needs - ACCUMULATOR_MAX_DRAIN
                 else
                     power_drained = power_drained + power_needs
                     accu.energy = accu.energy - power_needs

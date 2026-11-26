@@ -17,7 +17,6 @@ local Global = require 'utils.global'
 local Event = require 'utils.event'
 local BottomFrame = require 'comfy_panel.bottom_frame'
 local Gui = require 'utils.gui'
-local math_floor = math.floor
 local print_color = {r = 120, g = 255, b = 0}
 local floor = math.floor
 
@@ -157,7 +156,7 @@ local function sort_entities_by_distance(position, entities)
 
     for _, entity in pairs(entities) do
         distance = (entity.position.x - position.x) ^ 2 + (entity.position.y - position.y) ^ 2
-        index = math_floor(distance) + 1
+        index = floor(distance) + 1
         if not t[index] then
             t[index] = {}
         end

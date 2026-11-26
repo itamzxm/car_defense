@@ -361,10 +361,6 @@ function Public.enable_explosive_bullets_globally(value)
     return this.rpg_extra.enable_explosive_bullets_globally
 end
 
---- Fetches if the explosive bullets module is activated globally.
-function Public.get_explosive_bullets()
-    return this.rpg_extra.enable_explosive_bullets_globally
-end
 
 --- Enables/disabled explosive bullets.
 ---@param value <boolean>

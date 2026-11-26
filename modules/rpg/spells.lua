@@ -29,7 +29,7 @@ local COEFF_REG = {1, 1.2, 1.4, 1.6, 1.8}
 local goal = {'unit', 'turret', 'unit-spawner', 'combat-robot', 'spider-leg', 'spider-unit'}
 
 -- 虫子价值表（ch 函数用）
-local t = {
+local unit_worth_table = {
     ['small-biter'] = 1,
     ['small-spitter'] = 2,
     ['small-worm-turret'] = 32,
@@ -124,6 +124,18 @@ local function tame_unit_effects(player, entity)
         alignment = 'center',
         scale_with_zoom = false
     }
+end
+
+-- 五处法术（huo_dun/shui_long_dan/lightning_chain/huanxing_huoshan_penfa/leizhenyu）共用的法强伤害系数：
+-- 读玩家 magicka 封顶 3000，与原先五处内联块逐行等价（数值未动）。
+local function calc_spell_damage_multiplier(player)
+    local rpg_t = RPG.get_value_from_player(player.index)
+    local magicka_bonus = rpg_t.magicka or 0
+    local damage_multiplier = magicka_bonus * 1
+    if damage_multiplier > 3000 then
+        damage_multiplier = 3000
+    end
+    return damage_multiplier
 end
 
 -- Token 定义
@@ -426,12 +438,7 @@ function Public.huo_dun(position, surface, player, times)
     local level = times or 1
     if level > 80 then level = 80 end
     
-    local rpg_t = RPG.get_value_from_player(player.index)
-    local magicka_bonus = rpg_t.magicka or 0
-    local damage_multiplier = magicka_bonus * 1
-    if damage_multiplier > 3000 then
-        damage_multiplier = 3000
-    end
+    local damage_multiplier = calc_spell_damage_multiplier(player)
     local damage = 75 + (level - 1) * 30 + damage_multiplier
     local flame_radius = 4 + math.floor(level / 13)
     if flame_radius > 7 then
@@ -493,12 +500,7 @@ function Public.shui_long_dan(position, surface, player, times)
     local level = times or 1
     if level > 80 then level = 80 end
     
-    local rpg_t = RPG.get_value_from_player(player.index)
-    local magicka_bonus = rpg_t.magicka or 0
-    local damage_multiplier = magicka_bonus * 1
-    if damage_multiplier > 3000 then
-        damage_multiplier = 3000
-    end
+    local damage_multiplier = calc_spell_damage_multiplier(player)
     local base_damage = 60 + (level - 1) * 20 + damage_multiplier
     local water_radius = 3 + math.floor(level / 15)
     if water_radius > 6 then
@@ -590,12 +592,7 @@ function Public.lightning_chain(position, surface, player, times)
     end
 
     
-    local rpg_t = RPG.get_value_from_player(player.index)
-    local magicka_bonus = rpg_t.magicka or 0
-    local damage_multiplier = magicka_bonus * 1
-    if damage_multiplier > 3000 then
-        damage_multiplier = 3000
-    end
+    local damage_multiplier = calc_spell_damage_multiplier(player)
 
     local max_targets = 10
     local total_damage = (200 + 50 * (times - 1)) + damage_multiplier
@@ -704,7 +701,7 @@ function Public.ch(position, surface, player, times)
     if math.floor(rpg_t[player.index].mana) > 40 and mana_max > 20 then
         while mana_max > 20 do
             mana_max = mana_max - 1
-            for name, worth in pairs(t) do
+            for name, worth in pairs(unit_worth_table) do
                 if worth <= mana_max then
                     mana_max = mana_max - worth
                     local e = player.physical_surface.create_entity{
@@ -788,12 +785,7 @@ function Public.huanxing_huoshan_penfa(position, surface, player, times)
     end
 
     
-    local rpg_t = RPG.get_value_from_player(player.index)
-    local magicka_bonus = rpg_t.magicka or 0
-    local damage_multiplier = magicka_bonus * 1
-    if damage_multiplier > 3000 then
-        damage_multiplier = 3000
-    end
+    local damage_multiplier = calc_spell_damage_multiplier(player)
 
     times = math.min(times, 80)
     local base_val = 100 + 65 * (times - 1)
@@ -844,12 +836,7 @@ function Public.leizhenyu(position, surface, player, times)
     if level > 80 then level = 80 end
 
     
-    local rpg_t = RPG.get_value_from_player(player.index)
-    local magicka_bonus = rpg_t.magicka or 0
-    local damage_multiplier = magicka_bonus * 1
-    if damage_multiplier > 3000 then
-        damage_multiplier = 3000
-    end
+    local damage_multiplier = calc_spell_damage_multiplier(player)
 
     local damage = 60 + (level - 1) * 10 + damage_multiplier
     local radius = 6 + math.floor(level / 10)

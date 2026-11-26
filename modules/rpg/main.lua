@@ -36,20 +36,16 @@ local player_loader = {
 local Task = require 'utils.task'
 local Token = require 'utils.token'
 --RPG Settings
-local enemy_types = Public.enemy_types
 local die_cause = Public.die_cause
-local points_per_level = Public.points_per_level
 local nth_tick = Public.nth_tick
 
 --RPG Frames
 local main_frame_name = Public.main_frame_name
 
-local sub = string.sub
 local round = math.round
 local floor = math.floor
 
 local sqrt = math.sqrt
-local abs = math.abs
 
 
 local function train_type_cause(cause)
@@ -357,37 +353,6 @@ local function regen_mana_player(players)
 end
 
 
-local function has_health_boost(entity, damage, final_damage_amount, cause)
-  local get_health_pool = nil -- Always nil as BiterHealthBooster is removed
-
-  --Handle vanilla damage.
-  entity.health = entity.health + final_damage_amount
-  entity.health = entity.health - damage
-  if entity.health <= 0 then
-      entity.die(cause.force.name, cause)
-  end
-
-  return get_health_pool
-end
-
-
-local function is_position_near(area, entity)
-  local status = false
-
-  local function inside(pos)
-    local lt = area.left_top
-    local rb = area.right_bottom
-
-    return pos.x >= lt.x and pos.y >= lt.y and pos.x <= rb.x and pos.y <= rb.y
-  end
-
-  if inside(entity, area) then
-    status = true
-  end
-
-  return status
-end
-
 local function on_player_repaired_entity(event)
   if math.random(1, 4) ~= 1 then
     return
@@ -680,30 +645,6 @@ local function damage_entity(e)
   end
 end
 
-local function floaty_hearts(entity, c)
-  local position = {x = entity.position.x - 0.75, y = entity.position.y - 1}
-  local b = 1.35
-  for _ = 1, c, 1 do
-    local p = {
-      (position.x + 0.4) + (b * -1 + math.random(0, b * 20) * 0.1),
-      position.y + (b * -1 + math.random(0, b * 20) * 0.1)
-    }
-    -- 创建一个带有动画效果的爱心文本
-    local text_id = rendering.draw_text({
-      text = '♥',
-      surface = entity.surface,
-      position = p,
-      color = {math.random(150, 255)/255, 0, 1},
-      scale = 1,
-      font = 'default-large',
-      alignment = 'center',
-      scale_with_zoom = false
-    })
-    rendering.set_animation(text_id, {fadeout = 30, y_scale_from = 1, y_scale_to = 1.5, x_scale_from = 1, x_scale_to = 1.5})
-    rendering.set_time_to_live(text_id, 30)
-  end
-end
-
 
 local function on_player_used_capsule(event)
   local enable_mana = Public.get('rpg_extra').enable_mana
@@ -878,7 +819,6 @@ local function on_player_used_capsule(event)
     end
 
 
-    local msg = player.name .. ' casted ' .. object.entityName .. '. '
 
     rpg_t.last_spawned = game.tick + object.tick
     -- 保存相对于玩家的偏移量，而不是绝对位置
@@ -1042,7 +982,6 @@ local function on_player_used_capsule(event)
     end
   end
 
-  local msg = player.name .. ' casted ' .. object.entityName .. '. '
 
   rpg_t.last_spawned = game.tick + object.tick
   -- 保存相对于玩家的偏移量，而不是绝对位置

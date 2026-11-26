@@ -24,39 +24,35 @@ Global.register(
     end
 )
 
+-- 条带宽度封顶：地图宽/高超过 max_line_size 时取 max_line_size（原 directions 四处内联判断合并）
+local function clamp_line_size(value)
+    if value > collapse.max_line_size then
+        return collapse.max_line_size
+    end
+    return value
+end
+
 local directions = {
     ['north'] = function(position)
-        local width = collapse.surface.map_gen_settings.width
-        if width > collapse.max_line_size then
-            width = collapse.max_line_size
-        end
+        local width = clamp_line_size(collapse.surface.map_gen_settings.width)
         local a = width * 0.5 + 1
         collapse.vector = {0, -1}
         collapse.area = {{position.x - a, position.y - 1}, {position.x + a, position.y}}
     end,
     ['south'] = function(position)
-        local width = collapse.surface.map_gen_settings.width
-        if width > collapse.max_line_size then
-            width = collapse.max_line_size
-        end
+        local width = clamp_line_size(collapse.surface.map_gen_settings.width)
         local a = width * 0.5 + 1
         collapse.vector = {0, 1}
         collapse.area = {{position.x - a, position.y}, {position.x + a, position.y + 1}}
     end,
     ['west'] = function(position)
-        local width = collapse.surface.map_gen_settings.height
-        if width > collapse.max_line_size then
-            width = collapse.max_line_size
-        end
+        local width = clamp_line_size(collapse.surface.map_gen_settings.height)
         local a = width * 0.5 + 1
         collapse.vector = {-1, 0}
         collapse.area = {{position.x - 1, position.y - a}, {position.x, position.y + a}}
     end,
     ['east'] = function(position)
-        local width = collapse.surface.map_gen_settings.height
-        if width > collapse.max_line_size then
-            width = collapse.max_line_size
-        end
+        local width = clamp_line_size(collapse.surface.map_gen_settings.height)
         local a = width * 0.5 + 1
         collapse.vector = {1, 0}
         collapse.area = {{position.x, position.y - a}, {position.x + 1, position.y + a}}

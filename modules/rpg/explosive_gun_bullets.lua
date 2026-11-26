@@ -35,7 +35,6 @@ function Public.explosive_bullets(event)
     if math.random(1, 4) ~= 1 then
         return false
     end
-    local cause = event.cause
     local player = event.cause
     if not player or not player.valid then
         return

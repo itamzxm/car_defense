@@ -319,7 +319,6 @@ function Public.extra_settings(player)
     --     reset_gui_input.tooltip = ({'rpg_settings.used_up'})
     -- end
 
-    ::continue::
     local magic_pickup_label =
         setting_grid.add(
         {

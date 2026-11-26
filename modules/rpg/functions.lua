@@ -35,55 +35,13 @@ local points_per_level = Public.points_per_level
 local settings_level = Public.gui_settings_levels
 local floor = math.floor
 
-local COEFF_REG = {1, 1.2, 1.4, 1.6, 1.8}
-
 local round = math.round
-local abs = math.abs
 
 --RPG Frames
 local main_frame_name = Public.main_frame_name
 local spell_gui_frame_name = Public.spell_gui_frame_name
 
 
-    local function create_damage_floating_text(target_entity, damage_amount, damage_type, player)
-    
-
-    -- 根据伤害类型选择颜色
-    local color = {r = 1, g = 0.5, b = 0} -- 橙色
-
-    
-    -- 在目标位置上方显示伤害数值
-    local text_position = {
-        x = target_entity.position.x,
-        y = target_entity.position.y - 1.5
-    }
-    
-    -- 创建漂浮文本
-    player.create_local_flying_text({
-        text = tostring(math.floor(damage_amount)),
-        position = text_position,
-        color = color,
-        time_to_live = 60, -- 1秒
-        speed = 1.5
-    })
-end
-
-local function deal_damage_with_floating_text(target_entity, player, damage_amount, damage_type)
-    if type(damage_amount) ~= 'number' or damage_amount <= 0 then
-        return false
-    end
-    if not target_entity or not target_entity.valid then
-        return false
-    end
-    local this=WPT.get()
-    local damage_multiplier = this.damage_multiplier or 1
-    local final_damage = math.floor(damage_amount * damage_multiplier * 1.2)
-    damage_type = damage_type or 'explosion'
-    create_damage_floating_text(target_entity, final_damage, damage_type, player)
-    target_entity.damage(final_damage, 'player', damage_type, player.character)
- 
-    return true
-end
 local car_name={
   ["car"]=true,
   ["tank"]=true,
@@ -91,35 +49,6 @@ local car_name={
   ["wood"]=true,
 }
  
-local goal = {'unit', 'turret', 'unit-spawner','combat-robot','spider-leg','spider-unit'}
-local t = {
-
-  ['small-biter'] = 1,
-  ['small-spitter'] = 2,
-  ['small-worm-turret'] = 32,
-  ['medium-biter'] = 8,
-  ['medium-spitter'] = 8,
-  ['medium-worm-turret'] = 64,
-  ['big-biter'] = 32,
-  ['big-spitter'] = 32,
-      ['big-worm-turret'] = 128,
-      ['behemoth-biter'] = 128,
-      ['behemoth-spitter'] = 128,
-      ['behemoth-worm-turret'] = 256,
-      ['biter-spawner'] = 320,
-  ['spitter-spawner'] = 320,
-  }
-
-local function unstuck_player(index)
-  local player = game.get_player(index)
-  local surface = player.physical_surface
-  if player.physical_surface.name ~= 'nauvis' then return end
-  local position = surface.find_non_colliding_position('character', player.physical_position, 32, 0.5)
-  if not position then
-    return
-  end
-  player.teleport(position, surface)
-end
 
 local lowdowm_1 =
 Token.register(
@@ -590,9 +519,9 @@ function Public.level_limit_exceeded(player, value)
   return false
 end
 
-function Public.level_up_effects(player)
+local function play_levelup_effects(player, text)
   local position = {x = player.physical_position.x - 0.75, y = player.physical_position.y - 1}
-  player.create_local_flying_text({position = position, text = '+LVL ', color = level_up_floating_text_color})
+  player.create_local_flying_text({position = position, text = text, color = level_up_floating_text_color})
   local b = 0.75
   for _ = 1, 5, 1 do
     local p = {
@@ -604,18 +533,13 @@ function Public.level_up_effects(player)
   player.play_sound {path = 'utility/achievement_unlocked', volume_modifier = 0.40}
 end
 
+-- level_up_effects 与 xp_effects 原两份函数体除首个飘字文案（'+LVL ' / '+XP'）外逐字节一致，合并于此
+function Public.level_up_effects(player)
+  play_levelup_effects(player, '+LVL ')
+end
+
 function Public.xp_effects(player)
-  local position = {x = player.physical_position.x - 0.75, y = player.physical_position.y - 1}
-  player.create_local_flying_text({position = position, text = '+XP', color = level_up_floating_text_color})
-  local b = 0.75
-  for _ = 1, 5, 1 do
-    local p = {
-      (position.x + 0.4) + (b * -1 + math.random(0, b * 20) * 0.1),
-      position.y + (b * -1 + math.random(0, b * 20) * 0.1)
-    }
-    player.create_local_flying_text({position = p, text = '✚', color = {1, math.random(0, 100)/255, 0}})
-  end
-  player.play_sound {path = 'utility/achievement_unlocked', volume_modifier = 0.40}
+  play_levelup_effects(player, '+XP')
 end
 
 function Public.get_melee_modifier(player)
