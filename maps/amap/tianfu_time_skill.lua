@@ -256,9 +256,10 @@ end
         return first.name, first.count
     end
 
+    -- 伤害飘字颜色：每次调用内容不变（仅作渲染参数），提为模块级只读常量（专名避免与全局 color 裸写冲突）
+    local DAMAGE_TEXT_COLOR = {r = 1, g = 0.5, b = 0}
     local function create_damage_floating_text(target_entity, damage_amount, damage_type, player, q_idx)
     
-    local color = {r = 1, g = 0.5, b = 0}
     
     local text_position = {
         x = target_entity.position.x,
@@ -268,7 +269,7 @@ end
     player.create_local_flying_text({
         text = tostring(math.floor(damage_amount)),
         position = text_position,
-        color = color,
+        color = DAMAGE_TEXT_COLOR,
         time_to_live = 60,
         speed = 1.5
     })
@@ -7359,6 +7360,8 @@ Public.guzhuyizhi = function(player, q_idx)
 end
 
 -- 每 {30,25,20,15,12} 秒：检测20米内我方墙体缺口（空位且相邻墙≥2段）自动放置石墙；
+-- zhuleishu 补墙方向向量：每次施法内容不变（两轮遍历只读、无字段写回），提为模块级只读常量
+    local offsets = { { x = 1, y = 0 }, { x = -1, y = 0 }, { x = 0, y = 1 }, { x = 0, y = -1 } }
 Public.zhuleishu = function(player, q_idx)
     local interval = ({30, 25, 20, 15, 12})[q_idx or 1] * 60
     local this = TPT.get()
@@ -7379,7 +7382,6 @@ Public.zhuleishu = function(player, q_idx)
     if #walls == 0 then
         return true
     end
-    local offsets = { { x = 1, y = 0 }, { x = -1, y = 0 }, { x = 0, y = 1 }, { x = 0, y = -1 } }
     local wall_seen = {}
     for _, wall in pairs(walls) do
         wall_seen[wall.position.x .. ',' .. wall.position.y] = true
