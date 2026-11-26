@@ -58,21 +58,6 @@ local function get_position_key(surface, position)
     return surface.name .. '_' .. grid_x .. '_' .. grid_y
 end
 
-local function build_lookup_table(array)
-    local lookup = {}
-    for _, value in ipairs(array) do
-        lookup[value] = true
-    end
-    return lookup
-end
-
-local function matches_value(value, target)
-    if type(target) == 'table' then
-        return target[value] == true
-    end
-    return value == target
-end
-
 local function filter_entities(entities, filters, position)
     local result = {}
     local radius = filters.radius or SEARCH_RADIUS
@@ -192,18 +177,6 @@ function Public.find_entities_cached(surface, filters)
     end
 
     return result
-end
-
-function Public.clear_cache()
-    Table.get().entity_search_cache = {}
-end
-
-function Public.get_cache_size()
-    local count = 0
-    for _ in pairs(Table.get().entity_search_cache) do
-        count = count + 1
-    end
-    return count
 end
 
 return Public
