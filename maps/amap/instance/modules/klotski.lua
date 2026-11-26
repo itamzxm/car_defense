@@ -26,6 +26,12 @@
 --   on_tick         - 静态游戏，无操作
 --   check_victory   - 曹操左上角到达出口 → 胜利；步数耗尽 → 失败
 --   on_gui_click    - cell 点击：选方块 / 选目标移动 / 取消选中；重置按钮
+-- 【模块档案】
+--   职责：副本玩法「华容道」——纯 GUI 滑块拼图（15 个内置关卡按难度抽取），送曹操到底部出口即胜
+--   被谁 require：仅 maps/amap/dungeon.lua 裸 require（require 本身即注册动作，返回值无人引用）
+--   Public 暴露面：return M＝玩法 def（M.type='klotski'＋difficulty_settings＋钩子函数），加载期 Instance.register(M.type, M) 注册进框架注册表；无对外函数；文件尾另暴露测试全局 _KLOTSKI_INTERNAL（供 RCON /c 直调内部纯逻辑，生产无副作用）
+--   框架钩子：on_surface_init / on_enter / on_exit / on_tick / check_victory / on_gui_click（由 instance.lua 定时与事件统一分发）
+--   状态存放：per-player 私有态全在 data.module_data（框架副本数据 WPT.get().dungeons[player_index] 链路，随 Global.register 落存盘）
 
 local Instance = require 'maps.amap.instance.instance'
 

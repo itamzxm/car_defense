@@ -13,6 +13,12 @@
 --   on_entity_died    - 清理死虫 + 击杀计数 + 金币 + 吸血
 --   on_player_died    - 标记玩家死亡
 --   on_exit           - 清理实体 + GUI + 渲染
+-- 【模块档案】
+--   职责：副本玩法「土豆兄弟」——波次战斗杀光敌人→商店买升级→下一波的生存循环（本目录最大件）
+--   被谁 require：仅 maps/amap/dungeon.lua 裸 require（require 本身即注册动作，返回值无人引用）
+--   Public 暴露面：return M＝玩法 def（M.type='potato_survival'＋difficulty_settings＋钩子函数），加载期 Instance.register(M.type, M) 注册进框架注册表；无对外函数
+--   框架钩子：on_surface_init / on_enter / on_tick / check_victory / on_entity_died / on_player_died / on_gui_click / on_gui_closed / on_exit（由 instance.lua 定时与事件统一分发）
+--   状态存放：per-player 私有态全在 data.module_data（框架副本数据 WPT.get().dungeons[player_index] 链路，随 Global.register 落存盘）
 
 local Instance = require 'maps.amap.instance.instance'
 

@@ -15,6 +15,13 @@
 -- 阵营说明：休息室不切换阵营（保持玩家原 force），科技天然继承，无 on_force_created
 -- 全局调度（不依赖玩家在线状态）：
 --   Event.on_nth_tick(600) - 每 10 秒遍历绑定表传送钢箱物品到绑定木箱（无人在线也照常运行）
+-- 【模块档案】
+--   职责：特殊常驻副本「休息室」——永久安全建设区＋中心钢箱单向传送物资回主世界绑定木箱
+--   被谁 require：仅 maps/amap/dungeon.lua 裸 require（require 本身即注册动作，返回值无人引用）
+--   Public 暴露面：return M＝玩法 def（M.type='lounge'＋difficulty_settings＋钩子函数），加载期 Instance.register(M.type, M) 注册进框架注册表；无对外函数
+--   框架钩子：仅 on_surface_init / on_enter / on_exit（常驻玩法，无 on_tick）
+--   独立事件注册：Event.on_nth_tick(600, global_transfer_tick)——每 10 秒全局传送一次，独立于玩家在线状态
+--   状态存放：绑定表为框架拥有的 WPT.get().lounge_bindings（instance.lua 建与清）；模块私有态仅 data.module_data.steel_chest；传送调度直读 WPT.get().dungeons 做广播
 
 local WPT = require 'maps.amap.table'
 local Instance = require 'maps.amap.instance.instance'

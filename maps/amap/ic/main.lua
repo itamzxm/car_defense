@@ -44,12 +44,6 @@ local function on_player_mined_entity(event)
 end
 
 
--- 检测实体是否在汽车内空间（汽车内部空间的surface名称一定是数字）
-local function is_in_car_surface(entity)
-    local name = entity.surface.name
-    return tonumber(name) ~= nil
-end
-
 local function on_built_entity(event)
 
  

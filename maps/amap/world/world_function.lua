@@ -747,7 +747,6 @@ function Public.find_island_centers(seed, area, grid_size, water_threshold)
 	end
 	
 	local island_centers = {}
-	local checked_positions = {}
 	
 	for x = area.left_top.x, area.right_bottom.x, grid_size do
 		for y = area.left_top.y, area.right_bottom.y, grid_size do

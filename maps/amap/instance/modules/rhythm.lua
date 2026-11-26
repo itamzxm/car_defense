@@ -12,6 +12,13 @@
 -- 重要：节奏大师自己注册 on_nth_tick(30) 独立调度，不依赖框架 60 tick on_tick
 --   原因：框架 on_tick 每 60 tick 调一次，若 FALL_TICKS_PER_ROW=30 会一次跨 2 行
 --   独立 30 tick 调度 + FALL_TICKS_PER_ROW=30 = 每次调度下落一格
+-- 【模块档案】
+--   职责：副本玩法「节奏大师」——4 轨道下落式音游，判定线处点轨得分，达标即胜
+--   被谁 require：仅 maps/amap/dungeon.lua 裸 require（require 本身即注册动作，返回值无人引用）
+--   Public 暴露面：return M＝玩法 def（M.type='rhythm'＋difficulty_settings＋钩子函数），加载期 Instance.register(M.type, M) 注册进框架注册表；无对外函数
+--   框架钩子：on_surface_init / on_enter / on_tick / check_victory / on_gui_click / on_exit（由 instance.lua 定时与事件统一分发）
+--   独立事件注册：Event.on_nth_tick(30, rhythm_tick)——音符下落自持 30 tick 调度，不依赖框架 60 tick on_tick（防一次跨两行）
+--   状态存放：per-player 私有态全在 data.module_data（框架副本数据 WPT.get().dungeons[player_index] 链路，随 Global.register 落存盘）
 
 local Instance = require 'maps.amap.instance.instance'
 local Event = require 'utils.event'

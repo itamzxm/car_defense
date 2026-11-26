@@ -21,6 +21,12 @@
 --   5. 错误次数超上限 或 超时 → 失败
 --
 -- 难度：网格大小 / 允许错误次数 / 演示速度 / 最少拐弯次数
+-- 【模块档案】
+--   职责：副本玩法「记忆回廊」——演示两遍带拐弯路径，玩家按序点格复刻，错次超限即败
+--   被谁 require：仅 maps/amap/dungeon.lua 裸 require（require 本身即注册动作，返回值无人引用）
+--   Public 暴露面：return M＝玩法 def（M.type='memory_corridor'＋difficulty_settings＋钩子函数），加载期 Instance.register(M.type, M) 注册进框架注册表；无对外函数
+--   框架钩子：on_surface_init / on_enter / on_exit / on_tick / check_victory / on_gui_click（由 instance.lua 定时与事件统一分发）
+--   状态存放：per-player 私有态全在 data.module_data（框架副本数据 WPT.get().dungeons[player_index] 链路，随 Global.register 落存盘）
 
 local Instance = require 'maps.amap.instance.instance'
 

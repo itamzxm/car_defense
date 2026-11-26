@@ -27,6 +27,12 @@
 --   on_tick         - 连锁波逐波推进（每波 ~6 tick 间隔），波空即空闲
 --   check_victory   - 全空→胜利（设系数）；额度耗尽且无连锁→失败
 --   on_gui_click    - 格子点击 → 扣额度 → click_drop 启动连锁
+-- 【模块档案】
+--   职责：副本玩法「十滴水」——点水滴升级/爆裂连锁，以「波」结算，清空全盘即胜
+--   被谁 require：仅 maps/amap/dungeon.lua 裸 require（require 本身即注册动作，返回值无人引用）
+--   Public 暴露面：return M＝玩法 def（M.type='tendrops'＋difficulty_settings＋钩子函数），加载期 Instance.register(M.type, M) 注册进框架注册表；无对外函数；文件尾另暴露测试全局 _TENDROPS_TEST（供 RCON /c 直调内部纯逻辑，生产无副作用）
+--   框架钩子：on_surface_init / on_enter / on_exit / on_tick / check_victory / on_gui_click（on_tick 驱动连锁波逐波推进）
+--   状态存放：per-player 私有态全在 data.module_data（框架副本数据 WPT.get().dungeons[player_index] 链路，随 Global.register 落存盘）
 
 local Instance = require 'maps.amap.instance.instance'
 local Token = require 'utils.token'

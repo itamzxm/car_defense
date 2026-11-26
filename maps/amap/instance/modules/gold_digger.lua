@@ -24,6 +24,12 @@
 --   on_tick         - 更新顶栏 GUI
 --   check_victory   - 找到真宝藏 → 胜利；超时由框架判 defeat
 --   on_pre_player_mined_item - 挖岩石判定（距离提示 / 宝藏触发）
+-- 【模块档案】
+--   职责：副本玩法「黄金矿工」——挖岩按距离得文字提示，四埋藏点中找真宝藏即胜
+--   被谁 require：仅 maps/amap/dungeon.lua 裸 require（require 本身即注册动作，返回值无人引用）
+--   Public 暴露面：return M＝玩法 def（M.type='gold_digger'＋difficulty_settings＋钩子函数），加载期 Instance.register(M.type, M) 注册进框架注册表；无对外函数
+--   框架钩子：on_surface_init / on_enter / on_exit / on_tick / check_victory / on_pre_player_mined_item（由 instance.lua 定时与事件统一分发）
+--   状态存放：per-player 私有态全在 data.module_data（框架副本数据 WPT.get().dungeons[player_index] 链路，随 Global.register 落存盘）
 
 local Instance = require 'maps.amap.instance.instance'
 

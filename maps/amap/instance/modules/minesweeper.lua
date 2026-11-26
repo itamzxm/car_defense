@@ -22,6 +22,12 @@
 --   on_player_built_tile - 网格内不允许铺砖（玩家无混凝土），铺下一律撤销恢复 + 退还物品
 --   on_built_entity     - 网格内放木箱 = 插旗（已揭示格禁止 + 退还物品）
 --   on_player_mined_entity - 网格内挖木箱 = 取消插旗
+-- 【模块档案】
+--   职责：副本玩法「扫雷」——挖 tile 揭格的经典扫雷（首挖安全＋零格洪水填充＋木箱插旗）
+--   被谁 require：仅 maps/amap/dungeon.lua 裸 require（require 本身即注册动作，返回值无人引用）
+--   Public 暴露面：return M＝玩法 def（M.type='minesweeper'＋difficulty_settings＋钩子函数），加载期 Instance.register(M.type, M) 注册进框架注册表；无对外函数
+--   框架钩子：on_surface_init / on_enter / on_exit / on_tick / check_victory ＋ 铺挖 tile 与插旗（on_player_mined_tile / on_player_built_tile / on_built_entity / on_player_mined_entity）
+--   状态存放：per-player 私有态全在 data.module_data（雷布局 module_data.mines 与网格原点 start_x/start_y 等，随 Global.register 落存盘）；延迟回调走 Token/Task
 
 local Instance = require 'maps.amap.instance.instance'
 local Token = require 'utils.token'

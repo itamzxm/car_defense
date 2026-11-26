@@ -22,6 +22,12 @@
 --   on_tick         - 静态游戏，无需操作
 --   check_victory   - 返回 md.result（终局由 on_gui_click 经延迟退出设置）
 --   on_gui_click    - 列点击 → 落子 → 合并连锁 → 刷新 → 判定胜负
+-- 【模块档案】
+--   职责：副本玩法「合成大西瓜」——按列落子合并同级水果（可连锁），纯 GUI 冲目标等级
+--   被谁 require：仅 maps/amap/dungeon.lua 裸 require（require 本身即注册动作，返回值无人引用）
+--   Public 暴露面：return M＝玩法 def（M.type='suika'＋difficulty_settings＋钩子函数），加载期 Instance.register(M.type, M) 注册进框架注册表；无对外函数；文件尾另暴露测试全局 _SUIKA_TEST（供 RCON /c 直调内部纯逻辑，生产无副作用）
+--   框架钩子：on_surface_init / on_enter / on_exit / on_tick / check_victory / on_gui_click（由 instance.lua 定时与事件统一分发）
+--   状态存放：per-player 私有态全在 data.module_data（框架副本数据 WPT.get().dungeons[player_index] 链路，随 Global.register 落存盘）
 
 local Instance = require 'maps.amap.instance.instance'
 local Token = require 'utils.token'

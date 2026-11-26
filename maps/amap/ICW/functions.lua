@@ -11,7 +11,6 @@ local WPT = require 'maps.amap.table'
 local Public = {}
 local main_tile_name = 'black-refined-concrete'
 local hazard_tile_name = 'hazard-concrete-right'
-local raise_event = script.raise_event
 
 local function validate_entity(entity)
     if not (entity and entity.valid) then
@@ -170,7 +169,6 @@ end
 ------------------------------------------------------------
 local function create_linked_chests(surface, area, wagon_unit_number)
     local chests = {}
-    local half_w = math.floor((area.right_bottom.x - area.left_top.x) / 2)
     -- 在车厢四角各放 1 个 linked-chest，共 4 个
     -- 上排 2 个为输入箱，下排 2 个为输出箱
     local positions = {
@@ -199,24 +197,6 @@ local function create_linked_chests(surface, area, wagon_unit_number)
     end
 
     return chests
-end
-
-------------------------------------------------------------
--- 创建商店（市场实体）
-------------------------------------------------------------
-local function create_market(surface, position)
-    local market =
-        surface.create_entity(
-        {
-            name = 'market',
-            position = position,
-            force = 'player',
-            create_build_effect_smoke = false
-        }
-    )
-    market.destructible = false
-    market.minable_flag = false
-    return market
 end
 
 ------------------------------------------------------------
@@ -417,7 +397,6 @@ function Public.spawn_train(surface, position, force)
     local icw = ICW.get()
 
     -- 预铺设铁轨
-    local rail_positions = {}
     for i = -5, 20 do
         local rail_pos = {x = position.x, y = position.y + i}
         surface.create_entity(

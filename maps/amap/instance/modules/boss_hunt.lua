@@ -10,6 +10,12 @@
 --   - normal/hard：Boss 定时召唤 2 只 small-biter/spitter
 --   - 难度设计：每次只改 2 条——场地 + 小虫召唤间隔
 --   - Boss 死亡 → victory；玩家死亡 → defeat；超时 → defeat
+-- 【模块档案】
+--   职责：副本玩法「Boss 讨伐」——闭场障碍物掩体下单挑强力 Boss，Boss 死亡即胜
+--   被谁 require：仅 maps/amap/dungeon.lua 裸 require（require 本身即注册动作，返回值无人引用）
+--   Public 暴露面：return M＝玩法 def（M.type='boss_hunt'＋difficulty_settings＋钩子函数），加载期 Instance.register(M.type, M) 注册进框架注册表；无对外函数
+--   框架钩子：on_surface_init / on_enter / on_tick / check_victory / on_entity_died / on_player_died / on_exit（由 instance.lua 定时与事件统一分发）
+--   状态存放：per-player 私有态全在 data.module_data（框架副本数据 WPT.get().dungeons[player_index] 链路，随 Global.register 落存盘）
 
 local Instance = require 'maps.amap.instance.instance'
 

@@ -15,6 +15,12 @@
 --
 -- position 字段：火箭起飞位置（position table）
 -- target 字段：可直接传 position table（如 {x=.., y=..}）
+-- 【模块档案】
+--   职责：副本玩法「躲避球」——场外固定点位定时向玩家当前位置发火箭，限时存活即胜
+--   被谁 require：仅 maps/amap/dungeon.lua 裸 require（require 本身即注册动作，返回值无人引用）
+--   Public 暴露面：return M＝玩法 def（M.type='dodgeball'＋difficulty_settings＋钩子函数），加载期 Instance.register(M.type, M) 注册进框架注册表；无对外函数
+--   框架钩子：on_surface_init / on_enter / on_tick / check_victory / on_entity_died / on_player_died / on_exit（由 instance.lua 定时与事件统一分发）
+--   状态存放：per-player 私有态全在 data.module_data（框架副本数据 WPT.get().dungeons[player_index] 链路，随 Global.register 落存盘）
 
 local Instance = require 'maps.amap.instance.instance'
 

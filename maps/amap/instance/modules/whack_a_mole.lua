@@ -29,6 +29,12 @@
 -- 倒计时说明：框架仅在 remaining>0 时调用 check_victory，因此这里给 data.time_limit
 -- 附加 3 秒（180 tick）宽限（参照 dodgeball.lua），玩法实际倒计时为 md.countdown_ticks，
 -- 保证 check_victory 在 remaining>0 窗口内当帧返回 victory/defeat，不会被框架 timeout 抢先判负。
+-- 【模块档案】
+--   职责：副本玩法「打地鼠」——纯 GUI 网格点冒鼠的洞得分（金鼠高分/空洞扣分），限时达标即胜
+--   被谁 require：仅 maps/amap/dungeon.lua 裸 require（require 本身即注册动作，返回值无人引用）
+--   Public 暴露面：return M＝玩法 def（M.type='whack_a_mole'＋difficulty_settings＋钩子函数），加载期 Instance.register(M.type, M) 注册进框架注册表；无对外函数
+--   框架钩子：on_surface_init / on_enter / on_exit / on_fast_tick / check_victory / on_gui_click（on_fast_tick＝框架每 5 tick 快档，驱动冒鼠与超时消失）
+--   状态存放：per-player 私有态全在 data.module_data（框架副本数据 WPT.get().dungeons[player_index] 链路，随 Global.register 落存盘）
 
 local Instance = require 'maps.amap.instance.instance'
 

@@ -22,6 +22,12 @@
 --   normal = 500 收入 / 21600 tick（6 分钟）/ 30 金币 / 8 块 / 1.5
 --   hard   = 1000 收入 / 25200 tick（7 分钟）/ 20 金币 / 6 块 / 2.0
 -- 奖励系数加成：提前完成每剩余 30 秒 +1%，上限 +15%（mult = 基础系数 + 加成）
+-- 【模块档案】
+--   职责：副本玩法「农场小馆」——限时种四阶作物收获攒钱，累计收入达标即胜
+--   被谁 require：仅 maps/amap/dungeon.lua 裸 require（require 本身即注册动作，返回值无人引用）
+--   Public 暴露面：return M＝玩法 def（M.type='farm'＋difficulty_settings＋钩子函数），加载期 Instance.register(M.type, M) 注册进框架注册表；无对外函数
+--   框架钩子：on_surface_init / on_enter / on_exit / on_tick / check_victory / on_gui_click（由 instance.lua 定时与事件统一分发）
+--   状态存放：per-player 私有态全在 data.module_data（框架副本数据 WPT.get().dungeons[player_index] 链路，随 Global.register 落存盘）
 
 local Instance = require 'maps.amap.instance.instance'
 

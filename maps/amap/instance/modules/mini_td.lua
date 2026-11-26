@@ -19,6 +19,13 @@
 --   easy   = 20 波
 --   normal = 25 波
 --   hard   = 30 波
+-- 【模块档案】
+--   职责：副本玩法「小小塔防」——守住中心商店抵御 20/25/30 波虫群，商店售塔与三级升级
+--   被谁 require：仅 maps/amap/dungeon.lua 裸 require（require 本身即注册动作，返回值无人引用）
+--   Public 暴露面：return M＝玩法 def（M.type='mini_td'＋difficulty_settings＋钩子函数），加载期 Instance.register(M.type, M) 注册进框架注册表；无对外函数
+--   框架钩子：on_surface_init / on_enter / on_tick / check_victory / on_entity_died / on_player_died / on_exit（由 instance.lua 定时与事件统一分发）
+--   独立事件注册：Event.add(on_market_item_purchased, ...)——处理商店里 nothing 类升级条目（子弹伤害/射速/每秒收益）
+--   状态存放：per-player 私有态全在 data.module_data（框架副本数据 WPT.get().dungeons[player_index] 链路，随 Global.register 落存盘）
 
 local Instance = require 'maps.amap.instance.instance'
 local Event = require 'utils.event'

@@ -16,6 +16,12 @@
 --   on_pre_player_mined_item - 挖矿扣币（不足回滚）
 --
 -- 不实现 check_victory：挖币玩法没有通关条件，靠时间限制
+-- 【模块档案】
+--   职责：副本玩法「挖币工厂」——建石墙/挖矿/回收物品换金币的休闲攒币玩法（无通关条件，时限结算）
+--   被谁 require：仅 maps/amap/dungeon.lua 裸 require（require 本身即注册动作，返回值无人引用）
+--   Public 暴露面：return M＝玩法 def（M.type='coin_mine'＋difficulty_settings＋钩子函数），加载期 Instance.register(M.type, M) 注册进框架注册表；无对外函数
+--   框架钩子：on_surface_init / on_enter / on_exit / on_tick / on_gui_click ＋ 建造与挖掘类（on_built_entity / on_robot_built_entity / on_player_mined_entity / on_pre_player_mined_item / on_robot_pre_mined）
+--   状态存放：不使用 module_data——只写框架字段 data.coins_earned / data.recycling_chest；延迟回调走 Token/Task
 
 local Token = require 'utils.token'
 local Task = require 'utils.task'

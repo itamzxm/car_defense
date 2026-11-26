@@ -26,6 +26,12 @@
 -- 注：框架 on_tick 每 60 tick（1 秒）调用一次。
 --     移动速度设计为「每 tick 走 1 格 × tick_divisor」，由于 tick=1s，
 --     tick_divisor=12 表示每 12 秒走 1 格（太慢）→ 改为每次 on_tick 直接走 N 格
+-- 【模块档案】
+--   职责：副本玩法「叠叠乐」——移动方块对齐落下，错位切边，叠到目标层数即胜
+--   被谁 require：仅 maps/amap/dungeon.lua 裸 require（require 本身即注册动作，返回值无人引用）
+--   Public 暴露面：return M＝玩法 def（M.type='stack'＋difficulty_settings＋钩子函数），加载期 Instance.register(M.type, M) 注册进框架注册表；无对外函数；文件尾另暴露测试全局 _STACK_TEST（供 RCON /c 直调内部纯逻辑，生产无副作用）
+--   框架钩子：on_surface_init / on_enter / on_exit / on_fast_tick / check_victory / on_gui_click（on_fast_tick＝框架每 5 tick 快档）
+--   状态存放：per-player 私有态全在 data.module_data（框架副本数据 WPT.get().dungeons[player_index] 链路，随 Global.register 落存盘）
 
 local Instance = require 'maps.amap.instance.instance'
 local Token = require 'utils.token'
