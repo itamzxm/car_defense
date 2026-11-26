@@ -1,3 +1,11 @@
+-- main.lua —— wave_defense 主控：on_nth_tick(30) 分频驱动波次调度（目标维护/生成/威胁记账/进化度/停滞组修复/
+--   世界10 联军波/超时对账），AI 命令失败经 on_ai_command_completed 走联军/敌军两套 regroup 重试。
+-- 加载位置：require 'modules.wave_defense.main'＝amap/main.lua（波次防线上电）。本文件 Public 为空表：
+--   全部逻辑由 30-tick 内部循环驱动，运行态经 WD table（modules.wave_defense.table）读写（闸1 动态白名单键）。
+-- 危险面：Token.register 3 发（delayed_squad_token 错峰小队 / cleanup_mission_task 组员清理 / kill_forces 联军到期）
+--   与事件注册 2 处（on_nth_tick(30, on_tick)、on_ai_command_completed）一发不可动；set_next_wave 威胁乘法链
+--   为判例敏感区（c554180/dd5870e），数值一发不动；9 处 find_entities_filtered 全部已限域
+--   （position+radius 10/20/30 或走廊分段 area，含 type/name/force 过滤）。
 local Event = require 'utils.event'
 local BiterHealthBooster = require 'maps.amap.biter_class'
 local enemy_arty = require 'maps.amap.enemy_arty'
@@ -20,18 +28,7 @@ local Token = require 'utils.token'
 local Task = require 'utils.task'
 local math_round = math.round
 
-local has_quality_mod = script.active_mods['quality'] ~= nil
 
-local function parse_unit_quality(unit_key)
-    if not has_quality_mod then
-        return unit_key, nil
-    end
-    local underscore_pos = string.find(unit_key, "_", 1, true)
-    if underscore_pos then
-        return string.sub(unit_key, 1, underscore_pos - 1), string.sub(unit_key, underscore_pos + 1)
-    end
-    return unit_key, nil
-end
 
 
 
@@ -92,16 +89,6 @@ local function is_closer(pos1, pos2, pos)
     return ((pos1.x - pos.x) ^ 2 + (pos1.y - pos.y) ^ 2) < ((pos2.x - pos.x) ^ 2 + (pos2.y - pos.y) ^ 2)
 end
 
-local function shuffle_distance(tbl, position)
-    local size = #tbl
-    for i = size, 1, -1 do
-        local rand = math_random(size)
-        if is_closer(tbl[i].position, tbl[rand].position, position) and i > rand then
-            tbl[i], tbl[rand] = tbl[rand], tbl[i]
-        end
-    end
-    return tbl
-end
 
 local function is_position_near(pos, old_pos)
     return pos.x == old_pos.x and pos.y == old_pos.y
@@ -149,6 +136,10 @@ local function remove_rocks(entity)
     end
 end
 
+-- fill_tiles 水体 tile 名单：每次调用内容不变（原为函数内逐调用重建），提为模块级只读常量（与 CORRIDOR_TYPES 同类）
+local WATER_TILE_NAMES = {'water', 'water-green', 'water-mud', 'water-shallow', 'deepwater',
+'deepwater-green', 'lava-hot','lava','ammoniacal-ocean','ammoniacal-ocean-2'
+}
 local function fill_tiles(entity, size)
     if not valid(entity) then
         return
@@ -156,13 +147,10 @@ local function fill_tiles(entity, size)
     local surface = entity.surface
     local radius = size or 10
     local pos = entity.position
-    local t = {'water', 'water-green', 'water-mud', 'water-shallow', 'deepwater',
-    'deepwater-green', 'lava-hot','lava','ammoniacal-ocean','ammoniacal-ocean-2'
-}
     local area = {{pos.x - radius, pos.y - radius}, {pos.x + radius, pos.y + radius}}
     local tiles = surface.find_tiles_filtered {
         area = area,
-        name = t
+        name = WATER_TILE_NAMES
     }
     if #tiles > 0 then
         -- 性能优化：批量一次 set_tiles。原实现逐 tile 调用（61×61 范围命中水域时可达
@@ -238,23 +226,10 @@ local function get_spawn_pos()
     return valid_position
 end
 
-local function is_unit_valid(biter)
-    local max_biter_age = WD.get('max_biter_age')
-    if not biter.entity then
-        -- game.print('no entity')
-        return false
-    end
-    if not biter.entity.valid then
-        -- game.print('not valid')
-        return false
-    end
-    if biter.spawn_tick + max_biter_age < game.tick then
-        -- game.print('too old')
-        return false
-    end
-    return true
-end
 
+--==============================================================================
+-- 活跃虫对账：valid/超时过滤＋威胁值合计（time_out_biters=60s 周期 / refresh_active_unit_threat=120s 周期入口）
+--==============================================================================
 local function process_active_biters(check_timeout)
     local active_biters = WD.get('active_biters')
     local max_biter_age = WD.get('max_biter_age')
@@ -437,29 +412,11 @@ local function can_units_spawn()
     return true
 end
 
-local function get_active_unit_groups_count()
-    local unit_groups = WD.get('unit_groups')
-    local count = 0
 
-    for k, g in pairs(unit_groups) do
-        if g.valid then
-            if #g.members > 0 then
-                count = count + 1
-            else
-                g.destroy()
-            end
-        else
-            unit_groups[k] = nil
-            local unit_group_last_command = WD.get('unit_group_last_command')
-            if unit_group_last_command[k] then
-                unit_group_last_command[k] = nil
-            end
-        end
-    end
-
-    return count
-end
-
+--==============================================================================
+-- 波次推进与威胁预算：wave_number+1 → Boss/科技解锁钩子 → 抽奖表 → 威胁增益乘法链（判例敏感区
+-- c554180/dd5870e，数值一发不动）→ 活跃虫对账 → 亡语溢出加成 → next_wave 排程
+--==============================================================================
 local function set_next_wave()
     local wave_number = WD.get('wave_number')
     local active_biter_count = WD.get('active_biter_count')
@@ -898,10 +855,6 @@ local function spawn_unit_group()
         return
     end
 
-    -- local max_active_unit_groups = WD.get('max_active_unit_groups')
-    -- if get_active_unit_groups_count() >= max_active_unit_groups then
-    --     return
-    -- end
     local surface_index = WD.get('surface_index')
 
     local surface = game.surfaces[surface_index]
@@ -1460,6 +1413,10 @@ local function check_group_positions()
     end
 end
 
+--==============================================================================
+-- 主循环分频（30 tick）：60 GUI/目标/生成 · 90 进化 · 120 停滞组 · 150/180 巢穴 worm · 1800 世界10 联军 ·
+-- 3600 超时对账 · 7200 威胁刷新 · 18000 任务簿清理
+--==============================================================================
 local function on_tick()
     local tick = game.tick
     local game_lost = WD.get('game_lost')
