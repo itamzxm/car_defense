@@ -156,8 +156,6 @@ local function water_dragon_ball(entity)
     local base_damage = 600
     local laser_damage_bonus = game.forces[entity.force.name].get_gun_speed_modifier('laser') + 1
     local damage = base_damage * laser_damage_bonus *2
-    local knockback_distance = 2
-    local water_radius = 2
 
     local health_regen = entity.max_health * 0.4
     if health_regen > 1000 then
@@ -197,10 +195,6 @@ local function water_dragon_ball(entity)
             force = entity.force.name
         })
 
-        local targets = surface.find_entities_filtered({
-            area = {{path_x - water_radius, path_y - water_radius}, {path_x + water_radius, path_y + water_radius}},
-            force = target_force
-        })
     end
 end
 
@@ -671,29 +665,6 @@ function Public.get(key)
     end
 end
 
---- Using this function can set a new value to an exist key or create a new key with value
----@param key <string>
----@param value <string/boolean>
-function Public.set(key, value)
-    if key and (value or value == false) then
-        this[key] = value
-        return this[key]
-    elseif key then
-        return this[key]
-    else
-        return this
-    end
-end
-
-function Public.if_boss(biter)
-    local unit_number = biter.unit_number
-    local boss = this.boss_units[unit_number]
-    if boss then
-       return true
-       else
-        return false
-    end
-end
 
 --- Use this function to reset the global table to it's init values.
 function Public.reset_table()
