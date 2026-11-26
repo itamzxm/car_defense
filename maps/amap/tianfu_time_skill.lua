@@ -876,6 +876,24 @@ local function wanlaotianlei(player, q_idx)
     return true
 end
 
+-- danmu_gongji 支持弹药名单：每次施法内容不变（含注释掉的 cluster-grenade 原样保留），提为模块级只读常量
+local supported_ammo = {
+                'firearm-magazine',
+                'piercing-rounds-magazine',
+                'uranium-rounds-magazine',
+                'shotgun-shell',
+                'piercing-shotgun-shell',
+                'rocket',
+                'explosive-rocket',
+                'flamethrower-ammo',
+                'cannon-shell',
+                'explosive-cannon-shell',
+                'uranium-cannon-shell',
+                'explosive-uranium-cannon-shell',
+                'artillery-shell',
+                'grenade',
+             --   'cluster-grenade'
+}
 local function danmu_gongji(player, q_idx)
     if check_tick(player, 'danmu_gongji') then
         if not player or not player.valid or not player.character then
@@ -895,23 +913,6 @@ local function danmu_gongji(player, q_idx)
             local character = player.character
             local ammo_inventory = character.get_inventory(defines.inventory.character_main)
             
-            local supported_ammo = {
-                'firearm-magazine',
-                'piercing-rounds-magazine',
-                'uranium-rounds-magazine',
-                'shotgun-shell',
-                'piercing-shotgun-shell',
-                'rocket',
-                'explosive-rocket',
-                'flamethrower-ammo',
-                'cannon-shell',
-                'explosive-cannon-shell',
-                'uranium-cannon-shell',
-                'explosive-uranium-cannon-shell',
-                'artillery-shell',
-                'grenade',
-             --   'cluster-grenade'
-            }
             
             local available_ammo = {}
             for _, ammo_name in pairs(supported_ammo) do
@@ -1000,21 +1001,22 @@ local function chongfengxianzhen(player, q_idx)
     return true
 end
 
+-- zhidanbing 胶囊名单：每次施法内容不变，提为模块级只读常量
+local capsule_items = {
+    'grenade',
+    'cluster-grenade',
+    'poison-capsule',
+    'slowdown-capsule',
+    'defender-capsule',
+    'distractor-capsule',
+    'destroyer-capsule'
+}
 local function zhidanbing(player, q_idx)
     if check_tick(player, 'zhidanbing') then
         if not player or not player.valid or not player.character or not player.character.valid then
             return false
         end
 
-        local capsule_items = {
-            'grenade',
-            'cluster-grenade',
-            'poison-capsule',
-            'slowdown-capsule',
-            'defender-capsule',
-            'distractor-capsule',
-            'destroyer-capsule'
-        }
 
         local available_capsules = {}
         for _, capsule_name in pairs(capsule_items) do
@@ -1818,11 +1820,12 @@ local function zhrm(player, q_idx)
     end
 end
 
+-- scmcc 采矿判定矿名：每次施法内容不变，提为模块级只读常量
+local ores = { 'iron-ore', 'copper-ore', 'stone', 'coal' }
 local function scmcc(player, q_idx)
     if check_tick(player, 'scmcc') then
         local main_table = WPT.get()
         if main_table.tank[player.index] and main_table.tank[player.index].valid then
-            local ores = { 'iron-ore', 'copper-ore', 'stone', 'coal' }
             local rpg_t = rpgtable.get('rpg_t')
             if not rpg_t[player.index] then
                 return
@@ -2865,6 +2868,8 @@ local function xxzb(player, q_idx)
     end
 end
 
+-- juemuren 复活虫名单：每次施法内容不变，提为模块级只读常量（与 DUODUO_ENEMY_POOL 同池语义，独立常量避免耦合）
+local biter_names = {'small-biter', 'small-spitter', 'medium-biter', 'medium-spitter', 'big-biter', 'big-spitter', 'behemoth-biter', 'behemoth-spitter'}
 local function juemuren(player, q_idx)
     if check_tick(player, 'juemuren') then
         local main_table = WPT.get()
@@ -2898,7 +2903,6 @@ local function juemuren(player, q_idx)
         local magicka = rpg_t[player.index].magicka or 0
         local damage_on_death = magicka * 0.2 * COEFF_LOW[q_idx]
         
-        local biter_names = {'small-biter', 'small-spitter', 'medium-biter', 'medium-spitter', 'big-biter', 'big-spitter', 'behemoth-biter', 'behemoth-spitter'}
         local selected_biter_name = biter_names[math.random(1, #biter_names)]
         
         local revived_unit = player.physical_surface.create_entity {
@@ -3582,9 +3586,10 @@ local function dutu(player, q_idx)
     return true
 end
  
+-- wxs 修复目标类型名单：每次施法内容不变，提为模块级只读常量
+local player_build_types = { 'wall', 'ammo-turret', 'fluid-turret', 'electric-turret', 'electric-pole', 'gate' }
 local function wxs(player, q_idx)
     if check_tick(player, 'wxs') then
-        local player_build_types = { 'wall', 'ammo-turret', 'fluid-turret', 'electric-turret', 'electric-pole', 'gate' }
         local position = player.physical_position
         local entities = player.physical_surface.find_entities_filtered({
             type = player_build_types,
@@ -6188,6 +6193,13 @@ Public.danmu_gongji = danmu_gongji
 -- 核弹支援天赋：活力大于1200时，血量低于50%召唤2个核弹轰炸
 
 -- 工程车天赋：每10秒依次获得1个物品
+-- gongchengche 物品序列：每次施法内容不变（原为函数内逐调用重建），提为模块级只读常量
+local item_sequence = {
+    'boiler', 'steam-engine', 'electric-mining-drill', 'steel-furnace',
+    'medium-electric-pole', 'inserter', 'assembling-machine-2', 'pumpjack',
+    'oil-refinery', 'chemical-plant', 'storage-chest', 'roboport',
+    'construction-robot', 'logistic-robot', 'requester-chest', 'passive-provider-chest'
+}
 local function gongchengche(player, q_idx)
     if check_tick(player, 'gongchengche') then
 
@@ -6198,12 +6210,6 @@ local function gongchengche(player, q_idx)
         end
         
         -- 物品序列
-        local item_sequence = {
-            'boiler', 'steam-engine', 'electric-mining-drill', 'steel-furnace',
-            'medium-electric-pole', 'inserter', 'assembling-machine-2', 'pumpjack',
-            'oil-refinery', 'chemical-plant', 'storage-chest', 'roboport',
-            'construction-robot', 'logistic-robot', 'requester-chest', 'passive-provider-chest'
-        }
         
         
         if not this.gongchengche_index[player.index] then
