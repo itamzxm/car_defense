@@ -4,6 +4,14 @@ local Timestamp = require 'utils.timestamp'
 local Server = require 'utils.server'
 local Color = require 'utils.color_presets'
 
+-- 聊天机器人＋信任命令：聊天关键词应答（brain/links 表）＋ /trust、/untrust 命令＋ admin 命令广播。
+-- 加载位置：control.lua require（唯一）。无 Token/Global 注册。
+-- 危险面：
+--   * /trust、/untrust 直写 session_data 的 trusted 表（持久存档面，poll/config/player_list 多处消费）；
+--     服务器控制台（game.player 为空）也可执行。
+--   * on_console_command 把 admin 的 editor/silent-command/sc/debug 命令与参数原文广播给其他 admin
+--     并回显 stdout——审计通道，勿在此改过滤语义。
+--   * 事件注册在文件尾 2 处：on_console_chat（应答）／on_console_command（广播）。
 local font_color = Color.warning
 local font = 'default-game'
 local format = string.format
@@ -49,6 +57,7 @@ local links = {
 
 
 
+-- /trust /untrust：写 session trusted 表并广播；两个命令都兼容服务器控制台调用
 commands.add_command(
     'trust',
     'Promotes a player to trusted!',
@@ -149,6 +158,7 @@ commands.add_command(
     end
 )
 
+-- 关键词应答：按空白分词，命中 links 词→整组回复后返回；admin 不参与应答
 local function process_bot_answers(event)
     local player = game.players[event.player_index]
     if player.admin then

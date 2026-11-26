@@ -1,3 +1,12 @@
+-- 投票系统（comfy 上游移植件，深改前对照上游 comfy 同名模块；本图沿用自有 Gui 事件体系）。
+-- 职责：顶栏 speaker 按钮进出投票框、浏览/创建/编辑投票、到期检测广播、Discord 推送。
+-- 加载位置：control.lua、utils/top_button_order.lua（读 Class.main_button_name 排序顶栏）。
+-- 危险面：
+--   * 无 Token.register。Global.register 五键：polls（含遗留 boolean 字段 polls.running，勿删，见回调内注释）、
+--     polls_counter、no_notify_players、player_poll_index、player_create_poll_data；
+--     running_polls 为纯内存重建列表（不持久化，on_load 时从 polls 重建）。
+--   * 事件：join/created 挂顶栏按钮；Event.on_nth_tick(60, tick)——60 tick 轮询做到期出列＋广播＋按钮禁用。
+--   * 对外接口：Class.poll／Class.poll_result／Class.send_poll_result_to_discord（服务器侧命令调用）。
 local Gui = require 'utils.gui'
 local Global = require 'utils.global'
 local Event = require 'utils.event'
@@ -11,6 +20,7 @@ local Class = {}
 
 local insert = table.insert
 
+-- 时长参数：默认 300s，滑条步进 15s 上限 3600s；滑条值 0＝无限期（end_tick=-1 哨兵）
 local default_poll_duration = 300 * 60 -- in ticks
 local duration_max = 3600 -- in seconds
 local duration_step = 15 -- in seconds
@@ -84,6 +94,7 @@ local create_poll_edit_name = Gui.uid_name()
 local create_poll_confirm_name = Gui.uid_name()
 local create_poll_delete_name = Gui.uid_name()
 
+-- 自增 id：polls_counter 用单元素表是为了 Global.register 引用同步
 local function poll_id()
     local count = polls_counter[1] + 1
     polls_counter[1] = count
@@ -112,6 +123,7 @@ local function apply_button_style(button)
     button_style.right_padding = 2
 end
 
+-- 剩余时间渲染：无限期返回 true；过期返回 false（调用方据此禁用投票按钮）
 local function do_remaining_time(poll, remaining_time_label)
     local end_tick = poll.end_tick
     if end_tick == -1 then
@@ -130,6 +142,7 @@ local function do_remaining_time(poll, remaining_time_label)
     end
 end
 
+-- 结果串接后推 Discord（创建票时即推一次）
 local function send_poll_result_to_discord(poll)
     local result = {'Poll #', poll.id}
 
@@ -311,6 +324,7 @@ local function update_poll_viewer(data)
     redraw_poll_viewer_content(data)
 end
 
+-- 投票主框：◀▶ 翻页（右键跳 5 页/shift 跳端点，见 do_direction）；创建按钮按 trusted/admin/poll_trusted 准入
 local function draw_main_frame(left, player)
     local trusted = session.get_trusted_table()
     local frame =
@@ -661,6 +675,7 @@ local function show_new_poll(poll_data)
     end
 end
 
+-- 创建：问题/答案非空白校验；插入 polls＋running_polls 并广播
 local function create_poll(event)
     local player = event.player
     local data = Gui.get_data(event.element)
@@ -741,6 +756,7 @@ local function update_vote(answer, direction)
     return tostring(count)
 end
 
+-- 投票：poll_vote_trusted 开启时仅 trusted/admin 可投；一人一票、可改投（旧票计数回退）
 local function vote(event)
     local player_index = event.player_index
     local player = game.get_player(player_index)
@@ -825,6 +841,7 @@ local function player_joined(event)
     end
 end
 
+-- 60 tick 轮询：刷新打开中的框剩余时间、清无效草稿引用；到期票出列广播并落 finished 标记
 local function tick()
     for _, p in pairs(game.players) do
         local frame = p.gui.left[main_frame_name]
@@ -1348,6 +1365,7 @@ function Class.validate(data)
     return true
 end
 
+-- 服务器编程接口：validate→建票→广播（控制台调用记 <server>）
 function Class.poll(data)
     local suc, error = Class.validate(data)
     if not suc then

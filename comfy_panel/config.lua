@@ -1,3 +1,13 @@
+-- Config tab：服务器开关面板（每个开关一段 dispatch 函数，switch 'left'=ON）。
+-- 加载位置：control.lua、comfy_panel/poll.lua（读 gui_config 的两个 poll 开关）。
+-- 危险面：
+--   * build_config_gui_token＝tab 'Config' 绘制 token（Token 序敏感，勿移动注册位置）。
+--   * Global.register(this)：gui_config.spaghett/poll_trusted/poll_vote_trusted——poll 模块经 Config.get 消费。
+--   * on_gui_switch_state_changed 单点分发 4 张表：functions／poll_function／antigrief_functions／
+--     fortress_functions（上游山堡/bb 遗留，is_loaded 守卫，本图未加载即跳过）。
+--   * on_force_created 重放 spaghett 禁科技；on_built_entity/on_robot_built_entity（无 filters）拦截黑名单物流建筑。
+--   * 跨模块写：storage.auto_hotbar_enabled、storage.bb_settings 为他模块 storage 字段，本文件只读写不持有；
+--     Antigrief.enabled 开关回调已废除不消费它，但 trust_connected_players 仍读它批量翻转 session trusted 表。
 local Antigrief = require 'antigrief'
 local Event = require 'utils.event'
 local Color = require 'utils.color_presets'
@@ -50,6 +60,7 @@ local function get_actor(event, prefix, msg, admins_only)
     end
 end
 
+-- spaghett 模式：黑名单 3 种物流供箱禁放——玩家手里弹回/机器人货舱退回＋飞字提示
 local function spaghett_deny_building(event)
     local spaghett = this.gui_config.spaghett
     if not spaghett.enabled then
@@ -82,6 +93,7 @@ local function spaghett_deny_building(event)
     entity.destroy()
 end
 
+-- 开＝全员禁 logistic-system 并记录哪些 force 已研究（undo 表）；关＝恢复启用并还原已研究状态
 local function spaghett()
     local spaghetti = this.gui_config.spaghett
     if spaghetti.enabled then
@@ -103,6 +115,7 @@ local function spaghett()
     end
 end
 
+-- 依 Antigrief.enabled 批量翻转在线玩家 trusted 标记（session 存档面）——面板开关的真实副作用
 local function trust_connected_players()
     local trust = SessionData.get_trusted_table()
     local AG = Antigrief.get()
@@ -118,6 +131,7 @@ local function trust_connected_players()
     end
 end
 
+-- 开关分发表（元素名→处理函数；'left'=ON）。poll/antigrief/fortress 表同理按功能分组
 local functions = {
     ['comfy_panel_bottom_location'] = function(event)
         local player = game.get_player(event.player_index)
@@ -260,6 +274,7 @@ local antigrief_functions = {
     end
 }
 
+-- 上游山堡/bb 专用开关：is_loaded 守卫，本图未加载对应模块即整段跳过（仅面板兼容保留）
 local fortress_functions = {
     ['comfy_panel_disable_fullness'] = function(event)
         local Fullness = is_loaded('modules.check_fullness')
@@ -357,6 +372,7 @@ local fortress_functions = {
     end
 }
 
+-- 五列开关行构造：ON/OFF 标签＋switch＋主/副说明
 local function add_switch(element, switch_state, name, description_main, description)
     local t = element.add({type = 'table', column_count = 5})
     local on_label = t.add({type = 'label', caption = 'ON'})
@@ -388,6 +404,7 @@ local function add_switch(element, switch_state, name, description_main, descrip
     return switch
 end
 
+-- tab 绘制：按身份分段（玩家区/管理员区/可选模块区）；switch 初值回读各处真实状态
 local function build_config_gui(data)
     local player = data.player
     local frame = data.frame
@@ -748,8 +765,10 @@ local function build_config_gui(data)
     end
 end
 
+-- Token 序敏感：勿移动注册位置（其后 func_token 全体移位）
 local build_config_gui_token = Token.register(build_config_gui)
 
+-- 单点分发：依次查 functions/antigrief/fortress/poll 四张表，命中即返回
 local function on_gui_switch_state_changed(event)
     local player = game.players[event.player_index]
     if not (player and player.valid) then
@@ -796,6 +815,7 @@ local function on_gui_switch_state_changed(event)
     end
 end
 
+-- 新阵营入场即重放 spaghett（防新建 force 绕过禁科技）
 local function on_force_created()
     spaghett()
 end

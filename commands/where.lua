@@ -1,4 +1,10 @@
 -- simply use /where ::LuaPlayerName to locate them
+-- /where 定位玩家＋迷你相机组件：player_list 点名字、/where 命令都复用 Public.create_mini_camera_gui。
+-- 加载位置：commands.lua、comfy_panel/player_list.lua。
+-- 危险面：
+--   * Global.register(this).players[player_index]={target_player,camera_frame}——持有 LuaPlayer/LuaElement
+--     引用，任一侧失效即清；无人用相机时 on_nth_tick(2) 仍空转遍历该表（高频轮询，players 应保持空表）。
+-- simply use /where ::LuaPlayerName to locate them
 
 local Color = require 'utils.color_presets'
 local Event = require 'utils.event'
@@ -147,6 +153,7 @@ commands.add_command(
     end
 )
 
+-- 2-tick 高频轮询：相机跟随目标物理位置/表面；任一侧失效或相机框销毁即清数据出轮询
 local function on_nth_tick()
     for p, data in pairs(this.players) do
         if data and data.target_player and data.target_player.valid then

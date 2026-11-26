@@ -9,6 +9,18 @@ if admin = true, then tab is visible only for admins (usable for map-specific se
 draw_map_scores would be a function with the player and the frame as arguments
 
 ]]
+-- comfy 面板框架本体（移植件，深改前对照上游 comfy 同名模块）。
+-- 职责：顶栏入口按钮＋comfy_panel 主框（tabbed_pane）＋tab 注册表 main_gui_tabs（load 期注入）。
+-- 加载位置：被 control.lua、全部 comfy_panel/* tab 模块、modules/map_info、modules/rpg/gui、
+--   maps/amap/ic/gui、utils/datastore/server_ups require——必须先于 tab 模块加载，
+--   tab 模块在 load 期调 Public.add_tab_to_gui 注册（重名 error）。
+-- 危险面：
+--   * Token 消费点：comfy_panel_refresh_active_tab 以 Token.get(tab.id) 调各 tab 的绘制函数，
+--     tab.id 全部来自别处 Token.register（score/config/admin/player_list/group 各一枚）——Token 序敏感。
+--   * 事件注册在文件尾 4 处 Event.add：join/created 挂顶栏按钮；on_gui_click 兼管开合面板＋切 tab 刷新；
+--     on_gui_closed 兜 ESC 关闭。
+--   * screen_elements（screen_to_bypass）：登记切面板时不隐藏的全屏 GUI（bottom_frame/ups 标签用）。
+--   * clear_left_gui 是「隐藏非销毁」：关面板时 restore_left_gui/restore_screen_gui 必须成对回滚。
 local Event = require 'utils.event'
 local Server = require 'utils.server'
 local SpamProtection = require 'utils.spam_protection'
@@ -38,10 +50,12 @@ local function tab_caption(name)
     return name
 end
 
+-- 允许玩家在界面设置里隐藏顶栏鱼按钮（引擎原生可见性开关）
 Gui.allow_player_to_toggle_top_element_visibility('comfy_panel_top_button')
 
 --- This adds the given gui to the main gui.
 ---@param tbl
+-- tab 注册入口（load 期调用）：admin=true 仅管理员可见；only_server_sided 需服务器在线时间（单机无此 tab）；重名 error
 function Public.add_tab_to_gui(tbl)
     if not tbl then
         return
@@ -62,6 +76,7 @@ function Public.add_tab_to_gui(tbl)
     end
 end
 
+-- 全屏 GUI 白名单：登记的元素不被 clear/restore_screen_gui 隐藏（bottom_frame/ups 标签用）
 function Public.screen_to_bypass(elem)
     screen_elements[elem] = true
     return screen_elements
@@ -115,6 +130,7 @@ function Public.comfy_panel_get_active_frame(player)
     return player.gui.left.comfy_panel.tabbed_pane.tabs[player.gui.left.comfy_panel.tabbed_pane.selected_tab_index].content
 end
 
+-- Token 消费点：tab.id 是各 tab 模块 Token.register 的返回值——Token 序敏感，勿重排各模块注册
 function Public.comfy_panel_refresh_active_tab(player)
     local frame = Public.comfy_panel_get_active_frame(player)
     if not frame then
@@ -147,6 +163,7 @@ local function top_button(player)
     Gui.add_top_element(player, {type = 'sprite-button', name = 'comfy_panel_top_button', sprite = 'item/raw-fish'})
 end
 
+-- 主框构建：隐藏 left GUI→建 comfy_panel 框（标题栏/关闭钮/tabbed_pane）→按注册表三态准入建 tab→刷新首 tab 内容
 local function main_frame(player)
     local tabs = main_gui_tabs
     Public.comfy_panel_clear_left_gui(player)
@@ -227,6 +244,7 @@ local function main_frame(player)
     Public.comfy_panel_refresh_active_tab(player)
 end
 
+-- 外部直达：先建主框再选中指定 tab（供命令/其他模块跳转）
 function Public.comfy_panel_call_tab(player, name)
     main_frame(player)
     local tabbed_pane = player.gui.left.comfy_panel.tabbed_pane
@@ -242,6 +260,7 @@ local function on_player_joined_game(event)
     top_button(game.players[event.player_index])
 end
 
+-- 一石三鸟：顶栏按钮开合面板、右上角关闭钮、tab 切换时刷新当前 tab
 local function on_gui_click(event)
     local element = event.element
     if not element or not element.valid then

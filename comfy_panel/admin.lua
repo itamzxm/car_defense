@@ -1,4 +1,16 @@
 --antigrief things made by mewmew
+-- Admin tab：管理员面板（监禁/传送/惩罚/阵营操作＋antigrief 历史检索＋mini 相机）。
+-- 加载位置：control.lua require（唯一）。
+-- 危险面：
+--   * create_admin_panel_token＝tab 'Admin' 绘制 token（Token 序敏感，勿移动注册位置）。
+--   * 本文件无 Global.register，但直写裸 storage 字段 admin_panel_selected_player_index／
+--     admin_panel_selected_history_index（[player_name]=下拉索引，随存档持久化）。
+--   * 数据源＝Antigrief.get() 的 8 张 history 表，字段名与 antigrief.lua 的 this 严格对齐；
+--     antigrief 事件注册已停用，运行中仅 Public.insert_into_capsule_history（RPG 施法）继续写入。
+--   * filters 存量冻结提示：全库 13 处 Event.add 第三参 filters（3 处 on_entity_damaged＋
+--     10 处 mined_entity）是冻结面，不许增删改；本面板的检索逻辑不依赖 filters 变动。
+--   * enemy 会把玩家移入自建 'enemy_players' 阵营（ally 拉回 player 阵营）。
+--antigrief things made by mewmew
 
 local Event = require 'utils.event'
 local Jailed = require 'utils.datastore.jail_data'
@@ -29,6 +41,7 @@ local function admin_only_message(str)
     end
 end
 
+-- 监禁/释放：目标不能是自己；实际动作走 Jailed.try_ul_data（session 存档面）
 local function jail(player, source_player)
     if player.name == source_player.name then
         return player.print("You can't select yourself!", {r = 1, g = 0.5, b = 0.1})
@@ -49,6 +62,7 @@ local bring_player_messages = {
     'What are you up to?'
 }
 
+-- 传送类：物理坐标找空位落点；目标在载具内拒绝传送
 local function bring_player(player, source_player)
     if player.name == source_player.name then
         return player.print("You can't select yourself!", {r = 1, g = 0.5, b = 0.1})
@@ -82,6 +96,7 @@ local function go_to_player(player, source_player)
     end
 end
 
+-- 惩罚玩具：spank 扣 5 血、damage 扣 125 血；先 damage(1) 触发引擎伤害流程再扣血
 local function spank(player, source_player)
     if player.name == source_player.name then
         return player.print("You can't select yourself!", {r = 1, g = 0.5, b = 0.1})
@@ -136,6 +151,7 @@ local enemy_messages = {
     'Shoot on sight!',
     'Wanted dead or alive!'
 }
+-- 敌对化：建/复用 'enemy_players' 阵营移入（ally 拉回 player 阵营）
 local function enemy(player, source_player)
     if player.name == source_player.name then
         return player.print("You can't select yourself!", {r = 1, g = 0.5, b = 0.1})
@@ -157,6 +173,7 @@ local function ally(player, source_player)
     admin_only_message(source_player.name .. ' made ' .. player.name .. ' our ally')
 end
 
+-- 全局操作：炸光全局播音扬声器／清全表面幽灵蓝图
 local function turn_off_global_speakers(player)
     local counter = 0
     for _, surface in pairs(game.surfaces) do
@@ -198,6 +215,7 @@ local function delete_all_blueprints(player)
     admin_only_message(player.name .. ' has cleared all blueprints.')
 end
 
+-- mini 相机：由 caption 协议串（含 surface:N 与 x:/y:）驱动
 local function create_mini_camera_gui(player, caption, position, surface)
     if player.gui.center['mini_camera'] then
         player.gui.center['mini_camera'].destroy()
@@ -247,6 +265,7 @@ local function contains_text(key, value, search_text)
     return true
 end
 
+-- 历史检索：倒序渲染（最新在上）；指定玩家时按名过滤；搜索词含 '[' 直接判不匹配
 local function draw_events(data)
     local frame = data.frame
     local antigrief = data.antigrief
@@ -375,6 +394,7 @@ local function text_changed(event)
     draw_events(data)
 end
 
+-- 面板构建：玩家下拉＋九动作钮＋全局操作＋历史类别下拉＋搜索框
 local function create_admin_panel(data)
     local player = data.player
     local frame = data.frame
@@ -576,6 +596,7 @@ local function create_admin_panel(data)
     draw_events(datas)
 end
 
+-- Token 序敏感：勿移动注册位置（其后 func_token 全体移位）
 local create_admin_panel_token = Token.register(create_admin_panel)
 
 local admin_functions = {
@@ -664,6 +685,7 @@ local function get_position_from_string(str)
     return position
 end
 
+-- 点击路由：动作钮查 admin_functions／admin_global_functions；caption 可解析出坐标即开 mini 相机
 local function on_gui_click(event)
     local element = event.element
     if not element or not element.valid then
@@ -746,6 +768,7 @@ local function on_gui_click(event)
     create_mini_camera_gui(player, element.caption, position, surface)
 end
 
+-- 下拉选择写回 storage（跨会话记忆），并整面板重建
 local function on_gui_selection_state_changed(event)
     local element = event.element
     if not element or not element.valid then

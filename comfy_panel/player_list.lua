@@ -12,6 +12,16 @@ to your scenario control.lua.
 
 Minor changes by ~~~Gerkiz~~~
 --]]
+-- Players tab：玩家列表（在线时长/总数、RPG 等级、rank 图标、poke 玩具）。
+-- 加载位置：control.lua、maps/amap/main.lua（后者调 Public.rpg_enabled(true)/show_roles_in_list(true)
+--   开启 RPG 列与角色标记列）。
+-- 危险面：
+--   * player_list_show_token＝tab 'Players' 绘制 token（Token 序敏感，勿移动注册位置）。
+--   * Global.register(this)：player_list.{last_poke_tick,pokes,sorting_method}（[player_index] 键）、
+--     rpg_enabled、show_roles_in_list——join 时初始化，勿改键形态。
+--   * RPG 等级读 modules/rpg/table 的 get_value_from_player（存档敏感面）。
+--   * 事件尾注册：join/left 全员刷新已开面板；on_gui_click 兼管表头排序、点名字开 Where 相机、
+--     poke（last_poke_tick＋300 tick 冷却）。
 local Event = require 'utils.event'
 local Where = require 'commands.where'
 local Session = require 'utils.datastore.session_data'
@@ -184,6 +194,7 @@ local pokemessages = {
     'a genetic blueprint of a Japanese teen idol'
 }
 
+-- tick→时长文本：216000 tick=1h、5184000 tick=1d；1h 内只显示分钟，1d 内小时＋分钟，以上按天
 local function get_formatted_playtime(x)
     if x < 5184000 then
         local y = x / 216000
@@ -244,6 +255,7 @@ local function get_formatted_playtime(x)
     end
 end
 
+-- rank 图标：session 总秒数/3600→小时；每 240 分钟升 1 级，封顶 60 级（ranks 表）
 local function get_rank(player)
     local play_table = Session.get_session_table()
     local t = 0
@@ -332,6 +344,7 @@ local function get_rank(player)
     return ranks[m]
 end
 
+-- 排序比较器：注意 pokes_asc 实为降序（上游命名与实现相反，保持原行为勿顺手"修"）
 local comparators = {
     ['pokes_asc'] = function(a, b)
         return a.pokes > b.pokes
@@ -369,6 +382,7 @@ local function get_comparator(sort_by)
     return comparators[sort_by]
 end
 
+-- 组装行数据：rpg_enabled 时加 RPG 等级列（读 modules/rpg/table）
 local function get_sorted_list(sort_by)
     local play_table = Session.get_session_table()
     local player_list = {}
@@ -408,6 +422,7 @@ local function get_sorted_list(sort_by)
     return player_list
 end
 
+-- tab 绘制：rpg_enabled 决定 6/5 列两套表头与列宽；排序缺省 total_time_played_desc
 local function player_list_show(data)
     local player = data.player
     local frame = data.frame
@@ -717,8 +732,10 @@ local function player_list_show(data)
     end
 end
 
+-- Token 序敏感：勿移动注册位置（其后 func_token 全体移位）
 local player_list_show_token = Token.register(player_list_show)
 
+-- 点击路由：表头 header_N 翻转排序；纯数字 element.name＝玩家名标签（开 Where 相机）；poke_player_*＝戳人
 local function on_gui_click(event)
     local element = event.element
     if not element or not element.valid then
@@ -878,6 +895,7 @@ local function on_gui_click(event)
     end
 end
 
+-- 全员刷新已开的 Players tab（join/left 触发）
 local function refresh()
     for _, player in pairs(game.connected_players) do
         local frame = Tabs.comfy_panel_get_active_frame(player)

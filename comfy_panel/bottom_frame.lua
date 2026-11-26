@@ -1,3 +1,13 @@
+-- 底部快捷条框架：可搬移的 bottom 按钮条（清尸按钮＋自定义按钮槽）。
+-- 加载位置：comfy_panel/config.lua（开关回读）、maps/amap/main.lua（activate_custom_buttons(true) 启用）、
+--   modules/autostash.lua（向按钮槽注入 sprite/tooltip）。
+-- 危险面：
+--   * 无 Token。Global.register(this)：players[player_index]={above,portable,bottom_state}、
+--     activate_custom_buttons、bottom_quickbar_button[player_index]={name,frame}——
+--     bottom_quickbar_button 又被上游约定兼放全局 .sprite/.tooltip 字段（autostash 注入，建框时读）。
+--   * 5 处 Event.add：join/分辨率/缩放/重建时 set_location（activate_custom_buttons 才生效）；
+--     pre_left_game 清数据并销框。
+--   * screen_to_bypass(bottom_guis_frame)：切 comfy 面板时不隐藏本框；Public.bottom_guis_frame 导出框名。
 local Misc = require 'commands.misc'
 local Event = require 'utils.event'
 local Global = require 'utils.global'
@@ -83,6 +93,7 @@ local function destroy_frame(player)
     end
 end
 
+-- 建框：清尸按钮＋自定义按钮槽（sprite/tooltip 读全局注入字段，autostash 会写）
 local function create_frame(player, alignment, location, portable)
     local gui = player.gui
     local frame = gui.screen[bottom_guis_frame]
@@ -143,6 +154,7 @@ local function create_frame(player, alignment, location, portable)
     return frame
 end
 
+-- 像素定位魔法数：相对屏幕中线/快捷栏的偏移×display_scale；above＝横排悬浮于快捷栏上方
 local function set_location(player, state)
     local data = Public.get_player_data(player)
     local alignment = 'vertical'
@@ -261,6 +273,7 @@ Event.add(
     end
 )
 
+-- 对外导出：框名与 set_location（config 面板三个位置开关调用）
 Public.bottom_guis_frame = bottom_guis_frame
 Public.set_location = set_location
 ComfyGui.screen_to_bypass(bottom_guis_frame)

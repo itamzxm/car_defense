@@ -1,3 +1,12 @@
+-- 杂项管理员命令：spaghetti／generate_map／dump_layout／creative／delete-uncharted-chunks／
+--   clear-corpses／coins。危险命令普遍有 are_you_sure 二次确认门闩。
+-- 加载位置：commands.lua（control.lua 拉起）；bottom_frame 清尸按钮复用 Public.clear_corpses。
+-- 危险面：
+--   * Global.register(this)：creative/spaghetti 开关＋are_you_sure 门闩（Event.on_init 播种默认值，
+--     读档走 Global 恢复）；players[player_index]=true 记 creative 已发物品防重复。
+--   * this 里的 activate_custom_buttons/bottom_right/bottom_quickbar_button 为上游残留字段，
+--     现行由 comfy_panel/bottom_frame.lua 持有同名状态，本文件不消费。
+--   * /creative 调 Modifiers.get_table()，player_modifiers 无此函数——调用即报错（存量坑，命令不可用）。
 local Session = require 'utils.datastore.session_data'
 local Modifiers = require 'player_modifiers'
 local Server = require 'utils.server'
@@ -343,6 +352,7 @@ commands.add_command(
     end
 )
 
+-- 清尸：GUI 按钮调用带 cmd.player（固定 50 格半径）；聊天命令取参数（≤500）
 local function clear_corpses(cmd)
     local player
     local trusted = Session.get_trusted_table()

@@ -1,4 +1,13 @@
 --scoreboard by mewmew
+-- Scoreboard tab：玩家记分板（击杀/死亡/建造/挖掘四维计数＋表头点击排序）。
+-- 加载位置：control.lua 与 maps/amap/settle_screen.lua（消费 get_table/reset_tbl/init_player_table）。
+-- 危险面：
+--   * show_score_token＝tab 'Scoreboard' 绘制 token（comfy tab 体系消费，Token 序敏感，勿移动注册位置）。
+--   * Global.register(this)：score_table[force_name][player_name]={built,deaths,killscore,mined}、
+--     sort_by[player_name]={method,column}——settle_screen 结算读取。
+--   * 事件注册在文件尾：on_player_mined_entity 带 12 类 filters 第三参——「filters 存量冻结面
+--     （全库 13 处，3 处 on_entity_damaged＋10 处 mined_entity），不许增删」；其余事件无 filters，判定在回调内做。
+--scoreboard by mewmew
 
 local Event = require 'utils.event'
 local Global = require 'utils.global'
@@ -69,6 +78,7 @@ function Public.init_player_table(player, reset)
     end
 end
 
+-- 分数快照：只取当前在线的同阵营玩家
 local function get_score_list(force)
     local score_force = this.score_table[force]
     local score_list = {}
@@ -103,6 +113,7 @@ local function get_sorted_list(method, column_name, score_list)
     return score_list
 end
 
+-- 全阵营 biter 总击杀：直读引擎 kill_count_statistics（8 种虫族硬编码求和）
 local biters = {
     'small-biter',
     'medium-biter',
@@ -142,6 +153,7 @@ local function add_global_stats(frame, player)
 
 end
 
+-- tab 绘制：全局统计（火箭/杀虫总数）→表头（含排序箭头）→滚动分数列表
 local function show_score(data)
     local player = data.player
     local frame = data.frame
@@ -259,6 +271,7 @@ local function refresh_score_full()
     end
 end
 
+-- join 时初始化 sort_by 默认值——show_score 假定该键已存在
 local function on_player_joined_game(event)
     local player = game.players[event.player_index]
     Public.init_player_table(player)
@@ -322,6 +335,7 @@ local function on_rocket_launched()
     refresh_score_full()
 end
 
+-- 击杀得分表（魔法数值人工定档）：character=1000 最高；虫巢 200；炮塔按强度 50~300
 local entity_score_values = {
     ['behemoth-biter'] = 100,
     ['behemoth-spitter'] = 100,
@@ -343,6 +357,7 @@ local entity_score_values = {
     ['flamethrower-turret'] = 300
 }
 
+-- 加害者→受奖玩家提取：列车聚合全部乘客，载具取司机/乘客
 local function train_type_cause(event)
     local players = {}
     if event.cause.train.passengers then
@@ -353,6 +368,7 @@ local function train_type_cause(event)
     return players
 end
 
+-- 死亡归属表：按 event.cause.type 找受奖玩家；同阵营/无 cause 不计分
 local kill_causes = {
     ['character'] = function(event)
         if not event.cause.player then
@@ -461,6 +477,7 @@ local function on_built_entity(event)
   score.built_entities = 1 + (score.built_entities or 0)
 end
 
+-- 注册 Scoreboard tab；下一行 on_player_mined_entity 的 12 类 filters 为冻结面（全库 13 处存量，不许增删）
 Tabs.add_tab_to_gui({name = module_name, id = show_score_token, admin = false})
 
 Event.add(defines.events.on_player_mined_entity, on_player_mined_entity,{

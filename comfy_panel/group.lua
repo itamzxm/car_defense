@@ -1,4 +1,13 @@
 -- this script adds a group button to create groups for your players --
+-- Groups tab：玩家自建群组（加入/退出/删除）＋聊天 tag 同步。
+-- 加载位置：control.lua require（唯一）。
+-- 危险面：
+--   * build_group_gui_token＝tab 'Groups' 绘制 token（Token 序敏感，勿移动注册位置）。
+--   * Global.register(this)：player_group（[player_name]=群名，'[Group]'＝无群哨兵）、
+--     tag_groups（[群名]={name,description,founder}）、join_spam_protection（600 tick 广播节流）。
+--   * 事件注册在文件尾用局部 require（local event = require 'utils.event'）——注册顺序须整块评估。
+--   * on_gui_click 靠 GUI 层级路由：element.parent.parent.name=='groups_table'，按钮父表名＝群名。
+--this script adds a group button to create groups for your players --
 
 local Tabs = require 'comfy_panel.main'
 local Global = require 'utils.global'
@@ -151,6 +160,7 @@ end
 
 local build_group_gui_token = Token.register(build_group_gui)
 
+-- 全员重建 Groups tab；先取后放回两个输入框草稿，避免重建丢字
 local function refresh_gui()
     for _, p in pairs(game.connected_players) do
         local frame = Tabs.comfy_panel_get_active_frame(p)
@@ -182,6 +192,7 @@ local function on_player_joined_game(event)
     end
 end
 
+-- 含非字母数字字符检测（当前无调用点，仅保留定义）
 local function alphanumeric(str)
     return (string.match(str, '[^%w%s%p]') ~= nil)
 end
@@ -318,6 +329,7 @@ function Public.alphanumeric_only(value)
     end
 end
 
+-- 图重置：全员回 '[Group]' 哨兵并清群表
 function Public.reset_groups()
     local players = game.connected_players
     for i = 1, #players do

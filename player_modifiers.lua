@@ -1,5 +1,13 @@
 ﻿--Central to add all player modifiers together.
---Will overwrite character stats from other mods.
+-- 玩家修正器聚合中枢：把各模块对 12 项 character_* 加成的分项贡献求和后统一写回 player 属性
+-- （最终值会覆盖其他 mod 对这些属性的写入）。
+-- 加载位置：被 commands/misc、modules/rpg/{gui,settings,spells}、maps/amap/{main,soft_reset}、
+--   maps/amap/tianfu_* 等多模块 require，读写同一份 modifiers。
+-- 危险面（存档敏感）：
+--   * Global.register(this)：modifiers[player_index][modifier_id][来源分类]=数值、
+--     disabled_modifier 同构（命中禁用＝该属性强制 0）——键形态被多模块消费，勿改结构；
+--   * 事件尾注册：join 无档案则建空表并重算、respawn 全量重算、player_removed 清档。
+-- modifiers 列表即聚合范围：12 项 character_*；新增加成项须同步此表与各调用方。
 
 local Event = require 'utils.event'
 local Global = require 'utils.global'
@@ -54,6 +62,7 @@ local modifiers = {
     [12] = 'character_running_speed_modifier'
 }
 
+-- 全量重算：各来源分类求和写入 player 属性；disabled 命中强制 0（rpg/tianfu 用它做临时封锁）
 function Public.update_player_modifiers(player)
     local player_modifiers = this.modifiers[player.index]
     if not player_modifiers then

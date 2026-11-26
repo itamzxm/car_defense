@@ -1,6 +1,14 @@
 --antigrief things made by mewmew
+-- 反捣乱模块：2026-08-27 已废除——模块局部常量 ANTIGRIEF_ENABLED=false 锁死，全部事件注册注释停用。
+-- 仍存活的面（勿当死代码整体删除）：
+--   * Global.register(this)：8 张 history 表被 comfy_panel/admin.lua 历史检索消费（字段名严格对齐）；
+--   * Public.insert_into_capsule_history：RPG 施法仍调用，唯一活的历史写入路径；
+--   * Public.get：config 面板开关读写 AG.enabled（antigrief 回调已不消费它，但 config 的
+--     trust_connected_players 会读它批量翻转 session trusted 表）。
+-- 加载位置：comfy_panel/config.lua、comfy_panel/admin.lua。
+--antigrief things made by mewmew
 --rewritten by gerkiz--
---as an admin, write either /trust or /untrust and the players name in the chat to grant/revoke immunity from protection
+-- 信任管理已迁至 chatbot.lua 的 /trust、/untrust 命令（写 session trusted 表）。
 
 local Event = require 'utils.event'
 local session = require 'utils.datastore.session_data'
@@ -148,6 +156,7 @@ local function damage_player(player, kill, print_to_all)
     end
 end
 
+-- 三振递进：1 警告→2 jail/kick→3 ban（各开关默认全关；事件已停用，仅存档字段仍被面板读）
 local function do_action(player, prefix, msg, ban_msg, kill)
     if not prefix or not msg or not ban_msg then
         return
@@ -229,6 +238,7 @@ local function on_player_ammo_inventory_changed(event)
     end
 end
 
+-- 废除前的历史行为：join 时给未信任玩家批量标 trusted（现由 session_data 负责）
 local function on_player_joined_game(event)
     local player = game.get_player(event.player_index)
     local trusted = session.get_trusted_table()

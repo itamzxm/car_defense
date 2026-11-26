@@ -4,6 +4,9 @@ budget		-	the total value of the item stacks combined
 max_slots	-	the maximum amount of item stacks to return
 blacklist		-	optional list of item names that can not be rolled. example: {["substation"] = true, ["roboport"] = true,}
 ]]
+-- 战利品抽取器：纯函数库，无 Token/Global/事件注册。
+-- 加载位置：maps/amap/loot.lua。item_worths＝物品价值表（budget 计价单位）；
+-- tech_tier_list＝科技分层序列，get_tech_blacklist(tier) 按比例从尾部锁高层物品（tier=1 全解锁）。
 local Public = {}
 
 local table_shuffle_table = table.shuffle_table
@@ -547,6 +550,7 @@ local function roll_item_stacks(remaining_budget, max_slots, blacklist)
     return item_stack_set, item_stack_set_worth
 end
 
+-- roll：抽样至多 5 轮取总价值最高的一组；单栈在剩余预算内按 stack_size 拉满数量
 function Public.roll(budget, max_slots, blacklist)
     if not budget then
         return
