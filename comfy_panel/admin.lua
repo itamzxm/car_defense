@@ -360,6 +360,18 @@ local function draw_events(data)
     end
 end
 
+-- 取当前打开的 Admin 面板 frame；无面板或非本 tab 返回 nil（text_changed/下拉回调共用）
+local function get_admin_frame(player)
+    local frame = Tabs.comfy_panel_get_active_frame(player)
+    if not frame then
+        return nil
+    end
+    if frame.name ~= module_name then
+        return nil
+    end
+    return frame
+end
+
 local function text_changed(event)
     local element = event.element
     if not element then
@@ -372,11 +384,8 @@ local function text_changed(event)
     local antigrief = AntiGrief.get()
     local player = game.players[event.player_index]
 
-    local frame = Tabs.comfy_panel_get_active_frame(player)
+    local frame = get_admin_frame(player)
     if not frame then
-        return
-    end
-    if frame.name ~= module_name then
         return
     end
 
@@ -625,8 +634,8 @@ local function get_surface_from_string(str)
     end
     str = string.lower(str)
     local start = string.find(str, 'surface:')
-    local sname = string.len(str)
-    local surface = string.sub(str, start + 8, sname)
+    local str_len = string.len(str)
+    local surface = string.sub(str, start + 8, str_len)
     if not surface then
         return false
     end
@@ -653,32 +662,32 @@ local function get_position_from_string(str)
     x_pos = x_pos + 2
     y_pos = y_pos + 2
 
-    local a = 1
+    local x_len = 1
     for i = 1, string.len(str), 1 do
-        local s = string.sub(str, x_pos + i, x_pos + i)
-        if not s then
+        local char = string.sub(str, x_pos + i, x_pos + i)
+        if not char then
             break
         end
-        if string.byte(s) == 32 then
+        if string.byte(char) == 32 then
             break
         end
-        a = a + 1
+        x_len = x_len + 1
     end
-    local x = string.sub(str, x_pos, x_pos + a)
+    local x = string.sub(str, x_pos, x_pos + x_len)
 
-    local a1 = 1
+    local y_len = 1
     for i = 1, string.len(str), 1 do
-        local s = string.sub(str, y_pos + i, y_pos + i)
-        if not s then
+        local char = string.sub(str, y_pos + i, y_pos + i)
+        if not char then
             break
         end
-        if string.byte(s) == 32 then
+        if string.byte(char) == 32 then
             break
         end
-        a1 = a1 + 1
+        y_len = y_len + 1
     end
 
-    local y = string.sub(str, y_pos, y_pos + a1)
+    local y = string.sub(str, y_pos, y_pos + y_len)
     x = tonumber(x)
     y = tonumber(y)
     local position = {x = x, y = y}
@@ -784,11 +793,8 @@ local function on_gui_selection_state_changed(event)
         end
         storage.admin_panel_selected_history_index[player.name] = element.selected_index
 
-        local frame = Tabs.comfy_panel_get_active_frame(player)
+        local frame = get_admin_frame(player)
         if not frame then
-            return
-        end
-        if frame.name ~= module_name then
             return
         end
 
@@ -805,11 +811,8 @@ local function on_gui_selection_state_changed(event)
         end
         storage.admin_panel_selected_player_index[player.name] = element.selected_index
 
-        local frame = Tabs.comfy_panel_get_active_frame(player)
+        local frame = get_admin_frame(player)
         if not frame then
-            return
-        end
-        if frame.name ~= module_name then
             return
         end
 

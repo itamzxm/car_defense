@@ -47,17 +47,22 @@ function Public.reset_tbl()
     }
 end
 
+-- 计分条目初值（四键与 this.score_table 形态严格对齐，勿改键名）
+local function new_score_entry()
+    return {
+        built_entities = 0,
+        deaths = 0,
+        killscore = 0,
+        mined_entities = 0
+    }
+end
+
 function Public.init_player_table(player, reset)
     if not player then
         return
     end
     if reset then
-        this.score_table[player.force.name].players[player.name] = {
-            built_entities = 0,
-            deaths = 0,
-            killscore = 0,
-            mined_entities = 0
-        }
+        this.score_table[player.force.name].players[player.name] = new_score_entry()
     end
 
     if not this.score_table[player.force.name] then
@@ -69,12 +74,7 @@ function Public.init_player_table(player, reset)
     end
 
     if not this.score_table[player.force.name].players[player.name] then
-        this.score_table[player.force.name].players[player.name] = {
-            built_entities = 0,
-            deaths = 0,
-            killscore = 0,
-            mined_entities = 0
-        }
+        this.score_table[player.force.name].players[player.name] = new_score_entry()
     end
 end
 
@@ -140,10 +140,10 @@ local function add_global_stats(frame, player)
     l.style.font_color = {r = 175, g = 75, b = 255}
     l.style.minimal_width = 140
 
-    local rocketsLaunched_label = t.add {type = 'label', caption = player.force.rockets_launched}
-    rocketsLaunched_label.style.font = 'default-listbox'
-    rocketsLaunched_label.style.font_color = {r = 0.9, g = 0.9, b = 0.9}
-    rocketsLaunched_label.style.minimal_width = 123
+    local rockets_launched_label = t.add {type = 'label', caption = player.force.rockets_launched}
+    rockets_launched_label.style.font = 'default-listbox'
+    rockets_launched_label.style.font_color = {r = 0.9, g = 0.9, b = 0.9}
+    rockets_launched_label.style.minimal_width = 123
 
     local bugs_dead_label = t.add {type = 'label', caption = {'amap.comfy_score_biters'}}
     bugs_dead_label.style.font = 'default-game'

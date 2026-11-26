@@ -95,15 +95,11 @@ end
 
 -- 建框：清尸按钮＋自定义按钮槽（sprite/tooltip 读全局注入字段，autostash 会写）
 local function create_frame(player, alignment, location, portable)
-    local gui = player.gui
-    local frame = gui.screen[bottom_guis_frame]
-    if frame and frame.valid then
-        destroy_frame(player)
-    end
+    destroy_frame(player)
 
     alignment = alignment or 'vertical'
 
-    frame =
+    local frame =
         player.gui.screen.add {
         type = 'frame',
         name = bottom_guis_frame,

@@ -192,11 +192,6 @@ local function on_player_joined_game(event)
     end
 end
 
--- 含非字母数字字符检测（当前无调用点，仅保留定义）
-local function alphanumeric(str)
-    return (string.match(str, '[^%w%s%p]') ~= nil)
-end
-
 local function on_gui_click(event)
     local element = event.element
     if not element or not element.valid then

@@ -30,6 +30,34 @@ Global.register(
 
 local Public = {}
 
+-- spaghetti 开关统一翻转的科技清单（true/false 两分支共用，仅 enabled 布尔不同）
+local spaghetti_tech_names = {
+    'logistic-system',
+    'construction-robotics',
+    'logistic-robotics',
+    'robotics',
+    'personal-roboport-equipment',
+    'personal-roboport-mk2-equipment',
+    'character-logistic-trash-slots-1',
+    'character-logistic-trash-slots-2',
+    'auto-character-logistic-trash-slots',
+    'worker-robots-storage-1',
+    'worker-robots-storage-2',
+    'worker-robots-storage-3',
+    'character-logistic-slots-1',
+    'character-logistic-slots-2',
+    'character-logistic-slots-3',
+    'character-logistic-slots-4',
+    'character-logistic-slots-5',
+    'character-logistic-slots-6',
+    'worker-robots-speed-1',
+    'worker-robots-speed-2',
+    'worker-robots-speed-3',
+    'worker-robots-speed-4',
+    'worker-robots-speed-5',
+    'worker-robots-speed-6'
+}
+
 commands.add_command(
     'spaghetti',
     'Does spaghett.',
@@ -62,30 +90,9 @@ commands.add_command(
                 return
             end
             game.print('The world has been spaghettified!', Color.success)
-            force.technologies['logistic-system'].enabled = false
-            force.technologies['construction-robotics'].enabled = false
-            force.technologies['logistic-robotics'].enabled = false
-            force.technologies['robotics'].enabled = false
-            force.technologies['personal-roboport-equipment'].enabled = false
-            force.technologies['personal-roboport-mk2-equipment'].enabled = false
-            force.technologies['character-logistic-trash-slots-1'].enabled = false
-            force.technologies['character-logistic-trash-slots-2'].enabled = false
-            force.technologies['auto-character-logistic-trash-slots'].enabled = false
-            force.technologies['worker-robots-storage-1'].enabled = false
-            force.technologies['worker-robots-storage-2'].enabled = false
-            force.technologies['worker-robots-storage-3'].enabled = false
-            force.technologies['character-logistic-slots-1'].enabled = false
-            force.technologies['character-logistic-slots-2'].enabled = false
-            force.technologies['character-logistic-slots-3'].enabled = false
-            force.technologies['character-logistic-slots-4'].enabled = false
-            force.technologies['character-logistic-slots-5'].enabled = false
-            force.technologies['character-logistic-slots-6'].enabled = false
-            force.technologies['worker-robots-speed-1'].enabled = false
-            force.technologies['worker-robots-speed-2'].enabled = false
-            force.technologies['worker-robots-speed-3'].enabled = false
-            force.technologies['worker-robots-speed-4'].enabled = false
-            force.technologies['worker-robots-speed-5'].enabled = false
-            force.technologies['worker-robots-speed-6'].enabled = false
+            for _, tech_name in ipairs(spaghetti_tech_names) do
+                force.technologies[tech_name].enabled = false
+            end
             this.spaghetti_enabled = true
         elseif param == 'false' then
             if this.spaghetti_enabled == false or this.spaghetti_enabled == nil then
@@ -93,30 +100,9 @@ commands.add_command(
                 return
             end
             game.print('The world is no longer spaghett!', Color.yellow)
-            force.technologies['logistic-system'].enabled = true
-            force.technologies['construction-robotics'].enabled = true
-            force.technologies['logistic-robotics'].enabled = true
-            force.technologies['robotics'].enabled = true
-            force.technologies['personal-roboport-equipment'].enabled = true
-            force.technologies['personal-roboport-mk2-equipment'].enabled = true
-            force.technologies['character-logistic-trash-slots-1'].enabled = true
-            force.technologies['character-logistic-trash-slots-2'].enabled = true
-            force.technologies['auto-character-logistic-trash-slots'].enabled = true
-            force.technologies['worker-robots-storage-1'].enabled = true
-            force.technologies['worker-robots-storage-2'].enabled = true
-            force.technologies['worker-robots-storage-3'].enabled = true
-            force.technologies['character-logistic-slots-1'].enabled = true
-            force.technologies['character-logistic-slots-2'].enabled = true
-            force.technologies['character-logistic-slots-3'].enabled = true
-            force.technologies['character-logistic-slots-4'].enabled = true
-            force.technologies['character-logistic-slots-5'].enabled = true
-            force.technologies['character-logistic-slots-6'].enabled = true
-            force.technologies['worker-robots-speed-1'].enabled = true
-            force.technologies['worker-robots-speed-2'].enabled = true
-            force.technologies['worker-robots-speed-3'].enabled = true
-            force.technologies['worker-robots-speed-4'].enabled = true
-            force.technologies['worker-robots-speed-5'].enabled = true
-            force.technologies['worker-robots-speed-6'].enabled = true
+            for _, tech_name in ipairs(spaghetti_tech_names) do
+                force.technologies[tech_name].enabled = true
+            end
             this.spaghetti_enabled = false
         end
     end
@@ -286,15 +272,15 @@ commands.add_command(
                 end
                 local item = prototypes.item
                 local i = 0
-                local p_modifer = Modifiers.get_table()
+                local p_modifier = Modifiers.get_table()
                 for _k, _v in pairs(item) do
                     i = i + 1
                     if _k and _v.type ~= 'mining-tool' then
-                        p_modifer[player.index].character_inventory_slots_bonus['creative'] = tonumber(i)
-                        p_modifer[player.index].character_mining_speed_modifier['creative'] = 50
-                        p_modifer[player.index].character_health_bonus['creative'] = 2000
-                        p_modifer[player.index].character_crafting_speed_modifier['creative'] = 50
-                        v.character_inventory_slots_bonus = p_modifer[player.index].character_inventory_slots_bonus['creative']
+                        p_modifier[player.index].character_inventory_slots_bonus['creative'] = tonumber(i)
+                        p_modifier[player.index].character_mining_speed_modifier['creative'] = 50
+                        p_modifier[player.index].character_health_bonus['creative'] = 2000
+                        p_modifier[player.index].character_crafting_speed_modifier['creative'] = 50
+                        v.character_inventory_slots_bonus = p_modifier[player.index].character_inventory_slots_bonus['creative']
                         v.insert {name = _k, count = _v.stack_size}
                         v.print('[CREATIVE] Inserted all base items.', Color.success)
                         Modifiers.update_player_modifiers(player)
@@ -482,15 +468,15 @@ function Public.insert_all_items(player)
                 end
                 local item = prototypes.item
                 local i = 0
-                local p_modifer = Modifiers.get_table()
+                local p_modifier = Modifiers.get_table()
                 for _k, _v in pairs(item) do
                     i = i + 1
                     if _k and _v.type ~= 'mining-tool' then
-                        p_modifer[player.index].character_inventory_slots_bonus['creative'] = tonumber(i)
-                        p_modifer[player.index].character_mining_speed_modifier['creative'] = 50
-                        p_modifer[player.index].character_health_bonus['creative'] = 2000
-                        p_modifer[player.index].character_crafting_speed_modifier['creative'] = 50
-                        player.character_inventory_slots_bonus = p_modifer[player.index].character_inventory_slots_bonus['creative']
+                        p_modifier[player.index].character_inventory_slots_bonus['creative'] = tonumber(i)
+                        p_modifier[player.index].character_mining_speed_modifier['creative'] = 50
+                        p_modifier[player.index].character_health_bonus['creative'] = 2000
+                        p_modifier[player.index].character_crafting_speed_modifier['creative'] = 50
+                        player.character_inventory_slots_bonus = p_modifier[player.index].character_inventory_slots_bonus['creative']
                         player.insert {name = _k, count = _v.stack_size}
                         player.print('[CREATIVE] Inserted all base items.', Color.success)
                         Modifiers.update_player_modifiers(player)

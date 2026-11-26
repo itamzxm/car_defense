@@ -202,36 +202,29 @@ local function main_frame(player)
 
     local tabbed_pane = frame.add({type = 'tabbed-pane', name = 'tabbed_pane'})
 
+    -- tab 创建（三准入分支共用）：标题走 tab_caption locale 映射；内容框名＝tab 模块名
+    local function add_tab(name)
+        local tab = tabbed_pane.add({type = 'tab', caption = tab_caption(name), name = 'tab_' .. name})
+        local name_frame = tabbed_pane.add({type = 'frame', name = name, direction = 'vertical'})
+        name_frame.style.minimal_height = 480
+        name_frame.style.maximal_height = 480
+        name_frame.style.minimal_width = 800
+        name_frame.style.maximal_width = 800
+        tabbed_pane.add_tab(tab, name_frame)
+    end
+
     for name, func in pairs(tabs) do
         if func.only_server_sided then
             local secs = Server.get_current_time()
             if secs then
-                local tab = tabbed_pane.add({type = 'tab', caption = tab_caption(name), name = 'tab_' .. name})
-                local name_frame = tabbed_pane.add({type = 'frame', name = name, direction = 'vertical'})
-                name_frame.style.minimal_height = 480
-                name_frame.style.maximal_height = 480
-                name_frame.style.minimal_width = 800
-                name_frame.style.maximal_width = 800
-                tabbed_pane.add_tab(tab, name_frame)
+                add_tab(name)
             end
         elseif func.admin == true then
             if player.admin then
-                local tab = tabbed_pane.add({type = 'tab', caption = tab_caption(name), name = 'tab_' .. name})
-                local name_frame = tabbed_pane.add({type = 'frame', name = name, direction = 'vertical'})
-                name_frame.style.minimal_height = 480
-                name_frame.style.maximal_height = 480
-                name_frame.style.minimal_width = 800
-                name_frame.style.maximal_width = 800
-                tabbed_pane.add_tab(tab, name_frame)
+                add_tab(name)
             end
         else
-            local tab = tabbed_pane.add({type = 'tab', caption = tab_caption(name), name = 'tab_' .. name})
-            local name_frame = tabbed_pane.add({type = 'frame', name = name, direction = 'vertical'})
-            name_frame.style.minimal_height = 480
-            name_frame.style.maximal_height = 480
-            name_frame.style.minimal_width = 800
-            name_frame.style.maximal_width = 800
-            tabbed_pane.add_tab(tab, name_frame)
+            add_tab(name)
         end
     end
 
@@ -288,7 +281,7 @@ local function on_gui_click(event)
         end
     end
 
-    if element.name == 'comfy_panel_close_btn' then
+    if name == 'comfy_panel_close_btn' then
         local is_spamming = SpamProtection.is_spamming(player, nil, 'Comfy Main Gui Close Button')
         if is_spamming then
             return

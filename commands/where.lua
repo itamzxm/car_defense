@@ -155,11 +155,11 @@ commands.add_command(
 
 -- 2-tick 高频轮询：相机跟随目标物理位置/表面；任一侧失效或相机框销毁即清数据出轮询
 local function on_nth_tick()
-    for p, data in pairs(this.players) do
+    for player_index, data in pairs(this.players) do
         if data and data.target_player and data.target_player.valid then
             local target_player = data.target_player
             local camera_frame = data.camera_frame
-            local player = game.get_player(p)
+            local player = game.get_player(player_index)
 
             if not (validate_player(player) and validate_player(target_player)) then
                 remove_player_data(player)

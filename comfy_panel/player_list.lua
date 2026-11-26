@@ -194,21 +194,26 @@ local pokemessages = {
     'a genetic blueprint of a Japanese teen idol'
 }
 
+-- 小数点前整数部分提取（get_formatted_playtime 两个分支共用）
+local function leading_integer_part(number_text)
+    local h = ''
+    for i = 1, 10, 1 do
+        local z = string.sub(number_text, i, i)
+        if z == '.' then
+            break
+        else
+            h = h .. z
+        end
+    end
+    return h
+end
+
 -- tick→时长文本：216000 tick=1h、5184000 tick=1d；1h 内只显示分钟，1d 内小时＋分钟，以上按天
 local function get_formatted_playtime(x)
     if x < 5184000 then
         local y = x / 216000
         y = tostring(y)
-        local h = ''
-        for i = 1, 10, 1 do
-            local z = string.sub(y, i, i)
-
-            if z == '.' then
-                break
-            else
-                h = h .. z
-            end
-        end
+        local h = leading_integer_part(y)
 
         local m = x % 216000
         m = m / 3600
@@ -227,16 +232,7 @@ local function get_formatted_playtime(x)
     else
         local y = x / 5184000
         y = tostring(y)
-        local h = ''
-        for i = 1, 10, 1 do
-            local z = string.sub(y, i, i)
-
-            if z == '.' then
-                break
-            else
-                h = h .. z
-            end
-        end
+        local h = leading_integer_part(y)
 
         local m = x % 5184000
         m = m / 216000
@@ -760,92 +756,46 @@ local function on_gui_click(event)
         return
     end
 
+    -- 表头点击→排序键：当前降序（caption 含 ▼）则切升序，否则切降序（键名见 comparators）
+    local function toggle_sort(asc_sort, desc_sort)
+        if string.find(element.caption, symbol_desc) then
+            return asc_sort
+        end
+        return desc_sort
+    end
+
     local actions
     if this.rpg_enabled then
         actions = {
             ['player_list_panel_header_2'] = function()
-                if string.find(element.caption, symbol_desc) then
-                    local data = {player = player, frame = frame, sort_by = 'name_asc'}
-                    player_list_show(data)
-                else
-                    local data = {player = player, frame = frame, sort_by = 'name_desc'}
-                    player_list_show(data)
-                end
+                player_list_show({player = player, frame = frame, sort_by = toggle_sort('name_asc', 'name_desc')})
             end,
             ['player_list_panel_header_3'] = function()
-                if string.find(event.element.caption, symbol_desc) then
-                    local data = {player = player, frame = frame, sort_by = 'rpg_asc'}
-                    player_list_show(data)
-                else
-                    local data = {player = player, frame = frame, sort_by = 'rpg_desc'}
-                    player_list_show(data)
-                end
+                player_list_show({player = player, frame = frame, sort_by = toggle_sort('rpg_asc', 'rpg_desc')})
             end,
             ['player_list_panel_header_4'] = function()
-                if string.find(element.caption, symbol_desc) then
-                    local data = {player = player, frame = frame, sort_by = 'total_time_played_asc'}
-                    player_list_show(data)
-                else
-                    local data = {player = player, frame = frame, sort_by = 'total_time_played_desc'}
-                    player_list_show(data)
-                end
+                player_list_show({player = player, frame = frame, sort_by = toggle_sort('total_time_played_asc', 'total_time_played_desc')})
             end,
             ['player_list_panel_header_5'] = function()
-                if string.find(element.caption, symbol_desc) then
-                    local data = {player = player, frame = frame, sort_by = 'time_played_asc'}
-                    player_list_show(data)
-                else
-                    local data = {player = player, frame = frame, sort_by = 'time_played_desc'}
-                    player_list_show(data)
-                end
+                player_list_show({player = player, frame = frame, sort_by = toggle_sort('time_played_asc', 'time_played_desc')})
             end,
             ['player_list_panel_header_6'] = function()
-                if string.find(element.caption, symbol_desc) then
-                    local data = {player = player, frame = frame, sort_by = 'pokes_asc'}
-                    player_list_show(data)
-                else
-                    local data = {player = player, frame = frame, sort_by = 'pokes_desc'}
-                    player_list_show(data)
-                end
+                player_list_show({player = player, frame = frame, sort_by = toggle_sort('pokes_asc', 'pokes_desc')})
             end
         }
     else
         actions = {
             ['player_list_panel_header_2'] = function()
-                if string.find(element.caption, symbol_desc) then
-                    local data = {player = player, frame = frame, sort_by = 'name_asc'}
-                    player_list_show(data)
-                else
-                    local data = {player = player, frame = frame, sort_by = 'name_desc'}
-                    player_list_show(data)
-                end
+                player_list_show({player = player, frame = frame, sort_by = toggle_sort('name_asc', 'name_desc')})
             end,
             ['player_list_panel_header_3'] = function()
-                if string.find(element.caption, symbol_desc) then
-                    local data = {player = player, frame = frame, sort_by = 'total_time_played_asc'}
-                    player_list_show(data)
-                else
-                    local data = {player = player, frame = frame, sort_by = 'total_time_played_desc'}
-                    player_list_show(data)
-                end
+                player_list_show({player = player, frame = frame, sort_by = toggle_sort('total_time_played_asc', 'total_time_played_desc')})
             end,
             ['player_list_panel_header_4'] = function()
-                if string.find(element.caption, symbol_desc) then
-                    local data = {player = player, frame = frame, sort_by = 'time_played_asc'}
-                    player_list_show(data)
-                else
-                    local data = {player = player, frame = frame, sort_by = 'time_played_desc'}
-                    player_list_show(data)
-                end
+                player_list_show({player = player, frame = frame, sort_by = toggle_sort('time_played_asc', 'time_played_desc')})
             end,
             ['player_list_panel_header_5'] = function()
-                if string.find(element.caption, symbol_desc) then
-                    local data = {player = player, frame = frame, sort_by = 'pokes_asc'}
-                    player_list_show(data)
-                else
-                    local data = {player = player, frame = frame, sort_by = 'pokes_desc'}
-                    player_list_show(data)
-                end
+                player_list_show({player = player, frame = frame, sort_by = toggle_sort('pokes_asc', 'pokes_desc')})
             end
         }
     end
