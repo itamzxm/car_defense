@@ -406,10 +406,23 @@ local function apply_planet_surface_settings(world_number, active_surface_index)
         unlock_planet_technologies(config.planets)
     end
 
-        if world_number == 14 and game.surfaces["gleba"] and game.planets["nauvis"] then
+    -- 世界14「地球与草星地形互换」的另一半：草星这颗星球要长地球（nauvis）地貌。
+    -- 旧写法只改「已存在的那份」，两种真实情形都不成立：
+    --   ① 老档（草星发现科技早已研究）⇒ 这里根本没有面，而解锁不会重复触发建面事件；
+    --   ② 新档（解锁事件刚建出面）⇒ 这个面正是 soft_reset 的 cleanup_other_surfaces() 排队要删的
+    --      那份（删除在 tick 末才生效，同 tick 内 game.surfaces 里还查得到），改完照样被删。
+    -- 两种情形结果相同：玩家到草星时引擎按默认草星设置建面 = 草星依然是草星。
+    -- ⇒ 统一改为「先拆掉现存那份（若有）＋记下 nauvis 设置，由秒级主循环在删除生效后重建」，
+    --   建面时就带对设置，整颗星球都是地球地貌（建完再改只影响之后新生成的区块）。
+    if world_number == 14 and game.planets["nauvis"] and game.planets["gleba"] then
+        local existing = game.surfaces["gleba"]
+        if existing then
+            game.delete_surface(existing)
+        end
         local nauvis_settings = table.deepcopy(game.planets["nauvis"].prototype.map_gen_settings)
         nauvis_settings.seed = game.surfaces[active_surface_index].map_gen_settings.seed
-        game.surfaces["gleba"].map_gen_settings = nauvis_settings
+        WPT.get().pending_earth_gleba = nauvis_settings
+        WPT.get().pending_earth_gleba_wait = 0
     end
 end
 
@@ -1050,9 +1063,41 @@ end
 -- 每秒主循环的分频调度：60（秒级）＝生产线产出＋波次经验＋缺角色守护（300 tick 宽限后补建）；
 -- 600（10 秒）＝生产线活性＋刷虫点＋车辆加成；1800（30 秒）＝世界框架 on_tick 钩子；
 -- 54000（15 分钟）＝野生工业跳线；108000（30 分钟）＝史诗木箱投递（200 波后，24 米内随机落点，全局上限 5）。
+-- 世界14 地球地貌草星：复位时排下的补建任务，等 cleanup 的删除生效后由秒级主循环收口。
+-- 建面时就带 nauvis 的 map_gen_settings —— 建完再改只影响之后新生成的区块，
+-- 出生区/已探索区仍会是草星地貌（这正是旧写法治不好的地方）。
+local function apply_pending_earth_gleba()
+    local this = WPT.get()
+    local settings = this.pending_earth_gleba
+    if not settings then
+        return
+    end
+    if game.surfaces["gleba"] then
+        -- 删除还没生效：下一轮再看；最多等 10 秒，超时放弃（不刷屏、不卡死）
+        this.pending_earth_gleba_wait = (this.pending_earth_gleba_wait or 0) + 1
+        if this.pending_earth_gleba_wait > 10 then
+            this.pending_earth_gleba = nil
+            this.pending_earth_gleba_wait = nil
+            log('[WORLD14] 草星地球面补建放弃：表面仍未释放')
+        end
+        return
+    end
+    local ok, surface = pcall(function() return game.create_surface("gleba", settings) end)
+    this.pending_earth_gleba = nil
+    this.pending_earth_gleba_wait = nil
+    if not ok then
+        log('[WORLD14] 草星地球面重建失败: ' .. tostring(surface))
+        return
+    end
+    log('[WORLD14] 草星地球面已重建 seed=' .. tostring(settings.seed)
+        .. ' iron=' .. tostring(surface.map_gen_settings.autoplace_controls["iron-ore"] ~= nil)
+        .. ' gleba_plants=' .. tostring(surface.map_gen_settings.autoplace_controls["gleba_plants"] ~= nil))
+end
+
 local on_tick = function()
     local tick = game.tick
     local this = WPT.get()
+    apply_pending_earth_gleba()
     if tick % 60 == 0 then
 
         Factories.produce_assemblers()
