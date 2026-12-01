@@ -874,7 +874,8 @@ if research.name == "planet-discovery-fulgora" then
         planet.surface.map_gen_settings = settings
     end
 end     
-if research.name == "planet-discovery-gleba" then
+-- 世界14的重开流程先准备绑定地表和地图种子，再解锁草星。
+if research.name == "planet-discovery-gleba" and this.world_number ~= 14 then
     local planet = game.planets["gleba"]
     if planet and not planet.surface then
         planet.create_surface()

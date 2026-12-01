@@ -805,11 +805,18 @@ local wanlaotianlei_tick = Token.register(function(data)
         local target = enemies[i]
         if target and target.valid then
             -- 伤害照常结算
+            local hit_position = target.position
             deal_damage_with_floating_text(target, player, data.damage, 'laser')
 
+            -- 活目标仍由原生闪电跟随；致死一击只在原地放电，不转移给占据该处的其他实体。
+            local effect_target = hit_position
+            if target.valid then
+                hit_position = target.position
+                effect_target = target
+            end
             -- 特效去重：检查自身格 + 周围 8 格是否已有特效
-            local gx = math.floor(target.position.x / FX_GRID_SIZE)
-            local gy = math.floor(target.position.y / FX_GRID_SIZE)
+            local gx = math.floor(hit_position.x / FX_GRID_SIZE)
+            local gy = math.floor(hit_position.y / FX_GRID_SIZE)
             local has_nearby_fx = false
             for dx = -1, 1 do
                 for dy = -1, 1 do
@@ -825,10 +832,10 @@ local wanlaotianlei_tick = Token.register(function(data)
             if not has_nearby_fx then
                 surface.create_entity({
                     name = 'lightning',
-                    position = { x = target.position.x, y = target.position.y - 24 },
+                    position = { x = hit_position.x, y = hit_position.y - 24 },
                     force = 'player',
                     source = player.character,
-                    target = target,
+                    target = effect_target,
                     speed = 1.0,
                     quality = QUALITY_NAMES[data.q_idx or 1]
                 })

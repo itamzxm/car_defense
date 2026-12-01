@@ -60,6 +60,10 @@ end
 
 local function filter_entities(entities, filters, position)
     local result = {}
+    local limit = filters.limit and math.floor(filters.limit)
+    if limit and limit < 1 then
+        return result
+    end
     local radius = filters.radius or SEARCH_RADIUS
     local min_x = position.x - radius
     local max_x = position.x + radius
@@ -75,6 +79,9 @@ local function filter_entities(entities, filters, position)
             
             if px >= min_x and px <= max_x and py >= min_y and py <= max_y then
                 insert(result, entity)
+                if limit and #result == limit then
+                    break
+                end
             end
         end
     end
@@ -82,8 +89,7 @@ local function filter_entities(entities, filters, position)
 end
 
 -- 主入口：带 area 的请求直接透传不缓存；只支持敌对阵营 + INTERESTING_TYPES 白名单类型。
--- 流程：算网格 key → 命中缓存则在缓存上复跑盒式过滤（可再按 filters.limit 截断）→ 未命中则按敌对阵营全量采集、
--- 装箱入缓存、再过滤返回。缺 position/radius 时拒绝搜索并返回空表（game.print 提示）。
+-- 同格命中时按原顺序筛到请求数量即可。首次采集仍保留全部候选，供后续不同限额的技能使用。
 function Public.find_entities_cached(surface, filters)
     if filters.area then
         return surface.find_entities_filtered(filters)
@@ -101,46 +107,34 @@ function Public.find_entities_cached(surface, filters)
         return {}
     end
 
-    local pos_key = get_position_key(surface, position)
-    local cache_key = pos_key
+    local cache_key = get_position_key(surface, position)
     local current_tick = game.tick
-    if not Table.get().entity_search_cache then
-        Table.get().entity_search_cache = {}
-    end
-    
-    local cache = Table.get().entity_search_cache
-    if Table.get().entity_search_cache[cache_key] then
-        local cache_entry = Table.get().entity_search_cache[cache_key]
-        local result = filter_entities(cache_entry.entities, filters, position)
-        
-        if filters.limit and #result > filters.limit then
-            local limited_result = {}
-            for i = 1, filters.limit do
-                limited_result[i] = result[i]
-            end
-            return limited_result
-        end
-        return result
+    local state = Table.get()
+    if not state.entity_search_cache then
+        state.entity_search_cache = {}
     end
 
-    local search_filters = {
+    local cache = state.entity_search_cache
+    local cache_entry = cache[cache_key]
+    if cache_entry then
+        return filter_entities(cache_entry.entities, filters, position)
+    end
+
+    local entities = surface.find_entities_filtered {
         position = position,
         radius = SEARCH_RADIUS,
         type = INTERESTING_TYPES,
         force = 'enemy'
     }
 
-    local entity_count = surface.count_entities_filtered(search_filters)
-
-    if entity_count == 0 then
-        Table.get().entity_search_cache[cache_key] = {
-            entities = {},
+    if #entities == 0 then
+        cache[cache_key] = {
+            entities = entities,
             tick = current_tick
         }
         return {}
     end
 
-    local entities = surface.find_entities_filtered(search_filters)
     local all_entities = {}
     local search_radius = filters.radius or SEARCH_RADIUS
     local min_x = position.x - search_radius
@@ -161,22 +155,12 @@ function Public.find_entities_cached(surface, filters)
         end
     end
 
-    Table.get().entity_search_cache[cache_key] = {
+    cache[cache_key] = {
         entities = all_entities,
         tick = current_tick
     }
 
-    local result = filter_entities(all_entities, filters, position)
-    
-    if filters.limit and #result > filters.limit then
-        local limited_result = {}
-        for i = 1, filters.limit do
-            limited_result[i] = result[i]
-        end
-        return limited_result
-    end
-
-    return result
+    return filter_entities(all_entities, filters, position)
 end
 
 return Public

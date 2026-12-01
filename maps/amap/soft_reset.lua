@@ -4,7 +4,7 @@ local Modifers = require 'player_modifiers'
 local WPT = require 'maps.amap.table'
 
 local Public = {}
-local function cleanup_other_surfaces()
+local function cleanup_other_surfaces(world_number)
     -- 1. 摧毁太空平台 (Space Age 特有)
     -- 遍历所有势力，查找并摧毁其拥有的平台
     for _, force in pairs(game.forces) do
@@ -24,9 +24,10 @@ local function cleanup_other_surfaces()
         end
     end
 
-    -- 2. 删除其他所有地表 (Vulcanus, Fulgora, 自定义地表等)
+    -- 世界14沿用已与草星绑定的正常地表；旧版的孤立 gleba 或 gleba-1 照常删除。
+    local gleba = world_number == 14 and game.planets["gleba"].surface
     for name, surface in pairs(game.surfaces) do
-        if name ~= "nauvis" and surface.valid then
+        if name ~= "nauvis" and surface.valid and not (name == "gleba" and surface == gleba) then
             game.delete_surface(surface)
         end
     end
@@ -124,6 +125,26 @@ local function remove_all_chart_tags(surface)
         end
     end
 end
+function Public.apply_earth_gleba(active_surface_index)
+    local planet = game.planets["gleba"]
+    local surface = planet.surface
+    local named = game.surfaces["gleba"]
+    if (named and named ~= surface) or (surface and surface.name ~= "gleba") then
+        return false
+    end
+    if not surface then
+        surface = planet.create_surface()
+    end
+    assert(surface.valid and surface.name == "gleba" and surface == planet.surface, 'World 14: Gleba surface is not bound')
+
+    local nauvis_settings = game.planets["nauvis"].prototype.map_gen_settings
+    nauvis_settings.seed = game.surfaces[active_surface_index].map_gen_settings.seed
+    surface.map_gen_settings = nauvis_settings
+    surface.clear(true)
+    remove_all_chart_tags(surface)
+    return true
+end
+
 local function clear_linked_chest_inventories()
     -- 显式清空所有关联箱（linked-chest）的共享库存。
     -- Factorio 2.0+ 的 linked-chest 共享库存是引擎级全局状态，
@@ -147,7 +168,7 @@ local function clear_linked_chest_inventories()
         end
     end
 end
-function Public.soft_reset_map(old_surface, map_gen_settings, player_starting_items)
+function Public.soft_reset_map(old_surface, map_gen_settings, player_starting_items, world_number)
 
     local this = WPT.get()
 
@@ -169,7 +190,7 @@ function Public.soft_reset_map(old_surface, map_gen_settings, player_starting_it
     reset_forces(new_surface)
     teleport_players(new_surface)
     equip_players(player_starting_items, this)
-    cleanup_other_surfaces()
+    cleanup_other_surfaces(world_number)
 
     return new_surface
 end

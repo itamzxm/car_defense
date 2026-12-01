@@ -119,24 +119,26 @@ end
   -- 野外建筑/石头（ywjz）开关：由世界定义字段 disable_default_rocks 决定，
   -- 取代原先散落在此处的 world ~= 3 and ~= 9 and ... 硬编码排除列表。
   -- 未声明该字段的世界默认生成（保持旧行为）。
-  local rocks_disabled = World.get_field(map.world, 'disable_default_rocks')
+  local world_def = World.get(map.world)
+  local rocks_disabled = world_def and world_def.disable_default_rocks
   local ywjz_dense = (map.world == 6 or map.world == 8)
-
-  for x = 0, 31, 1 do
-    for y = 0, 31, 1 do
-      position = {x = left_top_x + x, y = left_top_y + y}
-      local q =position.x
-      local w =position.y
-      local maxs =math.abs(q+w)+math.abs(q-w)
-      if maxs < 64 then
-        Helpers.build_base(surface, maxs, event, position)
-      end
-
-      if maxs >= 170 then
-        if ywjz_dense then
-          Helpers.ywjz(surface, position, 5000, 9999)
-        elseif not rocks_disabled then
-          Helpers.ywjz(surface, position, 20000, maxs)
+  -- maxs < 64 等价于 |x|、|y| 都小于 32。只有围绕原点的四个区块可能建基地。
+  local touches_base = (left_top_x == -32 or left_top_x == 0)
+                   and (left_top_y == -32 or left_top_y == 0)
+  if touches_base or ywjz_dense or not rocks_disabled then
+    for x = 0, 31 do
+      local q = left_top_x + x
+      for y = 0, 31 do
+        local w = left_top_y + y
+        local maxs = math.abs(q + w) + math.abs(q - w)
+        if maxs < 64 then
+          Helpers.build_base(surface, maxs, event, {x = q, y = w})
+        elseif maxs >= 170 then
+          if ywjz_dense then
+            Helpers.ywjz(surface, {x = q, y = w}, 5000, 9999)
+          elseif not rocks_disabled then
+            Helpers.ywjz(surface, {x = q, y = w}, 20000, maxs)
+          end
         end
       end
     end
@@ -157,6 +159,7 @@ end
   end
 
   if map.world ~= 3 then
+    local generator = world_def and world_def.terrain_generator
     for x = 0, 31, 1 do
       for y = 0, 31, 1 do
         position = {x = left_top_x + x, y = left_top_y + y}
@@ -172,9 +175,6 @@ end
             return
           end
 
-          -- 查询 World 框架（所有世界已注册 terrain_generator，世界 3 除外）
-          local world_def = World.get(map.world)
-          local generator = world_def and world_def.terrain_generator
           if generator then
             generator(surface, position, seed, get_tile, set_tiles, event, maxs, q, w, x, y,area)
           end

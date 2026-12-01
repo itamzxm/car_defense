@@ -1064,32 +1064,34 @@ local function unprotect_nuke_silo(position, surface)
     end
 end
 
+-- 这八种炮塔或沙虫守卫机器人平台，与可消耗物资重建的炮塔清单分别维护。
+local ROBOPORT_GUARD_TURRET_TYPES = {
+    ['gun-turret'] = true, ['laser-turret'] = true,
+    ['flamethrower-turret'] = true, ['artillery-turret'] = true,
+    ['small-worm-turret'] = true, ['medium-worm-turret'] = true,
+    ['big-worm-turret'] = true, ['behemoth-worm-turret'] = true
+}
+
 local function check_roboport_destructible()
     if not arty_count.arty then
         return
     end
     
-    local turret_types = ROBOPORT_GUARD_TURRET_TYPES
-    
     for baolei_id, baolei_data in pairs(arty_count.arty) do
         if baolei_data and baolei_data.roboport and baolei_data.roboport.valid then
             if not baolei_data.roboport.destructible then
-                local actual_turret_count = 0
+                local has_guard = false
                 
                 if arty_count.neet_to_kill[baolei_id] then
                     for _, entity in pairs(arty_count.neet_to_kill[baolei_id]) do
-                        if entity and entity.valid then
-                            for _, turret_name in ipairs(turret_types) do
-                                if entity.name == turret_name then
-                                    actual_turret_count = actual_turret_count + 1
-                                    break
-                                end
-                            end
+                        if entity and entity.valid and ROBOPORT_GUARD_TURRET_TYPES[entity.name] then
+                            has_guard = true
+                            break
                         end
                     end
                 end
                 
-                if actual_turret_count == 0 then
+                if not has_guard then
                     baolei_data.roboport.destructible = true
                     baolei_data.number = 0
                     kill_wall(baolei_id)
@@ -1919,19 +1921,6 @@ local REBUILDABLE_TURRETS = {
     ['artillery-turret'] = true,
     ['tesla-turret'] = true,
     ['rocket-turret'] = true
-}
-
--- 堡垒守军炮塔类型（check_roboport_destructible 用：清单内有存活炮塔则机器人平台保持不可拆）。
--- 原为函数内每次调用重建的字面量表（1/30 秒一次的重复分配），外提为模块级只读常量；内容与顺序与原表逐字节一致。
-local ROBOPORT_GUARD_TURRET_TYPES = {
-    "gun-turret",
-    "laser-turret", 
-    "flamethrower-turret",
-    "artillery-turret",
-    "small-worm-turret",
-    "medium-worm-turret",
-    "big-worm-turret",
-    "behemoth-worm-turret"
 }
 
 -- 炮塔死亡后尝试从黄箱补给重建

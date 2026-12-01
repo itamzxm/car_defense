@@ -5,7 +5,7 @@ local diff=require 'maps.amap.diff'
 local Event = require 'utils.event'
 local WorldTable = require 'maps.amap.world.world_table'
 local World = require 'maps.amap.world.framework'  -- 世界框架
-local Public = {}
+local Public = {apply_earth_gleba = Reset.apply_earth_gleba}
 
 local this = {
     active_surface_index = nil,
@@ -112,7 +112,7 @@ function Public.create_surface()
 	end
 
     
-  this.active_surface_index = Reset.soft_reset_map(game.surfaces['nauvis'], map_gen_settings, starting_items).index
+  this.active_surface_index = Reset.soft_reset_map(game.surfaces['nauvis'], map_gen_settings, starting_items, map.world).index
 
     return this.active_surface_index
 end

@@ -988,27 +988,28 @@ local function on_tick()
         return
     end
 
-    -- 获取当前连接的玩家列表（过滤副本玩家：force='dungeon_force_*'，天赋不进副本）
-    local connected_players = {}
+    -- 按原玩家顺序轮转。只找这一批要处理的人，索引越界时仍回到当前第一人。
+    local first_player, current_player
+    local eligible_count = 0
     for _, player in pairs(game.players) do
         if player.valid and player.connected and player.force.name == 'player' then
-            table.insert(connected_players, player)
+            eligible_count = eligible_count + 1
+            first_player = first_player or player
+            if eligible_count == this.batch_player_index then
+                current_player = player
+                break
+            end
         end
     end
 
-    -- 如果没有玩家，重置索引
-    if #connected_players == 0 then
+    if eligible_count == 0 then
         this.batch_player_index = 1
         return
-    end
-
-    -- 确保索引在有效范围内
-    if this.batch_player_index > #connected_players then
+    elseif this.batch_player_index > eligible_count then
         this.batch_player_index = 1
+        current_player = first_player
     end
 
-    -- 处理当前批次的玩家（只处理一个玩家）
-    local current_player = connected_players[this.batch_player_index]
     if current_player and current_player.valid and current_player.connected then
         if not this.choise_skill[current_player.name] then
             -- 先置位再调用：调用抛错时不会退化成每 3 tick 重建一次天赋面板

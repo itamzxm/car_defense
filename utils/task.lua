@@ -98,11 +98,8 @@ local function on_tick()
     while callback ~= nil and tick >= callback.time do
         local success, result = pcall(Token_get(callback.func_token), callback.params)
         if not success then
-            if _DEBUG then
-                --error(result)
-            else
-                --log(result)
-            end
+            log('[TASK_TIMEOUT_ERROR] token=' .. tostring(callback.func_token) .. ' due_tick=' .. callback.time
+                .. ' actual_tick=' .. tick .. ' error=' .. tostring(result))
         end
         PriorityQueue_pop(callbacks)
         callback = PriorityQueue_peek(callbacks)

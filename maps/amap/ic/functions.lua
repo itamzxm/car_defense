@@ -186,21 +186,6 @@ local function get_player_entity(player)
     return false, false
 end
 
-local function get_owner_car_name(player)
-    local cars = IC.get('cars')
-    local saved_surfaces = IC.get('saved_surfaces')
-    local index = saved_surfaces[player.index]
-    for k, car in pairs(cars) do
-        if not index then
-            return false
-        end
-        if car.owner == player.index then
-            return car.name
-        end
-    end
-    return false
-end
-
 local function get_saved_entity(entity, index)
     if index and index.name ~= entity.name then
         local msg =
@@ -215,69 +200,57 @@ local function get_saved_entity(entity, index)
     return true
 end
 
-local function replace_entity(cars, entity, index)
-    --local has_upgraded_health_pool = WPT.get('has_upgraded_health_pool')
-    local unit_number = entity.unit_number
---    local health = floor(2000 * entity.health * 0.002)
-    for k, car in pairs(cars) do
-        if car.saved_entity == index.saved_entity then
-            local c = car
-            cars[unit_number] = c
-            cars[unit_number].entity = entity
-            cars[unit_number].saved_entity = nil
-            cars[unit_number].transfer_entities = car.transfer_entities
-            --cars[unit_number].health_pool = {
-              --  enabled = has_upgraded_health_pool or false,
-              --  health = health,
-              --  max = health
-        --    }
-            cars[k] = nil
-        end
-    end
+local function references_room(car, surface)
+    return surface and (car.surface == surface.index or car.surface == surface or car.surface == surface.name)
 end
 
-local function replace_doors(doors, entity, index)
-    if not validate_entity(entity) then
-        return
-    end
-    for k, door in pairs(doors) do
-        local unit_number = entity.unit_number
-        if index.saved_entity == door then
-            doors[k] = unit_number
-        end
-    end
-end
-
-local function replace_surface(surfaces, entity, index)
-    if not validate_entity(entity) then
-        return
-    end
-    for k, surface_index in pairs(surfaces) do
-        local surface = game.surfaces[surface_index]
-        local unit_number = entity.unit_number
-        if tostring(index.saved_entity) == surface.name then
-            if validate_entity(surface) then
-                surface.name = tostring(unit_number)
-                surfaces[unit_number] = surface.index
-                surfaces[k] = nil
+local function get_saved_room(player, saved)
+    local id = saved.saved_entity
+    local cars = IC.get('cars')
+    local car_key, car = id, cars[id]
+    if not (car and car.owner == player.index and car.saved_entity == id) then
+        car = nil
+        for key, candidate in pairs(cars) do
+            if candidate.owner == player.index and candidate.saved_entity == id then
+                car_key, car = key, candidate
+                break
             end
         end
     end
-end
-
-local function replace_surface_entity(cars, entity, index)
-    if not validate_entity(entity) then
-        return
-    end
-    for _, car in pairs(cars) do
-        local unit_number = entity.unit_number
-        if index and index.saved_entity == car.saved_entity then
-            local surface_index = car.surface
-            local surface = game.surfaces[surface_index]
-            if validate_entity(surface) then
-                surface.name = tostring(unit_number)
+    local surface = game.surfaces[tostring(id)]
+    if car and references_room(car, surface) then
+        local surfaces = IC.get('surfaces')
+        local surface_key = id
+        if surfaces[id] ~= surface.index then
+            -- 老档可能用别的键，复用已存在房间时也可能只有 car.surface。
+            surface_key = nil
+            for key, ref in pairs(surfaces) do
+                if ref == surface.index or ref == surface or ref == surface.name then
+                    surface_key = key
+                    break
+                end
             end
         end
+        return {car = car, car_key = car_key, surface = surface, surface_key = surface_key}
+    end
+    local message = '[ic] 车辆 ' .. tostring(id) .. ' 的寄存记录与房间不匹配，已保留寄存记录。'
+    log(message .. ' player_index=' .. player.index)
+    player.print(message, Color.warning)
+end
+
+local function reconnect_room(room, entity)
+    local cars, doors, surfaces = IC.get('cars'), IC.get('doors'), IC.get('surfaces')
+    local old_id, new_id = room.car.saved_entity, entity.unit_number
+    room.surface.name = tostring(new_id)
+    if room.surface_key then surfaces[room.surface_key] = nil end
+    surfaces[new_id] = room.surface.index
+    cars[room.car_key] = nil
+    cars[new_id] = room.car
+    room.car.entity = entity
+    room.car.surface = room.surface.index
+    room.car.saved_entity = nil
+    for door, car_id in pairs(doors) do
+        if car_id == old_id then doors[door] = new_id end
     end
 end
 local function set_new_area(car)
@@ -340,20 +313,16 @@ end
 
 
 
-local function upgrade_surface(player, entity)
+local function upgrade_surface(player, entity, room)
     local ce = entity
     local saved_surfaces = IC.get('saved_surfaces')
-    local cars = IC.get('cars')
-    local doors = IC.get('doors')
-    local surfaces = IC.get('surfaces')
     local index = saved_surfaces[player.index]
     if not index then
         return
     end
 
     if saved_surfaces[player.index] then
-        local c = get_owner_car_object(cars, player)
-        local car = cars[c]
+        local car = room.car
         if ce.name == 'spidertron' then
             car.name = 'spidertron'
         elseif ce.name == 'tank' then
@@ -361,10 +330,7 @@ local function upgrade_surface(player, entity)
         end
         set_new_area(car)
         remove_logistics(car)
-        replace_entity(cars, ce, index)
-        replace_doors(doors, ce, index)
-        replace_surface(surfaces, ce, index)
-        replace_surface_entity(cars, ce, index)
+        reconnect_room(room, ce)
         kill_doors(car)
         Public.create_car_room(car)
         --恢复箱子中的物品和物流设置
@@ -519,33 +485,17 @@ local function kick_player_from_surface(player, target)
     end
 end
 
-local function restore_surface(player, entity)
-    local ce = entity
+local function restore_surface(player, entity, room)
     local saved_surfaces = IC.get('saved_surfaces')
-    local cars = IC.get('cars')
-    local doors = IC.get('doors')
-    local renders = IC.get('renders')
-    local surfaces = IC.get('surfaces')
-    local index = saved_surfaces[player.index]
-    if not index then
-        return
+    local success, msg = get_saved_entity(entity, saved_surfaces[player.index])
+    if not success then
+        player.print(msg, Color.warning)
+        return false
     end
-
-    if saved_surfaces[player.index] then
-        local success, msg = get_saved_entity(ce, index)
-        if not success then
-            player.print(msg, Color.warning)
-            return true
-        end
-        replace_entity(cars, ce, index)
-        replace_doors(doors, ce, index)
-        replace_surface(surfaces, ce, index)
-        replace_surface_entity(cars, ce, index)
-        saved_surfaces[player.index] = nil
-        render_owner_text(renders, player, ce)
-        return true
-    end
-    return false
+    reconnect_room(room, entity)
+    saved_surfaces[player.index] = nil
+    render_owner_text(IC.get('renders'), player, entity)
+    return true
 end
 
 
@@ -840,9 +790,11 @@ else
         }
         Task.set_timeout_in_ticks(10, remove_car, params)
         if restore_on_theft then
+            local room = get_saved_room(p, IC.get('saved_surfaces')[p.index])
+            if not room then return false end
             local e = player.physical_surface.create_entity({name = car.name, position = position, force = player.force, create_build_effect_smoke = false})
           --  e.health = health
-            restore_surface(p, e)
+            return restore_surface(p, e, room)
         elseif p.can_insert({name = car.name, count = 1}) then
             p.insert({name = car.name, count = 1, health = health})
             p.print('Your car was stolen from you - the gods foresaw this and granted you a new one.', Color.info)
@@ -1106,22 +1058,19 @@ end
    
     end
 
-    if
-        get_owner_car_name(player) == 'car' and ce.name == 'tank' or get_owner_car_name(player) == 'car' and ce.name == 'spidertron' or
-            get_owner_car_name(player) == 'tank' and ce.name == 'spidertron'
-     then
-        upgrade_surface(player, ce)
-        render_owner_text(renders, player, ce)
-        player.print('Your car-surface has been upgraded!', Color.success)
-        return
-    end
-
-    if type(ce) == 'boolean' then
-        return
-    end
-
-    local saved_surface = restore_surface(player, ce)
-    if saved_surface then
+    local saved = IC.get('saved_surfaces')[player.index]
+    if saved then
+        local room = get_saved_room(player, saved)
+        if not room then return false end
+        local parked = room.car
+        if (parked.name == 'car' and (ce.name == 'tank' or ce.name == 'spidertron'))
+                or (parked.name == 'tank' and ce.name == 'spidertron') then
+            if not upgrade_surface(player, ce, room) then return false end
+            render_owner_text(renders, player, ce)
+            player.print('Your car-surface has been upgraded!', Color.success)
+        elseif not restore_surface(player, ce, room) then
+            return false
+        end
         return
     end
 
@@ -1158,24 +1107,36 @@ end
 
 function Public.remove_invalid_cars()
     local cars = IC.get('cars')
-    local doors = IC.get('doors')
     local surfaces = IC.get('surfaces')
-    for k, car in pairs(cars) do
-        if type(car.entity) ~= 'boolean' then
-            if not validate_entity(car.entity) then
-                cars[k] = nil
-                for key, value in pairs(doors) do
-                    if k == value then
-                        doors[key] = nil
-                    end
-                end
-               -- kick_players_from_surface(car)
+    local removed_cars, legacy_rooms
+    for unit_number, car in pairs(cars) do
+        -- 寄存车辆以布尔值占位，房间和门一直保留到车主重新放车。
+        if type(car.entity) ~= 'boolean' and not validate_entity(car.entity) then
+            cars[unit_number] = nil
+            removed_cars = removed_cars or {}
+            removed_cars[unit_number] = true
+        elseif car.saved_entity and car.saved_entity ~= unit_number then
+            local room = game.surfaces[tostring(car.saved_entity)]
+            if references_room(car, room) then
+                legacy_rooms = legacy_rooms or {}
+                legacy_rooms[room.index] = true
+            end
+        end
+    end
+    if removed_cars then
+        local doors = IC.get('doors')
+        for door_number, car_number in pairs(doors) do
+            if removed_cars[car_number] then
+                doors[door_number] = nil
             end
         end
     end
     for k, index in pairs(surfaces) do
-        local surface = game.surfaces[index]
-        if surface and surface.valid and not cars[tonumber(surface.name)] then
+        local surface = index
+        if type(index) == 'number' or type(index) == 'string' then surface = game.surfaces[index] end
+        if not validate_entity(surface) then
+            surfaces[k] = nil
+        elseif not cars[tonumber(surface.name)] and not (legacy_rooms and legacy_rooms[surface.index]) then
             game.delete_surface(surface)
             surfaces[k] = nil
         end

@@ -492,6 +492,7 @@ local function on_chunk_generated(event)
 
     local area = event.area
     local lt_x, lt_y = area.left_top.x, area.left_top.y
+    local chunk_key = lt_x .. ',' .. lt_y
     local c_cx, c_cy = lt_x + 16, lt_y + 16
 
     -- 中心 4 矿：各矿块由所属锚点 chunk 一次性铺矿（本 chunk 与矿块相交但不锚点则跳过）
@@ -544,25 +545,15 @@ local function on_chunk_generated(event)
                 -- 虫巢通道内的市场块 → 品质市场（2/3/4/5 品）
                 entry.quality_market = in_nest
             end
-            this.world21_ore_chunks[lt_x .. ',' .. lt_y] = entry
+            this.world21_ore_chunks[chunk_key] = entry
         end
     end
 
-    -- 已登记矿块/市场块区域清理默认资源（保证「纯单一矿」，含延伸进方块区边缘的部分）
-    if this.world21_ore_chunks then
-        for _, oc in pairs(this.world21_ore_chunks) do
-            local oc_area = {
-                left_top = {x = oc.cx, y = oc.cy},
-                right_bottom = {x = oc.cx + 32, y = oc.cy + 32},
-            }
-            -- 与本 chunk 相交才处理
-            if oc_area.right_bottom.x > lt_x and oc_area.left_top.x < lt_x + 32
-                and oc_area.right_bottom.y > lt_y and oc_area.left_top.y < lt_y + 32 then
-                local res = surface.find_entities_filtered({area = oc_area, type = 'resource'})
-                for _, e in pairs(res) do
-                    if e.valid then e.destroy() end
-                end
-            end
+    -- 矿块和市场都占一个完整区块，只有本区块的登记会与事件区域相交。
+    if this.world21_ore_chunks and this.world21_ore_chunks[chunk_key] then
+        local res = surface.find_entities_filtered({area = area, type = 'resource'})
+        for _, e in pairs(res) do
+            if e.valid then e.destroy() end
         end
     end
 

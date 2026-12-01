@@ -228,12 +228,15 @@ local leizhenyu_work = Token.register(function(data)
                 speed = 1.0
             })
             for _, enemy in pairs(enemies) do
-                local distance_from_center = math.sqrt(
-                    (enemy.position.x - strike_position.x)^2 + (enemy.position.y - strike_position.y)^2
-                )
-                local damage_distance_modifier = math.max(0.3, 1 - distance_from_center / radius)
-                local final_damage = damage * damage_distance_modifier
-                deal_damage_with_floating_text(enemy, player, final_damage, 'electric')
+                -- 一只五足虫死亡会同时移除它的其他腿，它们可能还在本次打击的列表中。
+                if enemy.valid then
+                    local distance_from_center = math.sqrt(
+                        (enemy.position.x - strike_position.x)^2 + (enemy.position.y - strike_position.y)^2
+                    )
+                    local damage_distance_modifier = math.max(0.3, 1 - distance_from_center / radius)
+                    local final_damage = damage * damage_distance_modifier
+                    deal_damage_with_floating_text(enemy, player, final_damage, 'electric')
+                end
             end
         end
     else
