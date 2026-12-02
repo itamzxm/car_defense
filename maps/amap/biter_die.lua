@@ -274,7 +274,7 @@ local function get_random_spawn_category()
 
     if wave_number >= def[3] and wave_number <= def[4] then
       this.spawn_order_index = next_idx
-      return {def[1]}, def[2]
+      return def[1], def[2]
     end
 
     idx = next_idx
@@ -284,7 +284,7 @@ local function get_random_spawn_category()
   -- 兜底：理论上永驻亡语始终在场，不会走到这里
   local def = death_rattles[1]
   this.spawn_order_index = 2
-  return {def[1]}, def[2]
+  return def[1], def[2]
 end
 
 -- 亡语额度（制作人 2026-11-09 裁决）：全局计数器，每分钟最多触发 20 次亡语；
@@ -365,8 +365,8 @@ local function loaded_biters(entity, cause, count)
     }
   end
 
-  local category_list, is_building = get_random_spawn_category()
-  local name = category_list[1]
+  local name, is_building = get_random_spawn_category()
+
   
   if is_building then
     if cause and cause.valid then
