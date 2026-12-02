@@ -954,12 +954,12 @@ local function on_tick()
                    and not is_tianfu_blacklisted(skill_name)
                    and enabled[skill_name] ~= false then
                     if time_skill_funcs[skill_name] then
-                        pending_calls[#pending_calls + 1] = {
-                            player = player,
-                            skill_name = skill_name,
-                            quality = q_table[skill_name] or 1,
-                            cooldowns = player_cooldowns
-                        }
+                        -- 每项四个连续槽：玩家、技能名、品质、原冷却子表。
+                        local i = #pending_calls
+                        pending_calls[i + 1] = player
+                        pending_calls[i + 2] = skill_name
+                        pending_calls[i + 3] = q_table[skill_name] or 1
+                        pending_calls[i + 4] = player_cooldowns
                     end
                 end
             end
@@ -967,10 +967,10 @@ local function on_tick()
         end
 
         -- 第二遍：真正调用；触发时刻与调用同点，异常只会中断本次调用，不影响第一遍的登记与上面的摘桶
-        for _, call in ipairs(pending_calls) do
-            -- 调用前先记录触发时刻，供 GUI 冷却条计算剩余时间
-            call.cooldowns[call.skill_name] = current_tick
-            time_skill_funcs[call.skill_name](call.player, call.quality)
+        for i = 1, #pending_calls, 4 do
+            local skill_name = pending_calls[i + 1]
+            pending_calls[i + 3][skill_name] = current_tick
+            time_skill_funcs[skill_name](pending_calls[i], pending_calls[i + 2])
         end
     end
 
