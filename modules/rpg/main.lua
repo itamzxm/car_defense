@@ -1040,7 +1040,6 @@ local function add_bullet()
 end
 
 local function auto_skill(player)
-  local use_event = {}
   
   local rpg_t = Public.get_value_from_player(player.index)
   if not rpg_t then
@@ -1096,6 +1095,7 @@ local function auto_skill(player)
   }
 
   
+  local use_event = {}
   use_event.item = {name = 'raw-fish'}
   use_event.position = relative_pos
   use_event.player_index = player.index
