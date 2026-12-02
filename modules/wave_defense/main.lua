@@ -1423,8 +1423,12 @@ local function on_tick()
 
     if tick % 60 == 0 then
         local players = game.connected_players
+        local snapshot
         for _, player in pairs(players) do
-            update_gui(player)
+            if not snapshot then
+                snapshot = {}
+            end
+            update_gui(player, snapshot)
         end
 
         -- 每秒执行一次的任务

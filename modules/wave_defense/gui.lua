@@ -70,27 +70,32 @@ local function get_threat_gain()
     return gain
 end
 
-local function update_gui(player)
+local function update_gui(player, snapshot)
     if not player.gui.top.wave_defense then
         create_gui(player)
     end
     local gui = player.gui.top.wave_defense
-    local biter_health_boost = WD.get('biter_health_boost') or 1
+    if not snapshot.sampled then
+        snapshot.biter_health_boost = WD.get('biter_health_boost') or 1
+        snapshot.wave_number = WD.get('wave_number')
+        snapshot.next_wave = WD.get('next_wave')
+        snapshot.last_wave = WD.get('last_wave')
+        snapshot.max_active_biters = WD.get('max_active_biters')
+        snapshot.threat = WD.get('threat') or 0
+        snapshot.enable_threat_log = WD.get('enable_threat_log')
 
-    local wave_number = WD.get('wave_number')
-    local next_wave = WD.get('next_wave')
-    local last_wave = WD.get('last_wave')
-    local max_active_biters = WD.get('max_active_biters')
-    local threat = WD.get('threat') or 0
-    local enable_threat_log = WD.get('enable_threat_log')
+        -- 敌方伤害加成（tooltip 展示用）
+        local enemy = game.forces.enemy
+        snapshot.melee_mod = enemy.get_ammo_damage_modifier('melee')
+        snapshot.bullet_mod = enemy.get_ammo_damage_modifier('bullet')
+        snapshot.beam_mod = enemy.get_ammo_damage_modifier('beam')
+        snapshot.laser_mod = enemy.get_ammo_damage_modifier('laser')
+        snapshot.electric_mod = enemy.get_ammo_damage_modifier('electric')
+        snapshot.sampled = true
+    end
 
-    -- 敌方伤害加成（tooltip 展示用）
-    local enemy = game.forces.enemy
-    local melee_mod = enemy.get_ammo_damage_modifier('melee')
-    local bullet_mod = enemy.get_ammo_damage_modifier('bullet')
-    local beam_mod = enemy.get_ammo_damage_modifier('beam')
-    local laser_mod = enemy.get_ammo_damage_modifier('laser')
-    local electric_mod = enemy.get_ammo_damage_modifier('electric')
+    local wave_number = snapshot.wave_number
+    local next_wave = snapshot.next_wave
 
     -- 确保所有GUI元素都存在且有效
     if not gui.label or not gui.label.valid then return end
@@ -107,7 +112,7 @@ local function update_gui(player)
     end
 
 
-    local interval = next_wave - last_wave
+    local interval = next_wave - snapshot.last_wave
     local value = 0
     if interval > 0 then
         value = 1 - (next_wave - game.tick) / interval
@@ -122,24 +127,27 @@ local function update_gui(player)
     gui.threat.caption = {'wave_defense.gui_3'}
     local threat_tooltip = {
         'wave_defense.tooltip_1',
-        biter_health_boost * 100,
-        max_active_biters,
-        math.floor(melee_mod * 100 + 0.5),
-        math.floor(bullet_mod * 100 + 0.5),
-        math.floor(beam_mod * 100 + 0.5),
-        math.floor(laser_mod * 100 + 0.5),
-        math.floor(electric_mod * 100 + 0.5),
+        snapshot.biter_health_boost * 100,
+        snapshot.max_active_biters,
+        math.floor(snapshot.melee_mod * 100 + 0.5),
+        math.floor(snapshot.bullet_mod * 100 + 0.5),
+        math.floor(snapshot.beam_mod * 100 + 0.5),
+        math.floor(snapshot.laser_mod * 100 + 0.5),
+        math.floor(snapshot.electric_mod * 100 + 0.5),
     }
     gui.threat.tooltip = threat_tooltip
-    gui.threat_value.caption = math.floor(threat)
+    gui.threat_value.caption = math.floor(snapshot.threat)
     gui.threat_value.tooltip = threat_tooltip
 
     if wave_number == 0 then
         gui.threat_gains.caption = ''
         return
     end
-    if enable_threat_log then
-        local gain = get_threat_gain()
+    if snapshot.enable_threat_log then
+        if snapshot.threat_gain == nil then
+            snapshot.threat_gain = get_threat_gain()
+        end
+        local gain = snapshot.threat_gain
         local d = wave_number / 75
 
         if gain >= 0 then
