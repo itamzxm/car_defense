@@ -764,14 +764,15 @@ local function process_mage_spells()
     
     end
     for unit_number, mage_data in pairs(this.mage_biter_units) do
-        if mage_data and mage_data.entity and mage_data.entity.valid then
-            mage_data.cast_time = mage_data.cast_time + 2
-            
-            if mage_data.cast_time >= 300 then
+        local entity = mage_data and mage_data.entity
+        if entity and entity.valid then
+            local cast_time = mage_data.cast_time + 2
+            mage_data.cast_time = cast_time
+            if cast_time >= 300 then
                 local spell_key = spell_keys[math.random(#spell_keys)]
                 local spell_func = mage_spells[spell_key]
                 if spell_func then
-                    spell_func(mage_data.entity)
+                    spell_func(entity)
                 end
                 mage_data.cast_time = 0
             end
