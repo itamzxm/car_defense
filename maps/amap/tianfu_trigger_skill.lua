@@ -3181,18 +3181,16 @@ local function shuangrenjian(player, enemies, q_idx)
     
     -- 随机选择2个敌人
     local selected_enemies = {}
-    local available_indices = {}
-    for i = 1, #enemies do
-        table.insert(available_indices, i)
+    local count = #enemies
+    local first = math.random(1, count)
+    table.insert(selected_enemies, enemies[first])
+
+    -- 第二次抽取的是移去 first 后的名次，映回原数组下标。
+    local second = math.random(1, count - 1)
+    if second >= first then
+        second = second + 1
     end
-    
-    -- 随机选择2个不同的索引
-    for i = 1, 2 do
-        local random_pos = math.random(1, #available_indices)
-        local index = available_indices[random_pos]
-        table.insert(selected_enemies, enemies[index])
-        table.remove(available_indices, random_pos)
-    end
+    table.insert(selected_enemies, enemies[second])
     
     -- 对选中的2个敌人造成伤害
     for _, enemy in pairs(selected_enemies) do
