@@ -1458,6 +1458,21 @@ local function on_player_died(event)
     end
 end
 
+local SPAWNER_DEBUFF_NAMES = {
+    ['biter-spawner'] = true,
+    ['spitter-spawner'] = true,
+    ['small-worm-turret'] = true,
+    ['medium-worm-turret'] = true,
+    ['big-worm-turret'] = true,
+    ['behemoth-worm-turret'] = true
+}
+
+local DEATH_CAUSE_TURRET_TYPES = {
+    ['ammo-turret'] = true,
+    ['electric-turret'] = true,
+    ['fluid-turret'] = true
+}
+
 local function on_entity_died(event)
     local this = TPT.get()
     if not event.entity then
@@ -1490,16 +1505,7 @@ local function on_entity_died(event)
         local player = event.cause.player
         if player and player.valid then
             -- 检查是否击杀了虫巢或沙虫
-            local spawner_names = {
-                ['biter-spawner'] = true,
-                ['spitter-spawner'] = true,
-                ['small-worm-turret'] = true,
-                ['medium-worm-turret'] = true,
-                ['big-worm-turret'] = true,
-                ['behemoth-worm-turret'] = true
-            }
-
-            if spawner_names[event.entity.name] then
+            if SPAWNER_DEBUFF_NAMES[event.entity.name] then
                 local spawner = event.entity
                 if player.character and player.character.valid and player.character.surface == spawner.surface then
                     local surface = spawner.surface
@@ -1550,13 +1556,7 @@ local function on_entity_died(event)
         end
     end
 
-    local turret_types = {
-        ['ammo-turret'] = true,
-        ['electric-turret'] = true,
-        ['fluid-turret'] = true
-    }
-
-    if turret_types[event.cause.type] and event.cause.force == game.forces.player then
+    if DEATH_CAUSE_TURRET_TYPES[event.cause.type] and event.cause.force == game.forces.player then
         local main_table = WPT.get()
         local q_all = main_table.skill
         local enabled_all = main_table.tianfu_enabled
