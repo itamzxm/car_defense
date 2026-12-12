@@ -639,7 +639,7 @@ function M.on_entity_died(player, event)
     local data = Instance.get_data(player.index)
     if not data then return end
     local md = data.module_data
-    if not md then return end
+    if not md or md.finished then return end
 
     local entity = event.entity
     if not entity or not entity.valid then return end
@@ -647,10 +647,8 @@ function M.on_entity_died(player, event)
     -- 中心 market 被毁 → 失败
     if md.market and entity == md.market then
         md.market = nil
-        if not md.finished then
-            md.finished = true
-            md.victory = false
-        end
+        md.finished = true
+        md.victory = false
         return
     end
 
