@@ -57,24 +57,21 @@ end
 
 --- 自愈：统计 active_biters 中实际存活的五足虫数量，纠正泄漏的计数器
 -- 每 30 秒才执行一次完整扫描，避免每帧遍历
-function Public.reconcile_pentapod_counts()
+function Public.reconcile_pentapod_counts(stomper, strafer)
     local last_reconcile = Public.get('_last_pentapod_reconcile_tick') or 0
     if game.tick - last_reconcile < 1800 then  -- 30秒 = 1800 ticks
         return
     end
     Public.set('_last_pentapod_reconcile_tick', game.tick)
 
-    local active_biters = Public.get('active_biters')
-    local stomper = 0
-    local strafer = 0
-    for _, biter in pairs(active_biters) do
-        local entity = biter.entity
-        if entity and entity.valid then
-            local cat = BiterCategoryMap[entity.name]
-            if cat == 'stomper' then
-                stomper = stomper + 1
-            elseif cat == 'strafer' then
-                strafer = strafer + 1
+    if stomper == nil then
+        stomper, strafer = 0, 0
+        for _, biter in pairs(Public.get('active_biters')) do
+            local entity = biter.entity
+            if entity and entity.valid then
+                local category = BiterCategoryMap[entity.name]
+                if category == 'stomper' then stomper = stomper + 1 end
+                if category == 'strafer' then strafer = strafer + 1 end
             end
         end
     end

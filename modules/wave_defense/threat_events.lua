@@ -409,10 +409,9 @@ end
 end
 
 local function random_group_member(group)
-  if not group or not group.valid or not group.members or not group.members[1] then
-    return
-  end
-  local unit = group.members[math_random(1, #group.members)]
+  local members = group and group.valid and group.members
+  if not members or not members[1] then return end
+  local unit = members[math_random(1, #members)]
   if unit.valid then return unit end
 end
 

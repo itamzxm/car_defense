@@ -472,17 +472,13 @@ end
 
 local function tick()
   local ticker = game.tick
+  local payout, regenerate = ticker % nth_tick == 0, ticker % 30 == 0
+  if not payout and not regenerate then return end
+
   local players = game.connected_players
-  local count = #players
-  local enable_mana = Public.get('rpg_extra').enable_mana
-
-  if ticker % nth_tick == 0 then
-    Public.global_pool(players, count)
-  end
-
-  if ticker % 30 == 0 then
-    State.regenerate(players, enable_mana)
-  end
+  local enable_mana = regenerate and Public.get('rpg_extra').enable_mana
+  if payout then Public.global_pool(players, #players) end
+  if regenerate then State.regenerate(players, enable_mana) end
 
   if ticker % 60 == 0 then
     add_bullet()

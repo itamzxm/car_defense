@@ -8,7 +8,7 @@
 --   Global.register 1 发（this：boss/mage/warrior/suicide 四张 unit_number 分类表，on_init/reset_table 清空）；
 --   事件注册 4 处：on_init、on_nth_tick(2, process_mage_spells)（高频心跳）、on_entity_died、
 --   on_entity_damaged 带第三参 filters＝存量冻结面（见文件尾注）；
---   storage 形态：mage_biter_units[n]={entity,cast_time}，suicide_biter_units[n]=亡语数量（biter_die 消费），boss_units[n]=死亡刷怪数。
+--   storage 形态：mage_biter_units[n]={entity,id,order,cast_time}，mage_clock 按 2 tick 心跳排期，cast_time 只用于迁移和首次排期，suicide_biter_units[n]=亡语数量（biter_die 消费），boss_units[n]=死亡刷怪数。
 -- Biter class module for managing special biter types
 local Event = require 'utils.event'
 local Global = require 'utils.global'
@@ -28,29 +28,21 @@ local this = {
  
 
 local function get_opposite_force(force)
-    if force == 'player' then
-        return 'enemy'
-    else
-        return 'player'
-    end
+    return force == 'player' and 'enemy' or 'player'
 end
 
 local function create_flying_text(entity, text)
     if not (entity and entity.valid) then return end
-
-    for _, target_player in pairs(game.connected_players) do
-        if entity.surface == target_player.physical_surface then
-        target_player.create_local_flying_text{
-            text = {text},
-            color = { r = 1, g = 0.8, b = 0.2 },
-            position = entity.position,
-            speed = 0.8
-        }
-    end
+    local surface, position = entity.surface, entity.position
+    for _, player in pairs(game.connected_players) do
+        if surface == player.physical_surface then
+            player.create_local_flying_text{
+                text = {text}, color = {r = 1, g = 0.8, b = 0.2}, position = position, speed = 0.8
+            }
+        end
     end
 end
 
--- Token 1/4：召唤物清单 60 秒后统一 destroy（由 revive_corpses 投递）。
 local kill_summoned_units = Token.register(function(data)
     for _, v in pairs(data) do
         if v and v.valid then
@@ -70,21 +62,15 @@ local function find_nearby_entities(surface, position, radius, force)
         type = goal
     })
     
-    local characters = {}
+    local characters
     for _, entity in pairs(entities) do
         if entity.type == 'character' then
+            characters = characters or {}
             characters[#characters + 1] = entity
         end
     end
-    
-    if #characters > 0 then
-        return characters
-    end
-    
-    return entities
+    return characters or entities
 end
-
-
 
 local function leitingwanjun(entity)
     local surface = entity.surface
@@ -153,17 +139,9 @@ local function water_dragon_ball(entity)
     
     local surface = entity.surface
     local position = entity.position
-    local base_damage = 600
-    local laser_damage_bonus = game.forces[entity.force.name].get_gun_speed_modifier('laser') + 1
-    local damage = base_damage * laser_damage_bonus *2
-
-    local health_regen = entity.max_health * 0.4
-    if health_regen > 1000 then
-        health_regen = 1000
-    end
-    entity.health = entity.health + health_regen
-
+    entity.health = entity.health + math.min(entity.max_health * 0.4, 1000)
     local target_force = get_opposite_force(entity.force.name)
+
     local players = find_nearby_entities(surface, position, 32, target_force)
 
     if #players == 0 then
@@ -293,30 +271,7 @@ local function throw_offensive_drone(entity)
     end
 end
 
-local function throw_poison_capsule(entity)
 
-    
-    local surface = entity.surface
-    local position = entity.position
-    local target_force = get_opposite_force(entity.force.name)
-    local players = find_nearby_entities(surface, position, 20, target_force)
-    
-    if #players > 0 then
-    for _, player in pairs(players) do
-        if player and player.valid then
-            surface.create_entity {
-                name = 'poison-capsule',
-                position = position,
-                target = player,
-                speed = 1,
-                force = entity.force.name
-            }
-            break
-        end
-    end
-    create_flying_text(entity, 'amap.flying_text_poison_capsule')
-end
-end
 
 local function ignite_target(entity)
     
@@ -527,43 +482,10 @@ local function revive_corpses(entity)
     end
 end
 
--- 法师虫法术表：spell_keys 8 键等权随机抽取（无人机/点燃/加速队友/电弧/复活尸体/火盾/水龙弹/雷鸣万钧）。
+-- 下标就是原来的抽签顺序，不通过字符串二次查表。
 local mage_spells = {
-    spell_offensive_drone = function(entity)
-        throw_offensive_drone(entity)
-    end,
-    spell_ignite = function(entity)
-        ignite_target(entity)
-    end,
-    spell_speed_up_allies = function(entity)
-        speed_up_allies(entity)
-    end,
-    spell_electric_beam = function(entity)
-        electric_beam_attack(entity)
-    end,
-    spell_revive_corpses = function(entity)
-        revive_corpses(entity)
-    end,
-    spell_fire_shield = function(entity)
-        fire_shield(entity)
-    end,
-    spell_water_dragon_ball = function(entity)
-        water_dragon_ball(entity)
-    end,
-    spell_leitingwanjun = function(entity)
-        leitingwanjun(entity)
-    end
-}
-
-local spell_keys = {
-    'spell_offensive_drone',
-    'spell_ignite',
-    'spell_speed_up_allies',
-    'spell_electric_beam',
-    'spell_revive_corpses',
-    'spell_fire_shield',
-    'spell_water_dragon_ball',
-    'spell_leitingwanjun'
+    throw_offensive_drone, ignite_target, speed_up_allies, electric_beam_attack,
+    revive_corpses, fire_shield, water_dragon_ball, leitingwanjun
 }
 
 Global.register(
@@ -670,6 +592,7 @@ end
 function Public.reset_table()
   this.boss_units = {}
   this.mage_biter_units = {}
+  this.mage_clock = nil
   this.warrior_biter_units = {}
   this.suicide_biter_units = {}
 end
@@ -684,13 +607,52 @@ function Public.add_boss_unit(unit,sum)
     Public.draw_text('BOSS', unit)
 end
 
---- Use this function to add a mage biter unit
----@param unit <LuaEntity>
+-- 按实际执行过的心跳计时，注册发生在同一 tick 的心跳之前或之后都不会差一拍。
+local function schedule_mage(clock, entry, delay)
+    local due = clock.step + delay
+    local bucket = clock.due[due]
+    if not bucket then
+        clock.due[due] = {entry}
+        return
+    end
+    -- 旧表覆盖同一单位时不改变遍历次序。一般直接追加，重复登记才需要前移。
+    local i = #bucket
+    while i > 0 and bucket[i].order > entry.order do
+        bucket[i + 1] = bucket[i]
+        i = i - 1
+    end
+    bucket[i + 1] = entry
+end
+
+local function first_delay(elapsed)
+    return math.max(1, math.ceil((300 - elapsed) / 2))
+end
+
+local function mage_clock()
+    if this.mage_clock then return this.mage_clock end
+    -- 旧档只在首次可写事件中按原迭代顺序重建，不能在 on_load 写 storage。
+    local clock = {step = 0, serial = 0, due = {}}
+    for id, entry in pairs(this.mage_biter_units) do
+        if entry and entry.entity and entry.entity.valid then
+            clock.serial = clock.serial + 1
+            entry.id, entry.order = id, clock.serial
+            schedule_mage(clock, entry, first_delay(entry.cast_time))
+        else
+            this.mage_biter_units[id] = nil
+        end
+    end
+    this.mage_clock = clock
+    return clock
+end
+
 function Public.add_mage_biter(unit)
-    this.mage_biter_units[unit.unit_number] = {
-        entity = unit,
-        cast_time = math.random(230, 290)
-    }
+    local clock, id = mage_clock(), unit.unit_number
+    local previous = this.mage_biter_units[id]
+    if not previous then clock.serial = clock.serial + 1 end
+    local entry = {entity = unit, id = id, order = previous and previous.order or clock.serial,
+        cast_time = math.random(230, 290)}
+    this.mage_biter_units[id] = entry
+    schedule_mage(clock, entry, first_delay(entry.cast_time))
     Public.draw_text('法师虫', unit)
 end
 
@@ -714,11 +676,8 @@ end
 function Public.assign_random_class(unit)
     local rand = math.random(3)
     if rand == 1 then
-        this.mage_biter_units[unit.unit_number] = {
-            entity = unit,
-            cast_time = math.random(230, 290)
-        }
-         Public.draw_text('法师虫', unit)
+        Public.add_mage_biter(unit)
+
     elseif rand == 2 then
         this.warrior_biter_units[unit.unit_number] = true
          Public.draw_text('战士虫', unit)
@@ -755,29 +714,26 @@ end
 -- 法师虫施法心跳（每 2 tick）：cast_time +2，满 300（≈5 秒）随机施法一次并清零；实体失效即销账；
 -- 首次进入时若分类表缺失会整体重建（存档兼容兜底）。
 local function process_mage_spells()
-
-    if not this.mage_biter_units then 
-    this.boss_units = {}
-    this.mage_biter_units = {}
-    this.warrior_biter_units = {}
-    this.suicide_biter_units = {}
-    
-    end
-    for unit_number, mage_data in pairs(this.mage_biter_units) do
-        local entity = mage_data and mage_data.entity
-        if entity and entity.valid then
-            local cast_time = mage_data.cast_time + 2
-            mage_data.cast_time = cast_time
-            if cast_time >= 300 then
-                local spell_key = spell_keys[math.random(#spell_keys)]
-                local spell_func = mage_spells[spell_key]
-                if spell_func then
-                    spell_func(entity)
+    if not this.mage_biter_units then Public.reset_table() end
+    local clock = mage_clock()
+    clock.step = clock.step + 1
+    local bucket = clock.due[clock.step]
+    if not bucket then return end
+    clock.due[clock.step] = nil
+    local units = this.mage_biter_units
+    for _, entry in ipairs(bucket) do
+        local id, entity = entry.id, entry.entity
+        -- 死亡和覆盖只摘索引。过期记录不能消耗随机数，也不能在施法回调后复活。
+        if units[id] == entry then
+            if entity and entity.valid then
+                mage_spells[math.random(#mage_spells)](entity)
+                if units[id] == entry then
+                    entry.cast_time = 0
+                    schedule_mage(clock, entry, 150)
                 end
-                mage_data.cast_time = 0
+            else
+                units[id] = nil
             end
-        else
-            this.mage_biter_units[unit_number] = nil
         end
     end
 end
@@ -1003,52 +959,11 @@ local function warrior_rockets(entity, cause, damage)
     end
 end
 
-local warrior_skills = {
-    skill_pull = function(entity, cause, damage)
-        warrior_pull(entity, cause, damage)
-    end,
-    skill_reflect = function(entity, cause, damage)
-        warrior_reflect(entity, cause, damage)
-    end,
-    skill_summon = function(entity, cause, damage)
-        warrior_summon(entity, cause, damage)
-    end,
-    skill_airstrike = function(entity, cause, damage)
-        warrior_airstrike(entity, cause, damage)
-    end,
-   
-}
+-- 保留原版八个等概率位置。后四个技能原来只在候选表、没有派发，本轮保留空签概率。
+local warrior_skills = {warrior_pull, warrior_reflect, warrior_summon, warrior_airstrike}
+local warrior_offensive_skills = {warrior_tesla_stun, warrior_aoe_damage, warrior_heal, warrior_rockets}
+local warrior_draw_count = #warrior_skills + #warrior_offensive_skills
 
-local warrior_offensive_skills = {
-    skill_tesla_stun = function(entity, target, damage)
-        warrior_tesla_stun(entity, target, damage)
-    end,
-    skill_aoe_damage = function(entity, target, damage)
-        warrior_aoe_damage(entity, target, damage)
-    end,
-    skill_heal = function(entity, cause, damage)
-        warrior_heal(entity, damage)
-    end, 
-    skill_rockets = function(entity, cause, damage)
-        warrior_rockets(entity, cause, damage)
-    end
-}
-
-local warrior_skill_keys = {
-    'skill_pull',
-    'skill_reflect',
-    'skill_summon',
-    'skill_airstrike',
-    'skill_tesla_stun',
-    'skill_aoe_damage',
-    'skill_heal',
-    'skill_rockets'
-
-}
-
--- 战士虫的攻击命中玩家角色/电塔时（filter 见文件尾 Event.add），25% 概率抽 1 个技能反打。
--- 坑：技能查找只走 warrior_skills 表——offensive 表里的 stun/aoe/heal/rockets 四个技能永不触发，
--- 只占抽签权重（ warrior_skill_keys 是两张表键的合并）；改技能前先看清这两张表的分裂。
 local function on_entity_damaged(event)
     local entity = event.entity
     if not (entity and entity.valid) then return end
@@ -1062,8 +977,7 @@ local function on_entity_damaged(event)
     local cause_unit_number = cause.unit_number
     if cause_unit_number and this.warrior_biter_units[cause_unit_number] then
         if math.random(4) == 1 then
-            local skill_key = warrior_skill_keys[math.random(#warrior_skill_keys)]
-            local skill_func = warrior_skills[skill_key]
+            local skill_func = warrior_skills[math.random(warrior_draw_count)]
             if skill_func then
                 skill_func(cause, entity, event.final_damage_amount)
             end

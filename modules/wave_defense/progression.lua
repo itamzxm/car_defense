@@ -29,13 +29,19 @@ local function recount(check_timeout)
     local active_biters = WD.get('active_biters')
     local max_biter_age = WD.get('max_biter_age')
     local count, threat, loss = 0, 0, 0
-    local destroyed = false
+    local destroyed, stomper, strafer = false, 0, 0
     for id, biter in pairs(active_biters) do
         local entity = biter.entity
         if not (entity and entity.valid) then
             active_biters[id] = nil
         elseif not check_timeout or biter.spawn_tick + max_biter_age >= game.tick then
-            threat = threat + threat_values[entity.name]
+            local name = entity.name
+            threat = threat + threat_values[name]
+            if check_timeout then
+                local category = WD.get_biter_category(name)
+                if category == 'stomper' then stomper = stomper + 1 end
+                if category == 'strafer' then strafer = strafer + 1 end
+            end
             count = count + 1
         else
             local name = entity.name
@@ -56,15 +62,21 @@ local function recount(check_timeout)
     local total = count == 0 and 0 or math_round(threat, 2)
     WD.set('active_biter_threat', total)
     WD.set('active_biter_count', count)
-    return destroyed, total, count
+    return destroyed, total, count, stomper, strafer
 end
 
 function Progression.reconcile(tick)
-    local destroyed, threat, count
+    local destroyed, threat, count, stomper, strafer
     if tick % 3600 == 0 then
-        destroyed, threat, count = recount(true)
+        destroyed, threat, count, stomper, strafer = recount(true)
     end
-    WD.reconcile_pentapod_counts()
+    -- 销毁可能改变已数过的单位。只有稳定遍历才复用计数，限流仍由 WD 统一裁决。
+    if destroyed then
+        WD.reconcile_pentapod_counts()
+    else
+        WD.reconcile_pentapod_counts(stomper, strafer)
+    end
+
     if tick % 7200 == 0 then
         -- 同刻刚完成超时结算。仅销毁实体可能联动已访问的成员，需二次核实。
         if destroyed then
