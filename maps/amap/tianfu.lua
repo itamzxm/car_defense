@@ -1204,7 +1204,7 @@ local function on_entity_damaged(event)
         apply_shields(entity, player, learned, event.final_damage_amount)
     end
     if learned.smmf == true then tianfu_trigger_skill.smmf(player, event, q_table.smmf or 1) end
-    if learned.shui_hu_fu == true then tianfu_trigger_skill.shui_hu_fu(player, nil, q_table.shui_hu_fu or 1) end
+    if learned.shui_hu_fu == true then tianfu_trigger_skill.shui_hu_fu(player, event, q_table.shui_hu_fu or 1) end
     if learned.hkzy == true then tianfu_trigger_skill.hkzy(player, event, q_table.hkzy or 1) end
     if learned.tishenshu == true then tianfu_trigger_skill.tishenshu(player, event, q_table.tishenshu or 1) end
     if learned.xuebao == true then tianfu_trigger_skill.xuebao(player, event, q_table.xuebao or 1) end

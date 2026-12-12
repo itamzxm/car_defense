@@ -1183,6 +1183,18 @@ function Public.shui_hu_fu(player, event_data, q_idx)
     if #biters > 0 then
         -- 消耗1层充能
         this.shui_hu_fu_charge[index] = this.shui_hu_fu_charge[index] - 1
+        -- 击退可能触发嵌套伤害。只在击退前补足本次虫伤，保留先前护盾与法力治疗。
+        local cause = event_data and event_data.cause
+        if cause and cause.valid and (cause.type == 'unit' or cause.type == 'spider-unit')
+            and cause.force == game.forces.enemy then
+            local entity = event_data.entity
+            local damage = event_data.final_damage_amount
+            if damage > 0 and entity.valid and entity == player.character then
+                local hp = entity.health
+                local before = math.min(event_data.final_health + damage, entity.max_health, hp + damage)
+                if before > hp then entity.health = before end
+            end
+        end
         
         -- 击退虫子并造成伤害
         for _, biter in ipairs(biters) do
@@ -1256,13 +1268,6 @@ function Public.shui_hu_fu(player, event_data, q_idx)
         end
         
         -- 抵消本次伤害（恢复生命值）
-        if player.character and player.character.valid and event_data then
-            local original_health = player.character.health
-            local new_health = math.min(original_health + event_data.final_damage_amount, player.character.prototype.max_health)
-            player.character.health = new_health
-        end
-        
-        -- 显示效果
         surface.create_entity({
             name = 'water-splash',
             position = position
