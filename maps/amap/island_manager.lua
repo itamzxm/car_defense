@@ -64,85 +64,7 @@ local function new_print(player, text)
     end
 end
 
--- 主市场的商品列表
-local market_items = {{
-    price = {{name = "coin", count = 4}},
-    offer = {
-        type = 'give-item',
-        item = "raw-fish",
-        count = 1
-    }
-}, {
-    price = {{name = "raw-fish", count = 1}},
-    offer = {
-        type = 'give-item',
-        item = 'coin',
-        count = 4
-    }
-}, {
-    price = {{name = "coin", count = 1000}},
-    offer = {
-        type = 'give-item',
-        item = 'car',
-        count = 1
-    }
-}, {
-    price = {{name = "coin", count = 6000}},
-    offer = {
-        type = 'give-item',
-        item = 'tank',
-        count = 1
-    }
-}, {
-    price = {{name = "coin", count = 60000}},
-    offer = {
-        type = 'give-item',
-        item = 'spidertron',
-        count = 1
-    }
-}, {
-    price = {{name = "coin", count = 25000}},
-    offer = {
-        type = 'give-item',
-        item = 'tank-cannon',
-        count = 1
-    }
-}, {
-    price = {{name = "coin", count = 128}},
-    offer = {
-        type = 'give-item',
-        item = 'loader',
-        count = 1
-    }
-}, {
-    price = {{name = "coin", count = 512}},
-    offer = {
-        type = 'give-item',
-        item = 'fast-loader',
-        count = 1
-    }
-}, {
-    price = {{name = "coin", count = 4096}},
-    offer = {
-        type = 'give-item',
-        item = 'express-loader',
-        count = 1
-    }
-}, {
-    price = {{name = "coin", count = 12288}},
-    offer = {
-        type = 'give-item',
-        item = 'turbo-loader',
-        count = 1
-    }
-}, {
-    price = {{name = "coin", count = 400}},
-    offer = {
-        type = 'give-item',
-        item = 'artillery-shell',
-        count = 1
-    }
-}}
+local market_items = MT.fixed_offers(25000)
 
 -- 为岛屿市场添加升级选项（类似主市场）
 local function add_upgrade_items(market_entity, island_id)
@@ -169,60 +91,18 @@ local function add_upgrade_items(market_entity, island_id)
         price_all_dam = max_price
     end
     
-    local health_wall = {
-        price = {{name = "coin", count = price_wall}},
-        offer = {
-            type = 'nothing',
-            effect_description = {'amap.buy_health_wall', this.health * 0.1}
-        }
+    -- 岛屿的第二项是全伤害，地雷在第四项，保持原购买索引。
+    local offers = {
+        MT.upgrade_offer(price_wall, {'amap.buy_health_wall', this.health * 0.1}),
+        MT.upgrade_offer(price_all_dam, {'amap.buy_all_dam', this.urgrad_all_dam * 0.01}),
+        MT.upgrade_offer(price_arty, {'amap.buy_arty_dam', this.arty * 0.1}),
+        MT.upgrade_offer(price_mine, {'amap.urgrade_mine', this.urgrad_mine * 200 + 400}),
+        MT.upgrade_offer(65000, {'amap.buy_talent'}),
+        MT.upgrade_offer(10000, {'amap.enter_dungeon'})
     }
-    
-    local buy_urgrade_all_dam = {
-        price = {{name = "coin", count = price_all_dam}},
-        offer = {
-            type = 'nothing',
-            effect_description = {'amap.buy_all_dam', this.urgrad_all_dam * 0.01}
-        }
-    }
-    
-    local arty_dam = {
-        price = {{name = "coin", count = price_arty}},
-        offer = {
-            type = 'nothing',
-            effect_description = {'amap.buy_arty_dam', this.arty * 0.1}
-        }
-    }
-    
-    local urgrade_mine = {
-        price = {{name = "coin", count = price_mine}},
-        offer = {
-            type = 'nothing',
-            effect_description = {'amap.urgrade_mine', this.urgrad_mine * 200 + 400}
-        }
-    }
-    
-    local buy_tianfu = {
-        price = {{name = "coin", count = 65000}},
-        offer = {
-            type = 'nothing',
-            effect_description = {'amap.buy_talent'}
-        }
-    }
-    
-    local enter_dungeon = {
-        price = {{name = "coin", count = 10000}},
-        offer = {
-            type = 'nothing',
-            effect_description = {'amap.enter_dungeon'}
-        }
-    }
-
-    market_entity.add_market_item(health_wall)
-    market_entity.add_market_item(buy_urgrade_all_dam)
-    market_entity.add_market_item(arty_dam)
-    market_entity.add_market_item(urgrade_mine)
-    market_entity.add_market_item(buy_tianfu)
-    market_entity.add_market_item(enter_dungeon)
+    for _, offer in ipairs(offers) do
+        market_entity.add_market_item(offer)
+    end
 end
 
 -- 军事岛可生产的物品列表（22种武器弹药）
@@ -905,105 +785,34 @@ function Public.refresh_island_market(market_entity, island_id)
         Public.setup_island_market(market_entity, island_id)
     else
         if island.level >= 3 and island.level < 5 then
-            local buy_fish_item = {
-                price = {{name = "coin", count = 4}},
-                offer = {
-                    type = 'give-item',
-                    item = "raw-fish",
-                    count = 1
-                }
-            }
-            market_entity.add_market_item(buy_fish_item)
-            
-            local sell_fish_item = {
-                price = {{name = "raw-fish", count = 1}},
-                offer = {
-                    type = 'give-item',
-                    item = "coin",
-                    count = 4
-                }
-            }
-            market_entity.add_market_item(sell_fish_item)
+            for _, item in ipairs(MT.fish_offers()) do
+                market_entity.add_market_item(item)
+            end
         end
-        
+
         if island.level >= 5 then
             add_upgrade_items(market_entity, island_id)
-            
             for _, item in pairs(market_items) do
                 market_entity.add_market_item(item)
             end
-            
-            local rand_item = MT.get_random_item(6, false, false)
-            for _, item in pairs(rand_item) do
-                item.price[1].count = math.floor(item.price[1].count * 1.1)
-                market_entity.add_market_item(item)
-            end
         elseif island.level >= 4 then
-            local loader_items = {
-                {
-                    price = {{name = "coin", count = 128}},
-                    offer = {
-                        type = 'give-item',
-                        item = 'loader',
-                        count = 1
-                    }
-                },
-                {
-                    price = {{name = "coin", count = 512}},
-                    offer = {
-                        type = 'give-item',
-                        item = 'fast-loader',
-                        count = 1
-                    }
-                },
-                {
-                    price = {{name = "coin", count = 4096}},
-                    offer = {
-                        type = 'give-item',
-                        item = 'express-loader',
-                        count = 1
-                    }
-                },
-                {
-                    price = {{name = "coin", count = 12288}},
-                    offer = {
-                        type = 'give-item',
-                        item = 'turbo-loader',
-                        count = 1
-                    }
-                }
-            }
-            
-            for _, item in pairs(loader_items) do
+            for _, item in ipairs(MT.loader_offers()) do
                 market_entity.add_market_item(item)
             end
-            
-            local rand_item = MT.get_random_item(6, false, false)
-            for _, item in pairs(rand_item) do
+        end
+
+        if island.level >= 4 then
+            for _, item in pairs(MT.get_random_item(6, false, false)) do
                 item.price[1].count = math.floor(item.price[1].count * 1.1)
                 market_entity.add_market_item(item)
             end
         end
-        
+
         if island.level < 5 then
             local cost = (island.level + 1) * 10000
-            local upgrade_item = {
-                price = {{name = "coin", count = cost}},
-                offer = {
-                    type = 'nothing',
-                    effect_description = {'amap.upgrade_island', island.level + 1, (island.level + 1) * 10000}
-                }
-            }
-            market_entity.add_market_item(upgrade_item)
+            market_entity.add_market_item(MT.upgrade_offer(cost, {'amap.upgrade_island', island.level + 1, cost}))
         else
-            local max_level_item = {
-                price = {{name = "coin", count = 999999}},
-                offer = {
-                    type = 'nothing',
-                    effect_description = {'amap.island_max_level'}
-                }
-            }
-            market_entity.add_market_item(max_level_item)
+            market_entity.add_market_item(MT.upgrade_offer(999999, {'amap.island_max_level'}))
         end
     end
 end

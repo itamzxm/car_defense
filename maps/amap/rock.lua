@@ -73,76 +73,16 @@ local function build_upgrade_offers()
     -- 顺序：防御强化(1-2) → 伤害提升(3-4) → 敌方限制(5-6) → 天赋(7-9) → 特殊功能(10)
     -- 注：副本入口已从主市场移除，改由史诗木箱点击触发（见 instance.lua / world_main.lua）
     return {
-        {  -- 1: 城墙加固 [防御强化]
-            price = {{name = "coin", count = price_wall}},
-            offer = {
-                type = 'nothing',
-                effect_description = {'amap.buy_health_wall', this.health * 0.1}
-            }
-        },
-        {  -- 2: 地雷上限升级 [防御强化]
-            price = {{name = "coin", count = price_mine}},
-            offer = {
-                type = 'nothing',
-                effect_description = {'amap.urgrade_mine', this.urgrad_mine * 200 + 400}
-            }
-        },
-        {  -- 3: 全伤害升级 [伤害提升]
-            price = {{name = "coin", count = price_all_dam}},
-            offer = {
-                type = 'nothing',
-                effect_description = {'amap.buy_all_dam', this.urgrad_all_dam * 0.01}
-            }
-        },
-        {  -- 4: 重炮伤害升级 [伤害提升]
-            price = {{name = "coin", count = price_arty}},
-            offer = {
-                type = 'nothing',
-                effect_description = {'amap.buy_arty_dam', this.arty * 0.1}
-            }
-        },
-        {  -- 5: 虫巢上限升级 [敌方限制]
-            price = {{name = "coin", count = biter_nest}},
-            offer = {
-                type = 'nothing',
-                effect_description = {'amap.biter_nest', this.max_nest_number}
-            }
-        },
-        {  -- 6: 沙虫上限升级 [敌方限制]
-            price = {{name = "coin", count = biter_worm}},
-            offer = {
-                type = 'nothing',
-                effect_description = {'amap.biter_worm', this.max_worm_number}
-            }
-        },
-        {  -- 7: 购买天赋（普通） [天赋]
-            price = {{name = "coin", count = 65000}},
-            offer = {
-                type = 'nothing',
-                effect_description = {'amap.buy_talent'}
-            }
-        },
-        {  -- 8: 购买天赋（中级） [天赋]
-            price = {{name = "coin", count = 90000}},
-            offer = {
-                type = 'nothing',
-                effect_description = {'amap.buy_talent_mid'}
-            }
-        },
-        {  -- 9: 购买天赋（高级） [天赋]
-            price = {{name = "coin", count = 130000}},
-            offer = {
-                type = 'nothing',
-                effect_description = {'amap.buy_talent_high'}
-            }
-        },
-        {  -- 10: 捐赠粮草 [特殊功能]
-            price = {{name = "coin", count = 1000}},
-            offer = {
-                type = 'nothing',
-                effect_description = {'amap.buy_protectors', this.protectors_value * 10}
-            }
-        }
+        MT.upgrade_offer(price_wall, {'amap.buy_health_wall', this.health * 0.1}),
+        MT.upgrade_offer(price_mine, {'amap.urgrade_mine', this.urgrad_mine * 200 + 400}),
+        MT.upgrade_offer(price_all_dam, {'amap.buy_all_dam', this.urgrad_all_dam * 0.01}),
+        MT.upgrade_offer(price_arty, {'amap.buy_arty_dam', this.arty * 0.1}),
+        MT.upgrade_offer(biter_nest, {'amap.biter_nest', this.max_nest_number}),
+        MT.upgrade_offer(biter_worm, {'amap.biter_worm', this.max_worm_number}),
+        MT.upgrade_offer(65000, {'amap.buy_talent'}),
+        MT.upgrade_offer(90000, {'amap.buy_talent_mid'}),
+        MT.upgrade_offer(130000, {'amap.buy_talent_high'}),
+        MT.upgrade_offer(1000, {'amap.buy_protectors', this.protectors_value * 10})
     }
 end
 
@@ -153,89 +93,7 @@ local function urgrade_item(market)
     end
 end
 
-local market_items = {{
-    price = {{name = "coin", count = 4}},
-    offer = {
-        type = 'give-item',
-        item = "raw-fish",
-        count = 1
-    }
-}, {
-    price = {{name = "raw-fish", count = 1}},
-    offer = {
-        type = 'give-item',
-        item = 'coin',
-        count = 4
-    }
-}, {
-    price = {{name = "coin", count = 1000}},
-    offer = {
-        type = 'give-item',
-        item = 'car',
-        count = 1
-    }
-}, {
-    price = {{name = "coin", count = 6000}},
-    offer = {
-        type = 'give-item',
-        item = 'tank',
-        count = 1
-    }
-}, {
-    price = {{name = "coin", count = 60000}},
-    offer = {
-        type = 'give-item',
-        item = 'spidertron',
-        count = 1
-    }
-}, -- {price = {{name = "coin", count = 500}}, offer = {type = 'give-item', item = 'spidertron-remote', count = 1}},
-{
-    price = {{name = "coin", count = 35000}},
-    offer = {
-        type = 'give-item',
-        item = 'tank-cannon',
-        count = 1
-    }
-}, {
-    price = {{name = "coin", count = 128}},
-    offer = {
-        type = 'give-item',
-        item = 'loader',
-        count = 1
-    }
-}, {
-    price = {{name = "coin", count = 512}},
-    offer = {
-        type = 'give-item',
-        item = 'fast-loader',
-        count = 1
-    }
-}, {
-    price = {{name = "coin", count = 4096}},
-    offer = {
-        type = 'give-item',
-        item = 'express-loader',
-        count = 1
-    }
-}, {
-    price = {{name = "coin", count = 12288}},
-    offer = {
-        type = 'give-item',
-        item = 'turbo-loader',
-        count = 1
-    }
-}, {
-    price = {{name = "coin", count = 400}},
-    offer = {
-        type = 'give-item',
-        item = 'artillery-shell',
-        count = 1
-    }
-} -- {price = {{name = "coin", count = 60000}}, offer = {type = 'give-item', item = 'rocket-silo', count = 1}}
-}
-
-
-
+local market_items = MT.fixed_offers(35000)
 
 local function get_rand_item()
     local rand_item = {}

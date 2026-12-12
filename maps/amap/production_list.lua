@@ -1,165 +1,37 @@
 local List = {}
 
-List[1] = {
-  id = 1,
-  jump_min = 3,
-  name = "iron-plate",
-  kind = "furnace",
-  base_time = 1,
-  weight = 5
-}
-List[2] = {
-  id = 2,
-  jump_min = 3,
-  name = "copper-plate",
-  kind = "furnace",
-  base_time = 1,
-  weight = 5
-}
-List[3] = {
-  id = 3,
-  jump_min = 4,
-  name = "stone-brick",
-  kind = "furnace",
-  base_time = 3,
-  weight = 5
-}
-List[4] = {
-  id = 4,
-  jump_min = 5,
-  name = "steel-plate",
-  kind = "furnace",
-  base_time = 5,
-  weight = 4
-}
-List[5] = {
-  id = 5,
-  jump_min = 4,
-  name = "iron-gear-wheel",
-  kind = "assembler",
-  base_time = 2,
-  weight = 5
-}
-List[6] = {
-  id = 6,
-  jump_min = 8,
-  name = "crude-oil-barrel",
-  recipe_override = "crude-oil-barrel",
-  kind = "fluid-assembler",
-  base_time = 8,
-  weight = 3
-}
-List[7] = {
-  id = 7,
-  jump_min = 6,
-  name = "defender-capsule",
-  kind = "assembler",
-  base_time = 11,
-  weight = 3
-}
-List[8] = {
-  id = 8,
-  jump_min = 7,
-  name = "firearm-magazine",
-  kind = "assembler",
-  base_time = 10,
-  weight = 4
-}
-List[9] = {
-  id = 9,
-  jump_min = 6,
-  name = "electronic-circuit",
-  kind = "assembler",
-  base_time = 5,
-  weight = 6
-}
-List[10] = {
-  id = 10,
-  jump_min = 10,
-  name = "advanced-circuit",
-  kind = "assembler",
-  base_time = 12,
-  weight = 5
-}
-List[11] = {
-  id = 11,
-  jump_min = 16,
-  name = "processing-unit",
-  kind = "fluid-assembler",
-  base_time = 18,
-  weight = 4
-}
-List[12] = {
-  id = 12,
-  jump_min = 10,
-  name = "engine-unit",
-  kind = "assembler",
-  base_time = 10,
-  weight = 4
-}
-List[13] = {
-  id = 13,
-  jump_min = 15,
-  name = "electric-engine-unit",
-  kind = "fluid-assembler",
-  base_time = 14,
-  weight = 3
-}
-List[14] = {
-  id = 14,
-  jump_min = 17,
-  name = "low-density-structure",
-  kind = "assembler",
-  base_time = 16,
-  weight = 5
-}
-List[15] = {
-  id = 15,
-  jump_min = 3,
-  name = "automation-science-pack",
-  kind = "assembler",
-  base_time = 8,
-  weight = 5
-}
-List[16] = {
-  id = 16,
-  jump_min = 4,
-  name = "logistic-science-pack",
-  kind = "assembler",
-  base_time = 10,
-  weight = 5
-}
-List[17] = {
-  id = 17,
-  jump_min = 6,
-  name = "military-science-pack",
-  kind = "assembler",
-  base_time = 13,
-  weight = 4
-}
-List[18] = {
-  id = 18,
-  jump_min = 11,
-  name = "chemical-science-pack",
-  kind = "assembler",
-  base_time = 17,
-  weight = 4
-}
-List[19] = {
-  id = 19,
-  jump_min = 14,
-  name = "production-science-pack",
-  kind = "assembler",
-  base_time = 20,
-  weight = 3
-}
-List[20] = {
-  id = 20,
-  jump_min = 17,
-  name = "utility-science-pack",
-  kind = "assembler",
-  base_time = 24,
-  weight = 3
-}
+local function add(id, jump_min, name, kind, base_time, weight, recipe_override)
+    List[id] = {
+        id = id,
+        jump_min = jump_min,
+        name = name,
+        recipe_override = recipe_override,
+        kind = kind,
+        base_time = base_time,
+        weight = weight
+    }
+end
+
+-- 固定 ID、起始等级、产物、设备、基础时间、权重、可选配方。
+add(1, 3, "iron-plate", "furnace", 1, 5)
+add(2, 3, "copper-plate", "furnace", 1, 5)
+add(3, 4, "stone-brick", "furnace", 3, 5)
+add(4, 5, "steel-plate", "furnace", 5, 4)
+add(5, 4, "iron-gear-wheel", "assembler", 2, 5)
+add(6, 8, "crude-oil-barrel", "fluid-assembler", 8, 3, "crude-oil-barrel")
+add(7, 6, "defender-capsule", "assembler", 11, 3)
+add(8, 7, "firearm-magazine", "assembler", 10, 4)
+add(9, 6, "electronic-circuit", "assembler", 5, 6)
+add(10, 10, "advanced-circuit", "assembler", 12, 5)
+add(11, 16, "processing-unit", "fluid-assembler", 18, 4)
+add(12, 10, "engine-unit", "assembler", 10, 4)
+add(13, 15, "electric-engine-unit", "fluid-assembler", 14, 3)
+add(14, 17, "low-density-structure", "assembler", 16, 5)
+add(15, 3, "automation-science-pack", "assembler", 8, 5)
+add(16, 4, "logistic-science-pack", "assembler", 10, 5)
+add(17, 6, "military-science-pack", "assembler", 13, 4)
+add(18, 11, "chemical-science-pack", "assembler", 17, 4)
+add(19, 14, "production-science-pack", "assembler", 20, 3)
+add(20, 17, "utility-science-pack", "assembler", 24, 3)
 
 return List

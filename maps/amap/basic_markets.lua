@@ -474,4 +474,52 @@ function Public.get_item_rarity(name)
     return hit.rarity
 end
 
+-- 主市场、岛屿市场的价格和购买索引不同，只共享商品结构和相同标价。
+function Public.upgrade_offer(price, description)
+    return {
+        price = {{name = 'coin', count = price}},
+        offer = {type = 'nothing', effect_description = description}
+    }
+end
+
+local function sell(item, price)
+    return {
+        price = {{name = 'coin', count = price}},
+        offer = {type = 'give-item', item = item, count = 1}
+    }
+end
+
+function Public.fish_offers()
+    return {
+        sell('raw-fish', 4),
+        {
+            price = {{name = 'raw-fish', count = 1}},
+            offer = {type = 'give-item', item = 'coin', count = 4}
+        }
+    }
+end
+
+function Public.loader_offers()
+    return {
+        sell('loader', 128),
+        sell('fast-loader', 512),
+        sell('express-loader', 4096),
+        sell('turbo-loader', 12288)
+    }
+end
+
+-- 每次返回独立商品及价格表，主市场刷新不影响岛屿。
+function Public.fixed_offers(cannon_price)
+    local goods = Public.fish_offers()
+    goods[#goods + 1] = sell('car', 1000)
+    goods[#goods + 1] = sell('tank', 6000)
+    goods[#goods + 1] = sell('spidertron', 60000)
+    goods[#goods + 1] = sell('tank-cannon', cannon_price)
+    for _, offer in ipairs(Public.loader_offers()) do
+        goods[#goods + 1] = offer
+    end
+    goods[#goods + 1] = sell('artillery-shell', 400)
+    return goods
+end
+
 return Public
