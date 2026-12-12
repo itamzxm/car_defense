@@ -1149,136 +1149,63 @@ function Public.shandianwulianbian(player, q_idx)
 end
 
 
--- 水护符：受伤时触发，消耗充能击退虫子并抵消伤害
-function Public.shui_hu_fu(player, event_data, q_idx)
-    local this = TPT.get()
-    local index = player.index
-    
-    -- 初始化水护符数据
-    if not this.shui_hu_fu_charge then
-        this.shui_hu_fu_charge = {}
-    end
-    if not this.shui_hu_fu_charge[index] then
-        this.shui_hu_fu_charge[index] = 0
-    end
-    
-    -- 检查是否有充能
-    if this.shui_hu_fu_charge[index] <= 0 then
-        return false
-    end
-    
-    -- 获取玩家位置
-    local position = player.physical_position
-    local surface = player.physical_surface
-    
-    -- 查找附近的虫子（最多3只）
-    local biters = surface.find_entities_filtered({
-        area = {{position.x - 8, position.y - 8}, {position.x + 8, position.y + 8}},
-        type = {'unit', 'spider-unit'},
-        force = 'enemy',
-        limit = 3
-    })
+-- 只补本次虫伤的缺口。击退可能触发嵌套伤害，必须先结算。
+local function absorb_bug_damage(player, event)
+    local cause = event and event.cause
+    if not cause or not cause.valid or (cause.type ~= 'unit' and cause.type ~= 'spider-unit')
+        or cause.force ~= game.forces.enemy then return end
+    local entity, damage = event.entity, event.final_damage_amount
+    if damage <= 0 or not entity.valid or entity ~= player.character then return end
+    local hp = entity.health
+    local before = math.min(event.final_health + damage, entity.max_health, hp + damage)
+    if before > hp then entity.health = before end
+end
 
-    
-    if #biters > 0 then
-        -- 消耗1层充能
-        this.shui_hu_fu_charge[index] = this.shui_hu_fu_charge[index] - 1
-        -- 击退可能触发嵌套伤害。只在击退前补足本次虫伤，保留先前护盾与法力治疗。
-        local cause = event_data and event_data.cause
-        if cause and cause.valid and (cause.type == 'unit' or cause.type == 'spider-unit')
-            and cause.force == game.forces.enemy then
-            local entity = event_data.entity
-            local damage = event_data.final_damage_amount
-            if damage > 0 and entity.valid and entity == player.character then
-                local hp = entity.health
-                local before = math.min(event_data.final_health + damage, entity.max_health, hp + damage)
-                if before > hp then entity.health = before end
-            end
-        end
-        
-        -- 击退虫子并造成伤害
-        for _, biter in ipairs(biters) do
-            if biter.valid then
-                -- 计算击退方向
-                local direction = {
-                    x = biter.position.x - position.x,
-                    y = biter.position.y - position.y
-                }
-                local distance = math.sqrt(direction.x^2 + direction.y^2)
-                if distance > 0 then
-                    direction.x = direction.x / distance
-                    direction.y = direction.y / distance
-                end
-                
-                -- 击退距离（8格）
-                local knockback_distance = 8
-                local new_position = {
-                    x = biter.position.x + direction.x * knockback_distance,
-                    y = biter.position.y + direction.y * knockback_distance
-                }
-                
-                -- 创建水龙弹效果
-                local times = RPG_spee.spells.upgrade_spell(player, "shui_long_dan", false)
-                
-                -- 创建水柱路径
-                local water_path = surface.create_entity({
-                    name = 'water-splash',
-                    position = biter.position
-                })
-                
-                -- 造成伤害
-                local damage = times * 5+10
-                if biter.valid and biter.health then
-                    deal_damage_with_floating_text(biter, player, damage, 'explosion')
-                end
-                
-                -- 立即执行击退效果
-                if biter.valid then
-                    local teleport_position = surface.find_non_colliding_position('character', new_position, 2, 0.5, false)
-                    if teleport_position then
-                        local old_position = biter.position
-                        biter.teleport(teleport_position)
-                        -- 在击退终点创建水花效果
-                        surface.create_entity({
-                            name = 'water-splash',
-                            position = teleport_position
-                        })
-                        -- 创建冲击波效果
-                        surface.create_entity({
-                            name = 'explosion',
-                            position = old_position
-                        })
-                        
-                        -- 创建击退轨迹效果
-                        if biter.valid then
-                            for i = 1, 5 do
-                                local trail_position = {
-                                    x = biter.position.x - direction.x * (knockback_distance * i / 5),
-                                    y = biter.position.y - direction.y * (knockback_distance * i / 5)
-                                }
-                                surface.create_entity({
-                                    name = 'water-splash',
-                                    position = trail_position
-                                })
-                            end
-                        end
-                    end
-                end
-            end
-        end
-        
-        -- 抵消本次伤害（恢复生命值）
+local function repel_biter(player, surface, origin, biter)
+    local destination, dx, dy = Effects.push_destination(origin, biter.position, 8)
+    local times = RPG_spee.spells.upgrade_spell(player, 'shui_long_dan', false)
+    surface.create_entity({name = 'water-splash', position = biter.position})
+    if biter.valid and biter.health then
+        deal_damage_with_floating_text(biter, player, times * 5 + 10, 'explosion')
+    end
+    if not biter.valid then return end
+
+    local safe = surface.find_non_colliding_position('character', destination, 2, 0.5, false)
+    if not safe then return end
+    local start = biter.position
+    biter.teleport(safe)
+    surface.create_entity({name = 'water-splash', position = safe})
+    surface.create_entity({name = 'explosion', position = start})
+    if not biter.valid then return end
+    local finish = biter.position
+    for i = 1, 5 do
+        local offset = 8 * i / 5
         surface.create_entity({
             name = 'water-splash',
-            position = position
+            position = {x = finish.x - dx * offset, y = finish.y - dy * offset}
         })
-        
-        -- 显示提示信息
-        new_print(player, {'tianfu.shui_hu_fu_over',#biters,this.shui_hu_fu_charge[index]})
-        return true
     end
-    
-    return false
+end
+
+function Public.shui_hu_fu(player, event_data, q_idx)
+    local index = player.index
+    local charges = Effects.water_charges(TPT.get(), index)
+    if charges[index] <= 0 then return false end
+    local position, surface = player.physical_position, player.physical_surface
+    local biters = surface.find_entities_filtered({
+        area = {{position.x - 8, position.y - 8}, {position.x + 8, position.y + 8}},
+        type = {'unit', 'spider-unit'}, force = 'enemy', limit = 3
+    })
+    if #biters == 0 then return false end
+
+    charges[index] = charges[index] - 1
+    absorb_bug_damage(player, event_data)
+    for _, biter in ipairs(biters) do
+        if biter.valid then repel_biter(player, surface, position, biter) end
+    end
+    surface.create_entity({name = 'water-splash', position = position})
+    new_print(player, {'tianfu.shui_hu_fu_over', #biters, charges[index]})
+    return true
 end
 
 -- 每个延迟事件保留独立载荷，目标坐标和速度到执行时才抽取。
@@ -1310,6 +1237,18 @@ local fire_missile_token = Token.register(airstrike('explosive-rocket', 8, 12, f
 local fire_drone_token = Token.register(airstrike('distractor-capsule', 6, 8, true))
 
 -- 原地修改拆除区域，后续技能和已排队的任务都能看到裁剪结果。
+local function area_center(area)
+    local left, right = area.left_top, area.right_bottom
+    return (left.x + right.x) / 2, (left.y + right.y) / 2
+end
+
+local function in_signal_range(player, position, message, x, y)
+    if math.sqrt((x - position.x)^2 + (y - position.y)^2) <= 80 then return true end
+    new_print(player, {message})
+    return false
+end
+
+-- 多个天赋按顺序共享 event.area。保留各入口裁剪与冷却检查的先后顺序。
 local function limit_area(area)
     local left = area.left_top
     local right = area.right_bottom
@@ -1337,15 +1276,10 @@ function Public.zhaohuan_kongxi(player, event, q_idx)
     limit_area(area)
     
     -- 检查空袭地点是否超过玩家80米
-    local center_x = (area.left_top.x + area.right_bottom.x) / 2
-    local center_y = (area.left_top.y + area.right_bottom.y) / 2
-    local distance = math.sqrt((center_x - player_position.x)^2 + (center_y - player_position.y)^2)
-    
-    if distance > 80 then
-        new_print(player, { 'tianfu.zhaohuan_kongxi_too_far' })
+    if not in_signal_range(player, player_position, 'tianfu.zhaohuan_kongxi_too_far', area_center(area)) then
         return false
     end
-    
+
     if not check_tick(player, 'zhaohuan_kongxi') then
         return false
     end
@@ -1559,44 +1493,20 @@ function Public.htms(player,event, q_idx)
         limit=100
     })
     
-    -- 限制最多100个敌人
-    if #entities > 100 then
-        -- 只保留前100个
-        local limited_entities = {}
-        for i = 1, math.min(100, #entities) do
-            table.insert(limited_entities, entities[i])
-        end
-        entities = limited_entities
-    end
-    
-    -- 计算每个敌人受到的伤害
-    local damage_per_enemy = total_damage / math.max(#entities, 1)
-    
-    -- 对区域内敌人造成伤害
-    local damaged_count = 0
-    for _, entity in pairs(entities) do
+    local count = math.min(100, #entities)
+    local damage = total_damage / math.max(count, 1)
+    local hit = false
+    for i = 1, count do
+        local entity = entities[i]
         if entity.valid and entity.health then
-            deal_damage_with_floating_text(entity, player, damage_per_enemy, 'explosion')
-            damaged_count = damaged_count + 1
+            deal_damage_with_floating_text(entity, player, damage, 'explosion')
+            hit = true
         end
     end
-    
-    -- 显示效果
-    --限制50个敌人
-    if damaged_count > 35 then
-        damaged_count = 35
+    if hit then
+        local x, y = area_center(area)
+        surface.create_entity({name = 'explosion', position = {x = x, y = y}})
     end
-    
-    if damaged_count > 0 then
-        -- 在区域中心创建爆炸效果
-        local center_x = (area.left_top.x + area.right_bottom.x) / 2
-        local center_y = (area.left_top.y + area.right_bottom.y) / 2
-        surface.create_entity({
-            name = 'explosion',
-            position = {x = center_x, y = center_y}
-        })
-    end
-
 
     -- 消耗所有法力值
     rpg_t[player.index].mana = 0
@@ -2747,15 +2657,12 @@ Public.juntuanhaoling = function(player, event, q_idx)
         return false
     end
     local area = event.area
-    local center = {
-        x = (area.left_top.x + area.right_bottom.x) / 2,
-        y = (area.left_top.y + area.right_bottom.y) / 2
-    }
-    local distance = math.sqrt((center.x - player.physical_position.x) ^ 2 + (center.y - player.physical_position.y) ^ 2)
-    if distance > 80 then
-        new_print(player, { 'tianfu.juntuanhaoling_too_far' })
+    local x, y = area_center(area)
+    if not in_signal_range(player, player.physical_position, 'tianfu.juntuanhaoling_too_far', x, y) then
         return false
     end
+    local center = {x = x, y = y}
+
     if not check_tick(player, 'juntuanhaoling') then
         return false
     end
@@ -3239,61 +3146,47 @@ end
 -- ===================================================================
 
 -- 每次施工最多建成 20×品质 段。冷却10分钟。
-Public.gongbingcanmou = function(player, event, q_idx)
-    local area = event.area
-    local center = {
-        x = (area.left_top.x + area.right_bottom.x) / 2,
-        y = (area.left_top.y + area.right_bottom.y) / 2
-    }
-    local distance = math.sqrt((center.x - player.physical_position.x) ^ 2 + (center.y - player.physical_position.y) ^ 2)
-    if distance > 80 then
-        new_print(player, { 'tianfu.gongbingcanmou_too_far' })
-        return false
-    end
-    if area.right_bottom.x - area.left_top.x > 50 then
-        area.right_bottom.x = area.left_top.x + 50
-    end
-    if area.right_bottom.y - area.left_top.y > 50 then
-        area.right_bottom.y = area.left_top.y + 50
-    end
-    if not check_tick(player, 'gongbingcanmou') then
-        return false
-    end
+local function build_perimeter(player, area, cap)
     local surface = player.physical_surface
-    local cap = math.floor(20 * COEFF_REG[q_idx or 1])
-    local cost_per_wall = 5
-    local placed = 0
-    -- 沿周界逐格施工（左上→右上→右下→左下→左上）
     local x0, y0 = math.floor(area.left_top.x), math.floor(area.left_top.y)
     local x1, y1 = math.floor(area.right_bottom.x), math.floor(area.right_bottom.y)
-    local w = x1 - x0
-    local h = y1 - y0
-    local function try_build(tile)
-        if placed >= cap then
-            return
+    local placed, cost = 0, 5
+    local function try_build(x, y)
+        local tile = {x = x + 0.5, y = y + 0.5}
+        if not surface.can_place_entity({name = 'stone-wall', position = tile, force = player.force}) then
+            return true
         end
-        if player.get_item_count('stone-brick') < cost_per_wall then
-            return
-        end
-        if surface.can_place_entity({ name = 'stone-wall', position = tile, force = player.force }) then
-            player.remove_item({ name = 'stone-brick', count = cost_per_wall })
-            surface.create_entity({
-                name = 'stone-wall',
-                position = tile,
-                force = player.force,
-                create_build_effect_smoke = false
-            })
-            placed = placed + 1
-        end
+        player.remove_item({name = 'stone-brick', count = cost})
+        surface.create_entity({
+            name = 'stone-wall', position = tile, force = player.force, create_build_effect_smoke = false
+        })
+        placed = placed + 1
+        return placed < cap and player.get_item_count('stone-brick') >= cost
     end
-    for i = 0, w do
-        try_build({ x = x0 + i + 0.5, y = y0 + 0.5 })
-        try_build({ x = x0 + i + 0.5, y = y1 + 0.5 })
+
+    -- 只有建成后材料才会变化。保持上下、左右交替以及四角重试的顺序。
+    if player.get_item_count('stone-brick') < cost then return 0 end
+    for x = x0, x1 do
+        if not try_build(x, y0) or not try_build(x, y1) then return placed end
     end
-    for j = 0, h do
-        try_build({ x = x0 + 0.5, y = y0 + j + 0.5 })
-        try_build({ x = x1 + 0.5, y = y0 + j + 0.5 })
+    for y = y0, y1 do
+        if not try_build(x0, y) or not try_build(x1, y) then return placed end
     end
+    return placed
+end
+
+Public.gongbingcanmou = function(player, event, q_idx)
+    local area = event.area
+    if not in_signal_range(player, player.physical_position, 'tianfu.gongbingcanmou_too_far', area_center(area)) then
+        return false
+    end
+    local left, right = area.left_top, area.right_bottom
+    if right.x - left.x > 50 then right.x = left.x + 50 end
+    if right.y - left.y > 50 then right.y = left.y + 50 end
+    if not check_tick(player, 'gongbingcanmou') then return false end
+
+    local placed = build_perimeter(player, area, math.floor(20 * COEFF_REG[q_idx or 1]))
+
     if placed > 0 then
         new_print(player, { 'tianfu.gongbingcanmou_cast', placed })
         return true

@@ -2034,63 +2034,45 @@ function Public.dl(player, q_idx)
     return true
 end
 
-function Public.jxhx(player, q_idx)
-    if not player.character then
-        return
-    end
-    local armor_inventory = player.get_inventory(defines.inventory.character_armor)
-    if not armor_inventory or not armor_inventory.valid then
-        return
-    end
-    local armor = armor_inventory[1]
-    if not armor or not armor.valid_for_read then
-        return
-    end
+local function armor_grid(player)
+    local inventory = player.get_inventory(defines.inventory.character_armor)
+    if not inventory or not inventory.valid then return end
+    local armor = inventory[1]
+    if not armor or not armor.valid_for_read then return end
     local grid = armor.grid
-    if not grid or not grid.valid then
-        return
-    end
+    if grid and grid.valid then return grid end
+end
 
-    local rpg_t = rpgtable.get('rpg_t')
-    if rpg_t[player.index].dexterity < 800 then
-        return
-    end
-    local ok = false
-    if rpg_t[player.index].dexterity > rpg_t[player.index].strength then
-        if rpg_t[player.index].dexterity > rpg_t[player.index].magicka then
-            if rpg_t[player.index].dexterity > rpg_t[player.index].vitality then
-                ok = true
-            end
-        end
-    end
-    if not ok then
-        return
-    end
-    local equip = grid.equipment
-
-    local energy = math.floor(math.floor(rpg_t[player.index].dexterity / 2) * 2500 * COEFF_REG[q_idx])
-    local all = energy
-    for _, piece in pairs(equip) do
+-- 沿装备格的原遍历顺序补能，发电装备不参与。
+local function charge_grid(grid, remaining)
+    for _, piece in pairs(grid.equipment) do
+        if remaining <= 0 then break end
         if piece.valid and piece.generator_power == 0 then
-            local energy_needs = piece.max_energy - piece.energy
-            if energy <= 0 then
-                new_print(player, { 'tianfu.jxhx_over', all })
-                return true
-            end
-            if energy_needs > 0 then
-                if energy > 0 then
-                    if piece.energy + energy >= piece.max_energy then
-                        piece.energy = piece.max_energy
-                        energy = energy - energy_needs
-                    else
-                        piece.energy = piece.energy + energy
-                        energy = 0
-                    end
+            local capacity, current = piece.max_energy, piece.energy
+            if current < capacity then
+                if current + remaining < capacity then
+                    piece.energy = current + remaining
+                    return
                 end
+                piece.energy = capacity
+                remaining = remaining - (capacity - current)
             end
         end
     end
-    new_print(player, { 'tianfu.jxhx_over', all })
+end
+
+function Public.jxhx(player, q_idx)
+    if not player.character then return end
+    local grid = armor_grid(player)
+    if not grid then return end
+
+    -- 机械核心要求敏捷严格最高，电磁干扰允许并列。
+    local stats = rpgtable.get('rpg_t')[player.index]
+    local dex = stats.dexterity
+    if dex < 800 or dex <= stats.strength or dex <= stats.magicka or dex <= stats.vitality then return end
+    local budget = math.floor(math.floor(dex / 2) * 2500 * COEFF_REG[q_idx])
+    charge_grid(grid, budget)
+    new_print(player, { 'tianfu.jxhx_over', budget })
     return true
 end
 
@@ -3829,226 +3811,103 @@ end
 
 -- 水护符充能恢复技能实现
 function Public.shui_hu_fu(player, q_idx)
-
-    local this = TPT.get()
-    local times = RPG_spee.spells.upgrade_spell(player, "shui_long_dan", true)
-    -- 确保充能数据结构存在
-    if not this.shui_hu_fu_charge then
-        this.shui_hu_fu_charge = {}
-    end
-    if not this.shui_hu_fu_charge[player.index] then
-        this.shui_hu_fu_charge[player.index] = 0
-    end
-
-    -- 每30秒获得充能（品质越高充能越多），最多3层
-    if this.shui_hu_fu_charge[player.index] < 3 then
-        local charge_gain = small_count(q_idx or 1)
-        this.shui_hu_fu_charge[player.index] = math.min(3, this.shui_hu_fu_charge[player.index] + charge_gain)
-        
-        -- 显示充能获得提示
-        new_print(player, {'tianfu.shui_hu_fu_charge', this.shui_hu_fu_charge[player.index]})
-        return true
-    end
-    
-    return false
-end
-
--- 水遁天赋：每10秒释放一次劣化版水龙弹
--- 水遁天赋：每10秒释放一次劣化版水龙弹
-function Public.shui_dun(player, q_idx)
-    -- 1. 基础检查
-    local times = RPG_spee.spells.upgrade_spell(player, "shui_long_dan", true)
-    if not player.character or not player.character.valid then
-        return false
-    end
-    
-    local surface = player.physical_surface
-    local player_pos = player.physical_position
-    
-    -- 2. 寻找敌人 (使用缓存搜索)
-    local nearby_enemies = EntityCache.find_entities_cached(surface, {
-        position = player_pos,
-        radius = 27,
-        force = 'enemy',
-        type = {'unit', 'spider-unit'}
-    })
-    
-    if #nearby_enemies == 0 then
-        return false  -- 周围没有敌人，不释放，也就没有视觉效果
-    end
-    
-    -- 3. 随机选择一个敌人作为目标
-    local target_enemy = nearby_enemies[math.random(#nearby_enemies)]
-    
-    if not target_enemy or not target_enemy.valid then
-        return false
-    end
-    
-    local rpg_t = rpgtable.get('rpg_t')
-    local magicka_bonus = rpg_t[player.index].magicka or 0
-    
-    -- 5. 参数设定
-    local base_damage = (20 + magicka_bonus * 0.5 + times * 2) * COEFF_REG[q_idx]
-    local water_radius = 2
-    local knockback_distance = 2
-    local target_position = target_enemy.position
-    
-    -- 计算路径
-    local distance = math.sqrt(
-        (target_position.x - player_pos.x)^2 + 
-        (target_position.y - player_pos.y)^2
-    )
-    local steps = math.floor(distance * 2) + 1
-    
-    for i = 1, steps do
-        local ratio = i / steps
-        local path_x = player_pos.x + (target_position.x - player_pos.x) * ratio
-        local path_y = player_pos.y + (target_position.y - player_pos.y) * ratio
-        
-        -- 在主路径上创建水柱效果
-        surface.create_entity({
-            name = 'water-splash', 
-            position = {path_x, path_y},
-            force = game.forces.player
-        })
-        
-   -- 在水柱路径上寻找敌人（每3格寻找一次，半径为1）
-    if i % 3 == 1 then
-      local enemies = surface.find_entities_filtered({
-        position = {x = path_x, y = path_y},
-        radius = 1.5,
-        force = 'enemy',
-        type = {'unit', 'spider-unit'}
-      })
-      
-      for _, enemy in pairs(enemies) do
-        if enemy.valid and enemy.health then
-          -- 造成伤害
-          deal_damage_with_floating_text(enemy, player, base_damage, 'laser')
-          -- 击退效果 - 将水柱方向相反的方向推
-        end
-      end
-    end
-    end
-    
-    -- 提示
-    if new_print then
-        new_print(player, {'tianfu.shui_dun_cast'})
-    end
-    
+    local state = TPT.get()
+    RPG_spee.spells.upgrade_spell(player, 'shui_long_dan', true)
+    local index = player.index
+    local charges = Effects.water_charges(state, index)
+    if charges[index] >= 3 then return false end
+    charges[index] = math.min(3, charges[index] + small_count(q_idx or 1))
+    new_print(player, {'tianfu.shui_hu_fu_charge', charges[index]})
     return true
 end
 
--- 力大砖飞天赋实现
-function Public.lidazhuanfei(player, q_idx)
-    
-    
-    local surface = player.physical_surface
-    local player_pos = player.physical_position
-    
-    -- 获取玩家属性
-    local rpg_t = rpgtable.get('rpg_t')
-    local strength = rpg_t[player.index].strength or 0
-    
-    -- 寻找4米内的敌人
-    local nearby_enemies = surface.find_entities_filtered({
-        position = player_pos,
-        radius = 4,
-        force = 'enemy',
-        type = {'unit', 'spider-unit'}
+-- 水遁每三步从第一步查实景，力大砖飞从第三步查共享缓存。
+local water_path = {visual = 'water-splash', phase = 1, kind = 'laser'}
+local brick_path = {visual = 'vulcanus-cliff-collapse', phase = 0, kind = 'physical'}
+
+local function path_targets(surface, x, y, rule)
+    if rule == water_path then
+        return surface.find_entities_filtered({
+            position = {x = x, y = y}, radius = 1.5, force = 'enemy', type = {'unit', 'spider-unit'}
+        })
+    end
+    return EntityCache.find_entities_cached(surface, {
+        position = {x = x, y = y}, radius = 2, force = 'enemy', type = {'unit', 'spider-unit'}
     })
-    
-    if #nearby_enemies == 0 then
-        return false
-    end
-    
-    -- 筛选最近的敌人
-    local closest_enemy = nil
-    local min_distance = math.huge
-    
-    for _, enemy in pairs(nearby_enemies) do
-        if enemy.valid and enemy.health then
-            local distance = math.sqrt(
-                (enemy.position.x - player_pos.x)^2 + 
-                (enemy.position.y - player_pos.y)^2
-            )
-            if distance < min_distance then
-                min_distance = distance
-                closest_enemy = enemy
-            end
-        end
-    end
-    
-    if not closest_enemy or not closest_enemy.valid then
-        return false
-    end
-    
-    -- 计算击飞方向（从玩家指向敌人）
-    local knockback_direction = {
-        x = closest_enemy.position.x - player_pos.x,
-        y = closest_enemy.position.y - player_pos.y
-    }
-    
-    -- 标准化方向向量
-    local direction_length = math.sqrt(knockback_direction.x^2 + knockback_direction.y^2)
-    if direction_length > 0 then
-        knockback_direction.x = knockback_direction.x / direction_length
-        knockback_direction.y = knockback_direction.y / direction_length
-    end
-    
-    -- 计算击飞目标位置（20米）
-    local knockback_target = {
-        x = closest_enemy.position.x + knockback_direction.x * 20,
-        y = closest_enemy.position.y + knockback_direction.y * 20
-    }
-    
-    -- 计算路径点（用于沿途伤害和特效）
-    local steps = 20
-    local base_damage = strength * 0.2 * COEFF_REG[q_idx]
-    local start_x = closest_enemy.position.x
-    local start_y = closest_enemy.position.y
-    
+end
+
+local function hit_along_path(player, surface, start, finish, steps, rule, damage)
+    local dx, dy = finish.x - start.x, finish.y - start.y
     for i = 1, steps do
         local ratio = i / steps
-        local path_x = start_x + (knockback_target.x - start_x) * ratio
-        local path_y = start_y + (knockback_target.y - start_y) * ratio
-        
-        -- 在路径上创建vulcanus-cliff-collapse特效
-        surface.create_entity({
-            name = 'vulcanus-cliff-collapse',
-            position = {path_x, path_y},
-            force = game.forces.player
-        })
-        
-        -- 每3步寻找一次敌人
-        if i % 3 == 0 then
-            local path_enemies = EntityCache.find_entities_cached(surface, {
-                position = {x = path_x, y = path_y},
-                radius = 2,
-                force = 'enemy',
-                type = {'unit', 'spider-unit'}
-            })
-            
-            for _, enemy in pairs(path_enemies) do
+        local x, y = start.x + dx * ratio, start.y + dy * ratio
+        surface.create_entity({name = rule.visual, position = {x, y}, force = game.forces.player})
+        if i % 3 == rule.phase then
+            for _, enemy in pairs(path_targets(surface, x, y, rule)) do
                 if enemy.valid and enemy.health then
-                    deal_damage_with_floating_text(enemy, player, base_damage, 'physical')
+                    deal_damage_with_floating_text(enemy, player, damage, rule.kind)
                 end
             end
         end
     end
-    
-    -- 击飞最近的敌人
-    if closest_enemy and closest_enemy.valid then
-        local safe_position = surface.find_non_colliding_position(closest_enemy.name, knockback_target, 10, 0.5)
-        if safe_position then
-            closest_enemy.teleport(safe_position)
+end
+
+local function distance_from(origin, position)
+    return math.sqrt((position.x - origin.x)^2 + (position.y - origin.y)^2)
+end
+
+function Public.shui_dun(player, q_idx)
+    local times = RPG_spee.spells.upgrade_spell(player, 'shui_long_dan', true)
+    if not player.character or not player.character.valid then return false end
+    local surface, origin = player.physical_surface, player.physical_position
+    local enemies = EntityCache.find_entities_cached(surface, {
+        position = origin, radius = 27, force = 'enemy', type = {'unit', 'spider-unit'}
+    })
+    if #enemies == 0 then return false end
+    local target = enemies[math.random(#enemies)]
+    if not target or not target.valid then return false end
+
+    local magicka = rpgtable.get('rpg_t')[player.index].magicka or 0
+    local damage = (20 + magicka * 0.5 + times * 2) * COEFF_REG[q_idx]
+    local finish = target.position
+    local steps = math.floor(distance_from(origin, finish) * 2) + 1
+    hit_along_path(player, surface, origin, finish, steps, water_path, damage)
+    new_print(player, {'tianfu.shui_dun_cast'})
+    return true
+end
+
+-- 力大砖飞天赋实现
+local function nearest_biter(surface, origin)
+    local nearest, start, best = nil, nil, math.huge
+    for _, enemy in pairs(surface.find_entities_filtered({
+        position = origin, radius = 4, force = 'enemy', type = {'unit', 'spider-unit'}
+    })) do
+        if enemy.valid and enemy.health then
+            local position = enemy.position
+            local distance = distance_from(origin, position)
+            if distance < best then
+                nearest, start, best = enemy, position, distance
+            end
         end
-        deal_damage_with_floating_text(closest_enemy, player, base_damage, 'physical')
     end
-    
-    -- 提示
-    new_print(player, {'tianfu.lidazhuanfei_cast', math.floor(base_damage)})
-    
+    return nearest, start
+end
+
+function Public.lidazhuanfei(player, q_idx)
+    local surface, origin = player.physical_surface, player.physical_position
+    local strength = rpgtable.get('rpg_t')[player.index].strength or 0
+    local target, start = nearest_biter(surface, origin)
+    if not target or not target.valid then return false end
+
+    local finish = Effects.push_destination(origin, start, 20)
+    local damage = strength * 0.2 * COEFF_REG[q_idx]
+    hit_along_path(player, surface, start, finish, 20, brick_path, damage)
+    if target.valid then
+        local safe = surface.find_non_colliding_position(target.name, finish, 10, 0.5)
+        if safe then target.teleport(safe) end
+        deal_damage_with_floating_text(target, player, damage, 'physical')
+    end
+    new_print(player, {'tianfu.lidazhuanfei_cast', math.floor(damage)})
     return true
 end
 
@@ -4550,80 +4409,49 @@ end
 -- 检查属性是否是4个属性中最高的
 local is_highest_attribute = functions.is_highest_attribute
 
--- 电磁干扰天赋：敏捷大于1200且为4个属性中最高时，每秒消耗装甲电池电量对附近虫子造成激光伤害
+local discharge_cost = 50000 * 24
+
+local function collect_batteries(grid)
+    local batteries, energy, capacity = {}, 0, 0
+    for _, piece in pairs(grid.equipment) do
+        if piece.valid and piece.type == 'battery-equipment' then
+            batteries[#batteries + 1] = piece
+            energy = energy + piece.energy
+            if capacity == 0 then capacity = piece.max_energy end
+        end
+    end
+    if capacity > 0 then return batteries, energy end
+end
+
+local function drain_batteries(batteries, remaining)
+    for _, piece in ipairs(batteries) do
+        local available = piece.energy
+        local used = math.min(available, remaining)
+        piece.energy = available - used
+        remaining = remaining - used
+        if remaining <= 0 then break end
+    end
+end
+
 function Public.dcrg(player, q_idx)
-    local rpg_t = rpgtable.get('rpg_t')
-    -- 检查敏捷是否大于1200且为4个属性中最高
-    local dexterity = rpg_t[player.index].dexterity or 0
-    if dexterity < 1200 or not is_highest_attribute(player, 'dexterity') then
-        return true
-    end
-    -- 检查玩家是否有角色和装甲
-    if not player.character or not player.character.valid then
-        return true
-    end
-    local armor_inventory = player.get_inventory(defines.inventory.character_armor)
-    if not armor_inventory or not armor_inventory.valid then
-        return true
-    end
-    local armor = armor_inventory[1]
-    if not armor or not armor.valid_for_read then
-        return true
-    end
-    local grid = armor.grid
-    if not grid or not grid.valid then
-        return true
-    end
-    -- 查找装甲中的电池设备
-    local battery_equipment = {}
-    local total_battery_energy = 0
-    local total_battery_max_energy = 0
-    for _, equipment in pairs(grid.equipment) do
-        if equipment.valid and equipment.type == "battery-equipment" then
-            table.insert(battery_equipment, equipment)
-            total_battery_energy = total_battery_energy + equipment.energy
-            total_battery_max_energy = total_battery_max_energy + equipment.max_energy
-        end
-    end
-    -- 如果没有电池设备，返回
-    if #battery_equipment == 0 or total_battery_max_energy == 0 then
-        return true
-    end
-    -- 查找附近的敌对虫子（最多24只）
-    local surface = player.physical_surface
-    local position = player.physical_position
+    local dex = rpgtable.get('rpg_t')[player.index].dexterity or 0
+    if dex < 1200 or not is_highest_attribute(player, 'dexterity') then return true end
+    if not player.character or not player.character.valid then return true end
+    local grid = armor_grid(player)
+    if not grid then return true end
+    local batteries, energy = collect_batteries(grid)
+    if not batteries then return true end
+
+    -- 同 tick 的其他技能共享这次查询。低电量也先查询，有目标且足额才扣电。
+    local surface, position = player.physical_surface, player.physical_position
     local enemies = EntityCache.find_entities_cached(surface, {
-        position = position,
-        radius = 20,  -- 20格范围
-        force = game.forces.enemy,
-        type = goal,
-        limit = 24
+        position = position, radius = 20, force = game.forces.enemy, type = goal, limit = 24
     })
-    if #enemies == 0 then
-        return true
-    end
-    -- 最大计提电量：50千焦 * 24 = 1200千焦
-    local max_extractable_energy = 50000 * 24  -- 1200千焦
-    -- 检查电池电量是否达到最大计提要求
-    if total_battery_energy < max_extractable_energy then
-        return true  -- 电量不足，不触发伤害
-    end
-    -- 计算电量到伤害的转换率：50千焦电力 = 20点激光伤害
-    local energy_to_damage_ratio = 2500 / 1  -- 每1点伤害需要2500电量
-    -- 按最大计提电量计算总伤害额
-    local total_damage_possible = math.floor(max_extractable_energy / energy_to_damage_ratio * COEFF_REG[q_idx or 1])
-    -- 从电池中提取最大计提电量
-    local remaining_extract = max_extractable_energy
-    for _, battery in ipairs(battery_equipment) do
-        if remaining_extract <= 0 then
-            break
-        end
-        local available_energy = battery.energy
-        local extract_from_this = math.min(available_energy, remaining_extract)
-        battery.energy = battery.energy - extract_from_this
-        remaining_extract = remaining_extract - extract_from_this
-    end
-    -- 计算平均分配给每个敌人的伤害（基于最大计提电量）
+    if #enemies == 0 or energy < discharge_cost then return true end
+
+    local total_damage_possible = math.floor(discharge_cost / 2500 * COEFF_REG[q_idx or 1])
+    drain_batteries(batteries, discharge_cost)
+
     local enemy_count = #enemies
     local damage_per_enemy = math.floor(total_damage_possible / enemy_count)
     -- 检查是否有激光伤害加成

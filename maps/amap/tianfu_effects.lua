@@ -210,4 +210,22 @@ function Effects.pet_label(player, entity, color)
         scale_with_zoom = false
     }
 end
+-- 共用击退方向。目标与施法者重合时保持原地。
+function Effects.push_destination(origin, position, distance)
+    local dx, dy = position.x - origin.x, position.y - origin.y
+    local length = math.sqrt(dx^2 + dy^2)
+    if length > 0 then dx, dy = dx / length, dy / length end
+    return {x = position.x + dx * distance, y = position.y + dy * distance}, dx, dy
+end
+
+function Effects.water_charges(state, index)
+    local charges = state.shui_hu_fu_charge
+    if not charges then
+        charges = {}
+        state.shui_hu_fu_charge = charges
+    end
+    if not charges[index] then charges[index] = 0 end
+    return charges
+end
+
 return Effects
