@@ -744,6 +744,7 @@ end
 
 -- 整合面板与老工具栏保留各自注册位置。老工具栏普通箱在开箱后扣费。
 local function open_chest(player, quality, pay_after)
+    if not player.character then return end
     local index, purchases, free = player.index
     local cost = quality and 5000 or 3000
     if quality then
@@ -783,6 +784,7 @@ local function open_chest(player, quality, pay_after)
 end
 
 local function buy_experience(player)
+    if not player.character then return end
     if player.character.get_item_count('coin') < 5000 then
         player.print({'amap.noenough'})
         return
@@ -829,7 +831,7 @@ Gui.on_click('integration_buy_xp', function(event)
 end)
 Gui.on_click('integration_buy_resources', function(event)
     local player = event.player
-    if not player or not player.valid then return end
+    if not player or not player.valid or not player.character then return end
 
     -- 当前世界禁用汽车内生成矿物（纯塔防无矿设计）
     local map = diff.get()
@@ -839,6 +841,12 @@ Gui.on_click('integration_buy_resources', function(event)
     end
 
     local this, index = WPT.get(), player.index
+    -- 面板打开后车辆仍可能被移交或销毁。检查通过才允许生成资源和扣费。
+    local vehicle = this.tank and this.tank[index]
+    if not (vehicle and vehicle.valid) then
+        player.print({'amap.no_put_tank'})
+        return
+    end
     local record = this.ore_record
     local purchases = record[index] or 0
     -- 首次免费。先塞一万再扣回会受背包容量影响，可能倒扣已有余额。
@@ -849,7 +857,6 @@ Gui.on_click('integration_buy_resources', function(event)
     end
     player.print({'amap.over_ore'})
     if cost > 0 then player.remove_item{name = 'coin', count = cost} end
-    local vehicle = this.tank[index]
     local surface, position = vehicle.surface, vehicle.position
     crate_ore(surface, position)
     crate_water(surface, position)
@@ -857,6 +864,7 @@ Gui.on_click('integration_buy_resources', function(event)
 end)
 
 local function pause_waves(player, integrated)
+    if not player.character then return end
     local map = diff.get()
     if World.get_field(map.world, 'disable_stop_wave') then
         player.print("塔防世界无法暂停波防！", {r=1, g=0.3, b=0.3})
@@ -919,7 +927,7 @@ Gui.on_click('integration_close', close_panel(integration_frame_name))
 Gui.on_click('chaoshikongshangdian_close', close_panel('chaoshikongshangdian_frame'))
 Gui.on_click('chaoshikongshangdian_purchase_btn', function(event)
     local player = event.player
-    if not player or not player.valid then return end
+    if not player or not player.valid or not player.character then return end
     
     local element = event.element
     local item_name = Gui.get_data(element)
@@ -1011,6 +1019,7 @@ local function buy_upgrade(field, unit_cost)
     return function(event)
         local player = event.player
         local this, index = WPT.get(), player.index
+        if not player.character then return end
         local levels, fund = this[field], this.up_jijing
         local cost = levels[index] * unit_cost + unit_cost
         if player.character.get_item_count('coin') + fund[index] < cost then
