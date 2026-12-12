@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 -- maps/amap/instance/modules/memory_corridor.lua
 -- 记忆回廊玩法模块
 --
@@ -224,6 +225,7 @@ local function create_main_gui(player, md)
         caption = {'amap.mc_title'},
         direction = 'vertical'
     })
+    frame.style.padding = 12
     frame.force_auto_center()
 
     local info = frame.add({
@@ -232,7 +234,7 @@ local function create_main_gui(player, md)
         caption = ''
     })
     info.style.font = 'default-bold'
-    info.style.font_color = {1, 0.85, 0}
+    info.style.font_color = Ui.title
 
     local grid = frame.add({
         type = 'table',
@@ -276,7 +278,7 @@ local function create_main_gui(player, md)
         caption = {'amap.mc_hint'}
     })
     hint.style.font = 'default'
-    hint.style.font_color = {0.7, 0.7, 0.7}
+    hint.style.font_color = Ui.muted
 end
 
 -- 高亮演示路径中的第 idx 个格子

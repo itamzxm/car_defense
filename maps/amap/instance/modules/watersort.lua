@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 -- maps/amap/instance/modules/watersort.lua
 -- 水排序玩法模块
 --
@@ -255,7 +256,7 @@ local function create_main_gui(player, data)
         caption = ''
     })
     progress.style.font = 'default-bold'
-    progress.style.font_color = {1, 0.84, 0}
+    progress.style.font_color = Ui.title
 
     -- 试管横向排列：每个试管是一个 table(1 列 4 行)
     local tube_table = frame.add({

@@ -81,7 +81,7 @@ function Public.draw_gui_char_button(player)
     end
     local b = Gui.add_top_element(player, {type = 'sprite-button', name = draw_main_frame_name, caption = '[RPG]', tooltip = 'RPG'})
     -- 默认浅灰白字；有未分配技能点时 update_char_button 亮白提示
-    b.style.font_color = {165, 165, 165}
+    b.style.font_color = Panel.neutral
     -- 左右留 4px 空隙
     b.style.left_padding = 4
     b.style.right_padding = 4
@@ -99,7 +99,7 @@ function Public.update_char_button(player)
         button.tooltip = 'RPG'
     else
         -- 默认浅灰白字
-        button.style.font_color = {165, 165, 165}
+        button.style.font_color = Panel.neutral
         button.tooltip = 'RPG'
     end
 end
@@ -1035,4 +1035,3 @@ for attribute, uid in pairs(alloc_button_names) do
         end
     )
 end
-

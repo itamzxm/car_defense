@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 -- maps/amap/settle_screen.lua —— 局末结算屏（版式 D，2026-11-22 轮）
 -- ---------------------------------------------------------------------------
 -- 职责：车被拆（tank.lua game_over）时，给「输的那一刻在场的每个玩家」弹一屏只读结算：
@@ -38,12 +39,12 @@ local AUTO_CLOSE_TICKS = 60 * 60   -- 60 秒（brief 口径 7：确认无新局�
 local WAVES_PER_COIN = 100         -- 每满 100 波 1 枚：与 diff.settle_game_coin 同源的口径常量（只读）
 
 local INK = {
-    gold = {1.00, 0.81, 0.36},
-    brass = {1.00, 0.83, 0.47},
-    ink = {0.90, 0.90, 0.92},
-    steel = {0.62, 0.63, 0.65},
-    mint = {0.49, 0.88, 0.49},
-    amber = {1.00, 0.62, 0.25}
+    gold = Ui.active,
+    brass = Ui.title,
+    ink = Ui.text,
+    steel = Ui.muted,
+    mint = Ui.good,
+    amber = Ui.active
 }
 
 -- ══ 读数（全部走既有账本，不新开统计通道）══════════════════════════════════
@@ -327,6 +328,7 @@ function Public.render(player, data)
 
     -- 1) 标题行：本局结算 · 世界名 ／ 破纪录 +N 或 未破纪录
     local title_row = frame.add {type = 'flow', name = 'settle_title_row', direction = 'horizontal'}
+    title_row.drag_target = frame
     title_row.style.horizontal_spacing = 12
     label(title_row, 'settle_title', {'amap.settle_title', {'amap.world_name_' .. data.world}},
         'default-large-bold', INK.brass, 600, 'left')
@@ -341,8 +343,9 @@ function Public.render(player, data)
     frame.add {type = 'line'}
 
     -- 2) 战况行
-    local battle = frame.add {type = 'flow', name = 'settle_battle_row', direction = 'horizontal'}
-    battle.style.horizontal_spacing = 24
+    local battle = frame.add {type = 'frame', style = Ui.inset, name = 'settle_battle_row', direction = 'horizontal'}
+    battle.style.padding = 10
+    battle.style.horizontally_stretchable = true
     label(battle, 'settle_battle_wave', {'amap.settle_battle_wave', data.wave},
         'default-large-bold', INK.gold, 220, 'left')
     label(battle, 'settle_battle_record', {'amap.settle_battle_record', data.record_before},
@@ -354,6 +357,8 @@ function Public.render(player, data)
     label(frame, 'settle_team_title', {'amap.settle_team_title'}, 'default-bold', INK.brass)
     local grid = frame.add {type = 'table', name = 'settle_team_table',
         column_count = data.contrib_visible and 6 or 5}
+    grid.style.vertical_spacing = 6
+    grid.draw_horizontal_lines = true
     local headers = {
         {'settle_h_name', {'amap.settle_col_player'}, 280, 'left'},
         {'settle_h_kill', {'amap.settle_col_kill'}, 96, 'right'},
@@ -404,7 +409,8 @@ function Public.render(player, data)
     bottom.style.top_margin = 8
     bottom.style.horizontal_spacing = 16
 
-    local hist = bottom.add {type = 'frame', name = 'settle_hist_frame', direction = 'vertical'}
+    local hist = bottom.add {type = 'frame', style = Ui.surface, name = 'settle_hist_frame', direction = 'vertical'}
+    hist.style.padding = 10
     hist.style.minimal_width = 380
     label(hist, 'settle_hist_title', {'amap.settle_hist_title'}, 'default-bold', INK.brass, nil, 'left')
     label(hist, 'settle_hist_wave', {'amap.settle_hist_wave', data.me.world_wave, data.me.rank},
@@ -413,7 +419,8 @@ function Public.render(player, data)
         'default', INK.ink, nil, 'left')
     label(hist, 'settle_hist_coin', {'amap.settle_hist_coin', data.me.balance}, 'default', INK.ink, nil, 'left')
 
-    local next_frame = bottom.add {type = 'frame', name = 'settle_next_frame', direction = 'vertical'}
+    local next_frame = bottom.add {type = 'frame', style = Ui.surface, name = 'settle_next_frame', direction = 'vertical'}
+    next_frame.style.padding = 10
     next_frame.style.minimal_width = 380
     label(next_frame, 'settle_next_title', {'amap.settle_next_title'}, 'default-bold', INK.brass, nil, 'left')
     if data.bonus.unlocked then
@@ -445,7 +452,7 @@ function Public.render(player, data)
     local footer = frame.add {type = 'flow', name = 'settle_footer', direction = 'horizontal'}
     footer.style.top_margin = 10
     footer.add {type = 'empty-widget', name = 'settle_footer_pad_l'}.style.horizontally_stretchable = true
-    footer.add {type = 'button', name = CLOSE_BUTTON, caption = {'amap.settle_close'}}
+    Ui.button(footer.add {type = 'button', name = CLOSE_BUTTON, caption = {'amap.settle_close'}}, Ui.title).style.width = 152
     footer.add {type = 'empty-widget', name = 'settle_footer_pad_r'}.style.horizontally_stretchable = true
 
     return data

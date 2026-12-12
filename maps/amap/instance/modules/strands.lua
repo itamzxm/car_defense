@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 -- maps/amap/instance/modules/strands.lua
 -- 线索词网玩法模块（中文版）
 --
@@ -265,7 +266,7 @@ local function create_main_gui(player, data)
         caption = { 'amap.strands_status', md.theme, 0, md.total }
     })
     status.style.font = 'default-bold'
-    status.style.font_color = {1, 0.84, 0}
+    status.style.font_color = Ui.title
 
     -- 汉字网格
     local grid_table = frame.add({
@@ -329,7 +330,7 @@ local function create_main_gui(player, data)
         caption = { 'amap.strands_found' }
     })
     found_lbl.style.font = 'default'
-    found_lbl.style.font_color = {0.7, 0.7, 0.7}
+    found_lbl.style.font_color = Ui.muted
     found_lbl.style.top_padding = 4
     found_lbl.style.single_line = false
     found_lbl.style.maximal_width = size * 42 + 40

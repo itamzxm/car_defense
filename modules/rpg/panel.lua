@@ -1,10 +1,11 @@
+local Ui = require 'utils.gui_theme'
 -- Shared by the RPG window and its small casting strip. No event registrations here.
 local Panel = {}
-local white, gray = {245,244,238}, {200,201,200}
-Panel.heading = {245,220,172}
-Panel.active = {255,188,96}
-Panel.health = {155,204,122}
-Panel.mana = {122,183,219}
+local white, gray = Ui.text, {200,201,200}
+Panel.heading = Ui.title
+Panel.active = Ui.active
+Panel.health = Ui.good
+Panel.mana = Ui.info
 Panel.neutral = {190,192,194}
 function Panel.label(parent, caption, width, bold, tip, name)
     local e = parent.add{type='label', name=name, caption=caption, tooltip=tip}

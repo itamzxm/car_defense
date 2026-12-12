@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 ----------------------------------------------------------------
 -- 世界13 - 关联箱连接 GUI
 -- 玩家放置 linked-chest 时自动连接到第一个车厢输入箱A
@@ -167,6 +168,7 @@ function Public.show_link_chest_gui(player, linked_chest_entity)
         direction = 'vertical'
     })
     frame.auto_center = true
+    frame.style.padding = 12
 
     -- 描述文本
     frame.add({
@@ -187,6 +189,7 @@ function Public.show_link_chest_gui(player, linked_chest_entity)
         items = items,
         selected_index = 1
     })
+    dropdown.style.minimal_width = 300
 
     -- 提示说明
     frame.add({
@@ -208,7 +211,7 @@ function Public.show_link_chest_gui(player, linked_chest_entity)
         name = LINK_CHEST_CONFIRM,
         caption = {'icw.link_chest_confirm'}
     })
-    confirm_btn.style.minimal_width = 100
+    Ui.button(confirm_btn, Ui.good).style.width = 146
 
     -- 取消按钮
     local cancel_btn = button_flow.add({
@@ -216,7 +219,7 @@ function Public.show_link_chest_gui(player, linked_chest_entity)
         name = LINK_CHEST_CANCEL,
         caption = {'icw.link_chest_cancel'}
     })
-    cancel_btn.style.minimal_width = 100
+    Ui.button(cancel_btn, Ui.muted).style.width = 146
 
     -- 将 frame 设为玩家打开的 GUI（支持 E 键关闭）
     player.opened = frame

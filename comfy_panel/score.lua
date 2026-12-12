@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 --scoreboard by mewmew
 -- Scoreboard tab：玩家记分板（击杀/死亡/建造/挖掘四维计数＋表头点击排序）。
 -- 加载位置：control.lua 与 maps/amap/settle_screen.lua（消费 get_table/reset_tbl/init_player_table）。
@@ -137,7 +138,7 @@ local function add_global_stats(frame, player)
 
     local l = t.add {type = 'label', caption = {'amap.comfy_score_rockets'}}
     l.style.font = 'default-game'
-    l.style.font_color = {r = 175, g = 75, b = 255}
+    l.style.font_color = Ui.info
     l.style.minimal_width = 140
 
     local rockets_launched_label = t.add {type = 'label', caption = player.force.rockets_launched}
@@ -147,7 +148,7 @@ local function add_global_stats(frame, player)
 
     local bugs_dead_label = t.add {type = 'label', caption = {'amap.comfy_score_biters'}}
     bugs_dead_label.style.font = 'default-game'
-    bugs_dead_label.style.font_color = {r = 0.90, g = 0.3, b = 0.3}
+    bugs_dead_label.style.font_color = Ui.danger
     bugs_dead_label.style.minimal_width = 100
 
 
@@ -199,7 +200,7 @@ local function show_score(data)
             name = header.name
         }
         label.style.font = 'default-listbox'
-        label.style.font_color = {r = 0.98, g = 0.66, b = 0.22} -- yellow
+        label.style.font_color = Ui.title -- yellow
         label.style.minimal_width = 150
         label.style.horizontal_align = 'right'
     end

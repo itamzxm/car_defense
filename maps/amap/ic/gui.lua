@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 -- ic/gui.lua —— 车内空间主面板 GUI：顶栏入口与车内管理页签（comfy_panel Tabs 集成），
 -- 并监听 used_car_door 自定义事件做开门联动。
 -- 加载位置：require 'maps.amap.ic.gui'＝ic/main.lua、ic/minimap.lua。
@@ -260,7 +261,7 @@ local function draw_access_dialog(player, frame, dialog)
 
     local inside_frame = main_frame.add {
         type = 'frame',
-        style = 'inside_shallow_frame'
+        style = Ui.inset
     }
     local inside_frame_style = inside_frame.style
     inside_frame_style.padding = 0
@@ -278,7 +279,7 @@ local function draw_access_dialog(player, frame, dialog)
 
     if dialog.transfer then
         local warning = main_frame.add{type = 'label', caption = {'ic.warning'}}
-        warning.style.font_color = {r = 255, g = 0, b = 0}
+        warning.style.font_color = Ui.danger
     end
     local selection = get_players(player, main_frame, dialog.transfer)
     local bottom_flow = main_frame.add({
@@ -336,10 +337,15 @@ local function pause_price(count)
     return count * 3000 + 1
 end
 
-local function action_button(flow, name, sprite, tooltip, width)
-    local button = flow.add{type = 'sprite-button', sprite = sprite, name = name, tooltip = tooltip}
-    button.style.minimal_width = width or 40
-    return button
+local function action_button(flow, name, sprite, tooltip)
+    local cell = flow.add{type='flow', direction='vertical'}
+    cell.style.horizontal_align = 'center'
+    cell.style.vertical_spacing = 2
+    local button = cell.add{type='sprite-button', sprite=sprite, name=name, tooltip=tooltip, style='slot_button'}
+    button.style.size = {86, 46}
+    local label = cell.add{type='label', caption={'ic.' .. name}, tooltip=tooltip}
+    label.style.font_color = Ui.text
+    label.style.font = 'default-bold'
 end
 
 local function close_button(parent, name)
@@ -348,8 +354,7 @@ local function close_button(parent, name)
     flow.style.horizontally_stretchable = true
     flow.style.top_padding = 10
     local button = flow.add{type = 'button', caption = {'ic.close'}, name = name, tooltip = {'ic.close'}}
-    button.style.minimal_width = 80
-    button.style.font = 'default-bold'
+    Ui.button(button, Ui.muted).style.width = 120
 end
 local function draw_integration_frame(player)
     local main_frame = player.gui.screen.add({
@@ -360,14 +365,14 @@ local function draw_integration_frame(player)
     })
 
     main_frame.auto_center = false
-    main_frame.location = {x = 475, y = 50}
+    main_frame.location = {x = math.min(475, math.max(0, player.display_resolution.width - 460 * player.display_scale)), y = 62 * player.display_scale}
     local main_frame_style = main_frame.style
     main_frame_style.width = 450
     main_frame_style.use_header_filler = false
 
     local inside_frame = main_frame.add {
         type = 'frame',
-        style = 'inside_shallow_frame'
+        style = Ui.inset
     }
     inside_frame.style.padding = 0
 
@@ -385,21 +390,9 @@ local function draw_integration_frame(player)
     inside_table_style.width = 440 -- 稍微调整适应 Frame 宽度
 
     -- 【修改点2】创建一个总的按钮容器，让两组按钮在同一行紧挨着显示
-    local all_buttons_flow = inside_table.add {
-        type = 'flow',
-        direction = 'horizontal'
-    }
-    all_buttons_flow.style.horizontal_spacing = 10 -- 两组按钮之间的间距
-
-    -- 第一组按钮（左侧）
-    local main_functions_flow = all_buttons_flow.add {
-        type = 'flow',
-        direction = 'horizontal'
-    }
-    main_functions_flow.style.horizontal_spacing = 10
-    local settings = action_button(main_functions_flow, 'integration_car_settings',
-        'item/spidertron', {'ic.car_settings_tooltip'}, 100)
-    settings.style.font = 'default-bold'
+    local main_functions_flow = inside_table.add{type='flow', direction='horizontal'}
+    main_functions_flow.style.horizontal_spacing = 12
+    action_button(main_functions_flow, 'integration_car_settings', 'item/spidertron', {'ic.car_settings_tooltip'})
     action_button(main_functions_flow, 'integration_chest', 'item/storage-chest', {'ic.chest_tooltip'})
     action_button(main_functions_flow, 'integration_chest_quality', 'item/steel-chest', {'ic.chest_quality_tooltip'})
 
@@ -411,8 +404,8 @@ local function draw_integration_frame(player)
             {'tianfu.chaoshikongshangdian_open_tooltip', #items, shop_limit - spent})
     end
 
-    local upgrade_flow = all_buttons_flow.add{type = 'flow', direction = 'horizontal'}
-    upgrade_flow.style.horizontal_spacing = 10
+    local upgrade_flow = inside_table.add{type = 'flow', direction = 'horizontal'}
+    upgrade_flow.style.horizontal_spacing = 12
     action_button(upgrade_flow, 'integration_buy_xp', 'item/rocket-part', {'ic.buy_xp_tooltip'})
     action_button(upgrade_flow, 'integration_buy_resources', 'item/iron-ore', {'ic.buy_resources_tooltip'})
     local this = WPT.get()
@@ -424,7 +417,7 @@ local function draw_integration_frame(player)
         type = 'flow',
         direction = 'vertical'
     }
-    info_flow.style.vertical_spacing = 1
+    info_flow.style.vertical_spacing = 4
     
 
     
@@ -445,7 +438,7 @@ local function draw_integration_frame(player)
         local caption = left == 0 and {'ic.quality_chest_free'} or {'ic.quality_chest_progress', purchased, left}
         local progress = info_flow.add{type = 'label', caption = caption}
         progress.style.font = 'default-bold'
-        progress.style.font_color = {r = 1, g = 0.8, b = 0.2}
+        progress.style.font_color = Ui.title
     end
     local ores, pauses = this.ore_record[index] or 0, this.stop_wave or 0
     if ores >= 0 then info_flow.add{type = 'label', caption = {'amap.ic_ore_purchase_count', ores}} end
@@ -476,14 +469,14 @@ local function draw_chaoshikongshangdian_frame(player, notify_empty)
     })
 
     main_frame.auto_center = false
-    main_frame.location = {x = 500, y = 100}
+    main_frame.location = {x = math.min(500, math.max(0, player.display_resolution.width - 610 * player.display_scale)), y = 100 * player.display_scale}
     local main_frame_style = main_frame.style
     main_frame_style.width = 600
     main_frame_style.use_header_filler = false
 
     local inside_frame = main_frame.add {
         type = 'frame',
-        style = 'inside_shallow_frame'
+        style = Ui.inset
     }
     inside_frame.style.padding = 0
 
@@ -530,7 +523,7 @@ local function draw_chaoshikongshangdian_frame(player, notify_empty)
                 caption = {'ic.chaoshikongshangdian_price', item.price}
             })
             price_label.style.font = 'default'
-            price_label.style.font_color = {r = 1, g = 0.8, b = 0.2}
+            price_label.style.font_color = Ui.title
         end
     end
 
@@ -592,7 +585,7 @@ local function draw_main_frame(player)
 
     local inside_frame = main_frame.add {
         type = 'frame',
-        style = 'inside_shallow_frame'
+        style = Ui.inset
     }
     local inside_frame_style = inside_frame.style
     inside_frame_style.padding = 0
@@ -621,6 +614,8 @@ local function draw_main_frame(player)
         caption = {'amap.ic_transfer_car'},
         name = transfer_car_name
     })
+    Ui.button(add_player_frame, Ui.title).style.width = 310
+    Ui.button(transfer_car_frame, Ui.active).style.width = 310
     local allow_anyone_to_enter = inside_table.add({
         type = 'switch',
         name = allow_anyone_to_enter_name,

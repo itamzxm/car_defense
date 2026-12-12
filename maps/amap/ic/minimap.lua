@@ -145,6 +145,7 @@ local function draw_minimap(player, surface, position)
     end
     frame.visible = true
     if not frame.ic_auto_switch then
+        frame.style.padding = 8
         frame.add(
             {
                 type = 'switch',

@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 -- transfer.lua
 -- create_transfer_gui + execute_transfer：105 级玩家可将一半属性点和随机一半天赋转移给另一在线玩家
 --
@@ -84,6 +85,7 @@ function Public.create_transfer_gui(player)
 
   local frame = player.gui.screen.add({type = "frame", name = Public.transfer_frame_name, caption = {'amap.rpg_transfer_title'}, direction = "vertical"})
   frame.auto_center = true
+  frame.style.padding = 12
 
   local scroll_pane = frame.add({type = "scroll-pane", direction = "vertical"})
   scroll_pane.style.maximal_height = 300
@@ -98,9 +100,10 @@ function Public.create_transfer_gui(player)
 
   -- 如果没有其他在线玩家
   if #online_players == 0 then
-    frame.add({type = "label", caption = {'amap.rpg_transfer_no_player'}})
+    scroll_pane.visible = false
+    Ui.heading(frame, {'amap.rpg_transfer_no_player'})
     local close_button = frame.add({type = "button", caption = {'amap.rpg_transfer_close'}})
-    close_button.style.font = "default-bold"
+    Ui.button(close_button, Ui.muted).style.horizontally_stretchable = true
     close_button.name = TRANSFER_CANCEL_BUTTON
     return
   end
@@ -115,8 +118,8 @@ function Public.create_transfer_gui(player)
       caption = target_player.name,
       name = TRANSFER_TARGET_BUTTON
     })
-    button.style.font = "default-bold"
-    button.style.minimal_width = 200
+    Ui.button(button, Ui.title)
+    button.style.minimal_width = 250
 
     -- 目标名随元素走：点击时不需要闭包捕获，也不需要按 index 命名
     Gui.set_data(button, target_player.name)
@@ -124,7 +127,7 @@ function Public.create_transfer_gui(player)
 
   -- 添加关闭按钮
   local close_button = frame.add({type = "button", caption = {'amap.rpg_transfer_cancel'}})
-  close_button.style.font = "default-bold"
+  Ui.button(close_button, Ui.muted).style.horizontally_stretchable = true
   close_button.name = TRANSFER_CANCEL_BUTTON
 end
 

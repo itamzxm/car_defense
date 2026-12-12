@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 -- maps/amap/instance/modules/coin_mine.lua
 -- 挖币工厂玩法模块（从原 dungeon.lua 迁移）
 --
@@ -415,6 +416,7 @@ local function show_recycling_prices_gui(player)
         caption = {'amap.recycling_prices'},
         direction = 'vertical'
     })
+    frame.style.padding = 12
     frame.auto_center = true
 
     local scroll = frame.add({
@@ -444,7 +446,7 @@ local function show_recycling_prices_gui(player)
             type = 'label',
             caption = price .. ' [img=item/coin]'
         })
-        price_label.style.font_color = {1, 0.84, 0}
+        price_label.style.font_color = Ui.title
         price_label.style.font = 'default-bold'
     end
 end
@@ -614,6 +616,7 @@ function M.on_enter(player, data, difficulty)
             name = 'recycling_prices_button',
             caption = {'amap.recycling_prices'}
         })
+        Ui.button(button, Ui.title)
         button.style.minimal_height = 38
         button.style.maximal_height = 38
         button.style.minimal_width = 100

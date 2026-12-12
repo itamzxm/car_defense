@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 -- Config tab：服务器开关面板（每个开关一段 dispatch 函数，switch 'left'=ON）。
 -- 加载位置：control.lua、comfy_panel/poll.lua（读 gui_config 的两个 poll 开关）。
 -- 危险面：
@@ -392,14 +393,14 @@ local function add_switch(element, switch_state, name, description_main, descrip
     desc_main_label.style.left_padding = 10
     desc_main_label.style.minimal_width = 120
     desc_main_label.style.font = 'heading-2'
-    desc_main_label.style.font_color = {0.88, 0.88, 0.99}
+    desc_main_label.style.font_color = Ui.text
 
     local desc_label = t.add({type = 'label', caption = description})
     desc_label.style.padding = 2
     desc_label.style.left_padding = 10
     desc_label.style.single_line = false
     desc_label.style.font = 'heading-2'
-    desc_label.style.font_color = {0.85, 0.85, 0.85}
+    desc_label.style.font_color = Ui.muted
 
     return switch
 end
@@ -435,7 +436,7 @@ local function build_config_gui(data)
     label.style.left_padding = 10
     label.style.horizontal_align = 'left'
     label.style.vertical_align = 'bottom'
-    label.style.font_color = {0.55, 0.55, 0.99}
+    label.style.font_color = Ui.title
 
     scroll_pane.add({type = 'line'})
 

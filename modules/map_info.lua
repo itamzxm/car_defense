@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 -- Map Info 面板：comfy_panel 的"地图信息"标签页，玩家首次加入（online_time==0）自动弹出。
 -- 加载位置：maps/amap/main.lua require；文案键 amap.map_info_*（locale）。
 -- 机制：map_info 表经 Global.register 持久化（世界/剧情模块可改写它定制文案，缺省回落 locale 键）；
@@ -54,14 +55,14 @@ local function create_map_intro(data)
 
     local l = t.add {type = 'label', caption = caption}
     l.style.font = 'heading-1'
-    l.style.font_color = map_info.main_caption_color
+    l.style.font_color = Ui.title
     l.style.minimal_width = 780
     l.style.horizontal_align = 'center'
     l.style.vertical_align = 'center'
 
     local l_2 = t.add {type = 'label', caption = sub_caption}
     l_2.style.font = 'heading-2'
-    l_2.style.font_color = map_info.sub_caption_color
+    l_2.style.font_color = Ui.info
     l_2.style.minimal_width = 780
     l_2.style.horizontal_align = 'center'
     l_2.style.vertical_align = 'center'
@@ -83,10 +84,11 @@ local function create_map_intro(data)
     scroll_pane.style.vertically_stretchable = true
 
     local l_3 = scroll_pane.add {type = 'label', caption = text}
-    l_3.style.font = 'heading-2'
+    l_3.style.font = 'default'
     l_3.style.single_line = false
-    l_3.style.font_color = {r = 0.85, g = 0.85, b = 0.88}
-    l_3.style.minimal_width = 780
+    l_3.style.font_color = Ui.text
+    l_3.style.width = 740
+    scroll_pane.style.padding = 10
     l_3.style.horizontal_align = 'left'
     l_3.style.vertical_align = 'center'
 end
@@ -97,6 +99,12 @@ local function on_player_joined_game(event)
     local player = game.players[event.player_index]
     if player.online_time == 0 then
         Tabs.comfy_panel_call_tab(player, 'Map Info')
+        local screen = player.gui.screen
+        if screen.choise_zhiye_frame or screen['选择你的天赋'] then
+            local guide=player.gui.left.comfy_panel
+            guide.tags={after_draft=true}
+            guide.visible=false
+        end
     end
 end
 

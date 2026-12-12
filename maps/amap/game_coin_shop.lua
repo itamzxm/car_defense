@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 -- maps/amap/game_coin_shop.lua —— 局外商店（从零重写轮 ★T37）：货架 GUI＋购买／兑换／重置已购的账面动作。
 -- 行为真值＝requirements.md 两节＋_scratch/商店重写-G0/01-行为规格.md；冻结面＝02-接口契约书 §0/§2/§3：
 --   公开面 M.open_or_refresh / M.refresh / M.close / M.buy(player, item_id) / M.exchange_xp(player) /
@@ -50,23 +51,23 @@ local XP_COST = 1        -- 每次兑换耗币
 local XP_PER_COIN = 15   -- 每枚换得经验（兑换率不改）
 local RESET_FEE = 3      -- 重置已购手续费（永久扣除、不计入任何购物账）
 
-local PANEL_POS = { x = 0, y = 42 }  -- 贴左锚：x 恒 0 不按屏宽估算；只在建帧那次写
+local PANEL_POS = { x = 0, y = 62 }  -- 贴左锚：x 恒 0 不按屏宽估算；只在建帧那次写
 local WAVES_PER_COIN = 100           -- 店头展示值；结算真值在 diff.settle_game_coin，禁作逻辑源
 
 local SHELF_COLS = 8       -- 货架列数（已确认形态）
 local SHELF_CELL = 64      -- 槽位边长 px
-local RAIL_WIDTH = 220     -- 左栏层导航宽
+local RAIL_WIDTH = 172     -- 左栏层导航宽
 local HISTORY_WIDTH = 214  -- 右栏已购清单宽
-local STAGE_HEIGHT = 560   -- 主排高度
+local STAGE_HEIGHT = 424   -- 主排高度
 
 local INK = {
-    gold = { 1.00, 0.81, 0.36 },   -- 余额大字／买得起价签／重置钮字色
-    brass = { 1.00, 0.83, 0.47 },  -- 店名／层名／钱包标签
-    steel = { 0.55, 0.56, 0.58 },  -- 副行文字
-    dim = { 0.42, 0.43, 0.45 },    -- 更暗一档（零值态／提示句）
-    mint = { 0.49, 0.88, 0.49 },   -- 已开层读数／安心行
-    amber = { 1.00, 0.62, 0.25 },  -- 锁定层进度条
-    alert = { 0.95, 0.35, 0.30 },  -- 买不起价签
+    gold = Ui.active,   -- 余额大字／买得起价签／重置钮字色
+    brass = Ui.title,  -- 店名／层名／钱包标签
+    steel = Ui.muted,  -- 副行文字
+    dim = Ui.dim,    -- 更暗一档（零值态／提示句）
+    mint = Ui.good,   -- 已开层读数／安心行
+    amber = Ui.active,  -- 锁定层进度条
+    alert = Ui.danger,  -- 买不起价签
 }
 
 -- ==================== 加载期货架装配（目录模型唯一消费点） ====================
@@ -380,7 +381,12 @@ local function paint_titlebar(frame)
         type = 'label', name = 'gcs_title', style = 'frame_title',
         caption = { 'amap.game_coin_shop_title' }, ignored_by_interaction = true,
     })
-    flex_gap(bar, 'gcs_title_gap')
+    bar.drag_target = frame
+    bar.style.vertical_align = 'center'
+    local grip = flex_gap(bar, 'gcs_title_gap')
+    grip.style = 'draggable_space'
+    grip.style.horizontally_stretchable = true
+    grip.style.height = 20
     bar.add({
         type = 'sprite-button', name = NAME_CLOSE_CROSS, style = 'frame_action_button',
         mouse_button_filter = { 'left' }, sprite = 'utility/close',
@@ -391,15 +397,15 @@ end
 
 -- 店头横幅：店名标语｜钱包芯片（币图＋余额大字＋标签＋记波副行）｜兑换组＋累计兑换常驻小字。
 local function paint_storefront(frame, page)
-    local head = frame.add({ type = 'flow', direction = 'horizontal', name = 'gcs_storefront' })
-    head.style.horizontal_spacing = 8
-    head.style.padding = 4
+    local head = frame.add({ type = 'frame', style = Ui.inset, direction = 'horizontal', name = 'gcs_storefront' })
+    head.style.horizontally_stretchable = true
+    head.style.padding = 8
     local branding = head.add({ type = 'flow', direction = 'vertical', name = 'gcs_branding' })
-    caption_label(branding, 'gcs_brand_name', { 'amap.game_coin_shop_title' }, { font = 'default-large-bold', tint = INK.brass })
-    caption_label(branding, 'gcs_brand_slogan', { 'amap.game_coin_shop_slogan' }, { font = 'default-small', tint = INK.steel })
+    caption_label(branding, 'gcs_brand_slogan', { 'amap.game_coin_shop_slogan' }, { font = 'default-small', tint = INK.steel, width = 200, wrap = true })
     flex_gap(head, 'gcs_storefront_gap')
     -- 钱包芯片：inside_shallow_frame 只能挂 frame 元素，间距走内层 flow（引擎样式型约束）
     local wallet = head.add({ type = 'frame', direction = 'horizontal', name = 'gcs_wallet', style = 'inside_shallow_frame' })
+    wallet.style.padding = 6
     local wallet_row = wallet.add({ type = 'flow', direction = 'horizontal', name = 'gcs_wallet_row' })
     wallet_row.style.horizontal_spacing = 4
     fixed_size(wallet_row.add({
@@ -415,15 +421,18 @@ local function paint_storefront(frame, page)
     caption_label(wallet_text, 'gcs_wallet_sub', { 'amap.game_coin_balance_sub', WAVES_PER_COIN, ND.FACE_VALUE },
         { font = 'default-small', tint = INK.steel })
     local exchange = head.add({ type = 'flow', direction = 'vertical', name = 'gcs_exchange' })
+    exchange.style.left_margin = 10
     exchange.style.vertical_spacing = 2
     local exchange_row = exchange.add({ type = 'flow', direction = 'horizontal', name = 'gcs_exchange_row' })
     exchange_row.style.horizontal_spacing = 4
     caption_label(exchange_row, 'gcs_exchange_lab', { 'amap.game_coin_xp_label', XP_COST, XP_PER_COIN },
         { font = 'default-small', tint = INK.steel })
-    exchange_row.add({
+    exchange_row.style.vertical_align = 'center'
+    local exchange_btn = exchange_row.add({
         type = 'button', name = NAME_EXCHANGE, caption = { 'amap.game_coin_xp_btn' },
     })
     -- 累计兑换为零照常显示（0），颜色更暗一档，不消失
+    Ui.button(exchange_btn, Ui.title)
     caption_label(exchange, 'gcs_exchange_total', { 'amap.game_coin_xp_total', page.xp_bank },
         { font = 'default-small', tint = page.xp_bank > 0 and INK.steel or INK.dim, align = 'center' })
 end
@@ -431,25 +440,29 @@ end
 -- 全宽购物进度条：标签＋已开层 N/M＋进度条＋累计花费读数（求和含历史键＝存量消费直接计入推进）。
 local function paint_progress(frame, page)
     local row = frame.add({ type = 'flow', direction = 'horizontal', name = 'gcs_progress' })
-    row.style.horizontal_spacing = 6
+    row.style.horizontal_spacing = 8
+    row.style.top_margin = 6
+    row.style.horizontally_stretchable = true
     caption_label(row, 'gcs_progress_lab', { 'amap.game_coin_prog_lab' }, { font = 'default-bold' })
     caption_label(row, 'gcs_progress_cnt', { 'amap.game_coin_prog_cnt', page.open_through, ND.LAYER_COUNT }, { tint = INK.mint })
     local bar = row.add({ type = 'progressbar', name = 'gcs_progress_bar', value = page.open_through / ND.LAYER_COUNT })
-    bar.style = 'achievement_progressbar'
     bar.style.horizontally_stretchable = true
-    bar.style.minimal_width = 240
+    row.style.vertical_align = 'center'
+    bar.style.height = 10
+    bar.style.color = Ui.good
+    bar.style.minimal_width = 180
     caption_label(row, 'gcs_progress_cost', { 'amap.game_coin_prog_cost', page.total_paid },
         { font = 'default-small', tint = INK.steel, grow = true, align = 'right' })
 end
 
 -- 左栏层导航：10 行＝代表件图标＋层名＋meta。选中层＝高亮＋绿满条；开层非选中＝件数；
 -- 锁定层＝图标灰化不可点＋橙进度条＋还差枚数（锁定层行收不到点击＝"GUI 面仅面对已开层"由结构保证）。
-local function paint_rail(stage, page)
+local function paint_rail(stage, page, height)
     local rail = stage.add({ type = 'scroll-pane', name = 'gcs_rail' })
     rail.style.minimal_width = RAIL_WIDTH
     rail.style.maximal_width = RAIL_WIDTH
-    rail.style.minimal_height = STAGE_HEIGHT
-    rail.style.maximal_height = STAGE_HEIGHT
+    rail.style.minimal_height = height
+    rail.style.maximal_height = height
     local column = rail.add({ type = 'flow', direction = 'vertical', name = 'gcs_rail_column' })
     column.style.vertical_spacing = 2
     for k = 1, ND.LAYER_COUNT do
@@ -487,13 +500,14 @@ local function paint_rail(stage, page)
             { font = 'default-small', tint = unlocked and INK.steel or INK.amber })
         if chosen then
             local full = row.add({ type = 'progressbar', name = 'gcs_tier_bar' .. k, value = 1 })
-            full.style = 'achievement_progressbar'
             full.style.horizontally_stretchable = true
+            full.style.height = 7
+            full.style.color = Ui.good
         elseif not unlocked then
             -- 锁定条＝累计/门槛（门槛≥10 恒非零，除法安全）
             local partial = row.add({ type = 'progressbar', name = 'gcs_tier_bar' .. k, value = page.total_paid / shelf.threshold })
-            partial.style = 'achievement_progressbar'
             partial.style.horizontally_stretchable = true
+            partial.style.height = 7
             partial.style.color = INK.amber
         end
     end
@@ -516,11 +530,11 @@ end
 -- 中栏格子货架：每件一个 64px 槽位纯网格铺排；槽右下白字＝已购次数（零次不出）、其正上方白字＝本次
 -- 可得件数；槽下常驻价签逐格按余额定色（金＝买得起／红＝不够；无价件＝下架句）；余额不足槽位不置灰
 -- （保悬停与拒单话术）；行末空位补不可点空格，命名走 gcs_fill_ 前缀与真实槽位区分。
-local function paint_shelf(stage, page)
+local function paint_shelf(stage, page, height)
     local shelf = SHELVES[page.state.layer]
     local wrap = stage.add({ type = 'flow', direction = 'vertical', name = 'gcs_shelf_wrap' })
     wrap.style.horizontally_stretchable = true
-    wrap.style.minimal_width = SHELF_COLS * (SHELF_CELL + 6)
+    wrap.style.minimal_width = SHELF_COLS * (SHELF_CELL + 6) + 22
     local head = wrap.add({ type = 'flow', direction = 'horizontal', name = 'gcs_shelf_head' })
     head.style.horizontal_spacing = 4
     caption_label(head, 'gcs_shelf_title', { 'amap.game_coin_layer_title', page.state.layer }, { font = 'default-large-bold' })
@@ -530,7 +544,7 @@ local function paint_shelf(stage, page)
     local scroll = wrap.add({ type = 'scroll-pane', name = 'gcs_shelf_scroll' })
     scroll.style.horizontally_stretchable = true
     scroll.style.vertically_stretchable = true
-    scroll.style.minimal_height = STAGE_HEIGHT - 60
+    scroll.style.height = height - 60
     local rows = scroll.add({ type = 'flow', direction = 'vertical', name = 'gcs_shelf_rows' })
     rows.style.vertical_spacing = 6
     local grid = rows.add({ type = 'table', name = 'gcs_shelf_grid', column_count = SHELF_COLS })
@@ -570,7 +584,7 @@ end
 
 -- 右栏已购清单：跨 10 层常驻（换层不变）；行集＝购次>0 的在池卡；行序＝显式全序排序（购次降序、
 -- 同次数按目录序）零遍历序不确定性；纯展示零 tags 零副作用；零购买显空态两句不隐藏。
-local function paint_history(stage, page)
+local function paint_history(stage, page, height)
     local column = stage.add({ type = 'flow', direction = 'vertical', name = 'gcs_history' })
     column.style.minimal_width = HISTORY_WIDTH
     column.style.maximal_width = HISTORY_WIDTH
@@ -601,7 +615,7 @@ local function paint_history(stage, page)
         { font = 'default-small', tint = INK.steel })
     local scroll = column.add({ type = 'scroll-pane', name = 'gcs_history_scroll' })
     scroll.style.vertically_stretchable = true
-    scroll.style.minimal_height = STAGE_HEIGHT - 60
+    scroll.style.height = height - 60
     local rows = scroll.add({ type = 'flow', direction = 'vertical', name = 'gcs_history_rows' })
     rows.style.vertical_spacing = 2
     for _, e in ipairs(bought) do
@@ -628,6 +642,8 @@ end
 local function paint_checkout(frame, page)
     local foot = frame.add({ type = 'flow', direction = 'horizontal', name = 'gcs_checkout' })
     foot.style.horizontal_spacing = 8
+    foot.style.vertical_align = 'center'
+    foot.style.horizontally_stretchable = true
     caption_label(foot, 'gcs_checkout_cnt', { 'amap.game_coin_shown', SHELVES[page.state.layer].count },
         { font = 'default-small', tint = INK.steel })
     local tip = caption_label(foot, 'gcs_checkout_tip', { 'amap.game_coin_foot_b' },
@@ -639,10 +655,11 @@ local function paint_checkout(frame, page)
         type = 'button', name = NAME_RESET, caption = { 'amap.game_coin_reset_btn' },
         tooltip = page.stocked and { 'amap.game_coin_reset_tip', page.total_paid } or { 'amap.game_coin_reset_tip_empty' },
     })
-    reset_btn.style.font_color = INK.gold
-    foot.add({
+    Ui.button(reset_btn, Ui.active)
+    local close = foot.add({
         type = 'button', name = NAME_CHECKOUT_CLOSE, caption = { 'amap.game_coin_close_btn' },
     })
+    Ui.button(close, Ui.muted)
 end
 
 -- 二次确认框：屏幕层独立小窗；居中走引擎 force_auto_center（不读 display_resolution——端私有读禁入复制面）。
@@ -664,11 +681,11 @@ local function paint_confirm(player, page)
     local cancel = buttons.add({
         type = 'button', name = NAME_CONFIRM_NO, caption = { 'amap.game_coin_reset_cancel' },
     })
-    cancel.style.horizontally_stretchable = true
+    Ui.button(cancel, Ui.text).style.horizontally_stretchable = true
     local yes = buttons.add({
         type = 'button', name = NAME_CONFIRM_YES, caption = { 'amap.game_coin_reset_yes' },
     })
-    yes.style.horizontally_stretchable = true
+    Ui.button(yes, Ui.danger).style.horizontally_stretchable = true
     dialog.force_auto_center()
 end
 
@@ -680,11 +697,13 @@ local function draw_everything(player, frame)
     paint_storefront(frame, page)
     paint_progress(frame, page)
     local stage = frame.add({ type = 'flow', direction = 'horizontal', name = 'gcs_stage' })
-    stage.style.horizontal_spacing = 6
-    stage.style.minimal_height = STAGE_HEIGHT
-    paint_rail(stage, page)
-    paint_shelf(stage, page)
-    paint_history(stage, page)
+    stage.style.horizontal_spacing = 10
+    stage.style.top_margin = 6
+    local height = STAGE_HEIGHT
+    stage.style.height = height
+    paint_rail(stage, page, height)
+    paint_shelf(stage, page, height)
+    paint_history(stage, page, height)
     paint_checkout(frame, page)
     local dialog = player.gui.screen[CONFIRM_FRAME]
     if page.state.confirm_reset then

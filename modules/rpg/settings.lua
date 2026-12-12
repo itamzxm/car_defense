@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 -- RPG 设置/法术栏 GUI：属性设置面板（extra_settings）、法术快捷栏（spell_gui_settings）、法术图鉴（spell_info_gui）。
 -- 加载位置：经 rpg/core.lua 聚合（Public.settings），由 rpg/gui.lua 的按钮拉起；元素名全部复用
 --   rpg/table.lua 加载期生成的 uid 名（本文件不自造名）。
@@ -182,6 +183,8 @@ function Public.spell_info_gui(player)
         scroll_pane.style.minimal_width = 500
         
         local table = scroll_pane.add({type = 'table', column_count = 4, name = 'spell_info_table'})
+        table.style.vertical_spacing = 5
+        table.style.horizontal_spacing = 12
         for i = 1, #spells do
             local spell = spells[i]
             local sprite_button = table.add({type = 'sprite-button', sprite = spell.sprite})
@@ -194,12 +197,12 @@ function Public.spell_info_gui(player)
             name_label.style.padding = {2, 4}
             
             local level_label = table.add({type = 'label', caption = {'rpg_settings.level_label', spell.level}})
-            level_label.style.font_color = {r = 1, g = 0.8, b = 0}
+            level_label.style.font_color = Panel.heading
             level_label.style.vertical_align = 'center'
             level_label.style.padding = {2, 4}
             
             local mana_cost_label = table.add({type = 'label', caption = {'rpg_settings.mana_cost_label', spell.mana_cost}})
-            mana_cost_label.style.font_color = {r = 0.3, g = 0.7, b = 1}
+            mana_cost_label.style.font_color = Panel.mana
             mana_cost_label.style.vertical_align = 'center'
             mana_cost_label.style.padding = {2, 4}
         end
@@ -217,7 +220,7 @@ local function section_title(parent, caption)
     style.left_padding = 10
     style.horizontal_align = 'left'
     style.vertical_align = 'bottom'
-    style.font_color = {0.55, 0.55, 0.99}
+    style.font_color = Panel.heading
     parent.add({type = 'line'})
 end
 
@@ -272,12 +275,12 @@ function Public.extra_settings(player)
     local main_frame_style = main_frame.style
     main_frame_style.width = 500
 
-    local inside_frame = main_frame.add {type = 'frame', style = 'inside_shallow_frame'}
+    local inside_frame = main_frame.add {type = 'frame', style = Ui.inset}
     local inside_frame_style = inside_frame.style
     inside_frame_style.padding = 0
     local inside_table = inside_frame.add {type = 'table', column_count = 1}
     local inside_table_style = inside_table.style
-    inside_table_style.vertical_spacing = 0
+    inside_table_style.vertical_spacing = 5
 
     section_title(inside_table, {'rpg_settings.info_text_label'})
     local scroll_pane = settings_pane(inside_table, 800)

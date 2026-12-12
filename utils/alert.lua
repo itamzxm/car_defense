@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 -- 玩家浮动警告条系统：左侧堆叠 frame＋进度条倒计时，到时自动销毁（RedMew 件）。
 -- 加载位置：maps/amap 的 functions/mining/rock/tank、tianfu 系、wave_defense/main、rpg/functions 等 14 处 require。
 -- 机制：
@@ -258,7 +259,7 @@ function Public.alert_all_players_location(player, message, color, duration)
             }
             local label_style = label.style
             label_style.single_line = false
-            label_style.font_color = color or Color.comfy
+            label_style.font_color = color or Ui.title
         end
     )
 end
@@ -280,7 +281,7 @@ function Public.alert_player(player, duration, message, color, sprite, volume)
             }
             local label = container.add({type = 'label', name = close_alert_name, caption = message})
             label.style.single_line = false
-            label.style.font_color = color or Color.comfy
+            label.style.font_color = color or Ui.title
         end,
         nil,
         volume
@@ -304,7 +305,7 @@ function Public.alert_player_warning(player, duration, message, color)
             }
             local label = container.add({type = 'label', name = close_alert_name, caption = message})
             label.style.single_line = false
-            label.style.font_color = color or Color.comfy
+            label.style.font_color = color or Ui.title
         end
     )
 end

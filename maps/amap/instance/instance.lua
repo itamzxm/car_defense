@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 -- maps/amap/instance/instance.lua
 -- 副本框架核心：注册/调度/生命周期/数据管理
 -- 依赖：
@@ -871,7 +872,11 @@ function Public.check_finished(player, data)
 end
 
 function Public.top_label(top, name)
-    return top[name] or top.add({type = 'label', name = name, caption = ''})
+    if top[name] then return top[name] end
+    local label = top.add({type = 'label', name = name, caption = ''})
+    label.style.font = 'default-bold'
+    label.style.font_color = Ui.text
+    return label
 end
 
 function Public.clear_labels(player, names)
@@ -923,6 +928,7 @@ function Puzzle.frame(screen, name, caption)
         caption = caption,
         direction = 'vertical'
     })
+    frame.style.padding = 12
     frame.force_auto_center()
     return frame
 end
@@ -930,7 +936,7 @@ end
 function Puzzle.add_status(frame, name)
     local status = frame.add({type = 'label', name = name, caption = ''})
     status.style.font = 'heading-2'
-    status.style.font_color = {1, 0.84, 0}
+    status.style.font_color = Ui.title
     status.style.top_padding = 4
     status.style.bottom_padding = 4
 end
@@ -938,7 +944,7 @@ end
 function Puzzle.add_hint(frame, caption, max_width)
     local hint = frame.add({type = 'label', caption = caption})
     hint.style.font = 'default'
-    hint.style.font_color = {0.7, 0.7, 0.7}
+    hint.style.font_color = Ui.muted
     hint.style.single_line = false
     hint.style.maximal_width = max_width
 end
@@ -1094,6 +1100,7 @@ local function create_exit_button(player)
             name = GUI_EXIT_BUTTON,
             caption = {'amap.exit_dungeon'}
         })
+        Ui.button(button, Ui.danger)
         button.style.minimal_height = 38
         button.style.maximal_height = 38
         button.style.minimal_width = 100
@@ -1108,7 +1115,7 @@ local function create_timer_label(player)
             name = GUI_TIMER,
             caption = ''
         })
-        label.style.font_color = {1, 1, 0}
+        label.style.font_color = Ui.text
         label.style.font = 'default-bold'
     end
 end
@@ -1121,7 +1128,7 @@ local function create_coins_label(player)
             name = GUI_COINS,
             caption = ''
         })
-        label.style.font_color = {1, 0.84, 0}
+        label.style.font_color = Ui.title
         label.style.font = 'default-bold'
     end
 end
@@ -1154,8 +1161,8 @@ local DIFFICULTY_ORDER = {'easy', 'normal', 'hard'}
 local function card_line(card)
     local flow = card.add({type = 'flow', direction = 'horizontal'})
     flow.style.horizontally_stretchable = true
-    flow.style.horizontal_align = 'center'
-    flow.style.top_padding = 4
+    flow.style.horizontal_align = 'left'
+    flow.style.top_padding = 5
     return flow
 end
 
@@ -1163,7 +1170,8 @@ local function card_text(flow, caption, font)
     local label = flow.add({type = 'label', caption = caption})
     label.style.font = font
     label.style.single_line = false
-    label.style.maximal_width = 180
+    label.style.maximal_width = 220
+    label.style.font_color = font == 'default-bold' and Ui.title or Ui.text
 end
 
 -- 空键把各参数直接接在奖励标签后，非空键保留一层本地化参数。
@@ -1209,17 +1217,8 @@ local function render_instance_cards(cards_flow, options, player_data)
         local preview_info = opt.preview_info
 
         -- 卡片容器
-        local card = cards_flow.add({
-            type = 'frame',
-            name = 'dungeon_card_' .. card_index,
-            direction = 'vertical'
-        })
-        card.style.minimal_width = 200
-        card.style.maximal_width = 200
-        card.style.padding = 8
-        card.style.vertically_stretchable = true
+        local card = Ui.card(cards_flow, 'dungeon_card_' .. card_index, 246)
 
-        -- 1. 副本名（居中、heading-1）
         local name_flow = card.add({type = 'flow', direction = 'horizontal'})
         name_flow.style.horizontally_stretchable = true
         name_flow.style.horizontal_align = 'center'
@@ -1230,9 +1229,9 @@ local function render_instance_cards(cards_flow, options, player_data)
             caption = {def.display_name_key or 'amap.instance_unknown'}
         })
         name_label.style.font = 'heading-1'
-        name_label.style.font_color = color
+        name_label.style.font_color = Ui.title
         name_label.style.single_line = false
-        name_label.style.maximal_width = 180
+        name_label.style.maximal_width = 220
 
         -- 2. 难度标签（颜色按难度）
         local diff_flow = card.add({type = 'flow', direction = 'horizontal'})
@@ -1272,6 +1271,12 @@ local function render_instance_cards(cards_flow, options, player_data)
         card_text(card_line(card),
             {'amap.instance_card_victory', {def.victory_condition_key or 'amap.instance_unknown'}}, 'default')
         card_text(card_line(card), reward_text(preview_info, preview_reward_def), 'default-bold')
+        local gap = card.add{type='empty-widget'}
+        gap.style.vertically_stretchable = true
+        gap.style.minimal_height = 8
+        local enter = card.add{type='button', name=icon_btn.name, tags=icon_btn.tags,
+            caption={'amap.instance_card_enter_tip'}, mouse_button_filter={'left'}}
+        Ui.button(enter, Ui.title).style.horizontally_stretchable = true
 
         ::continue::
     end
@@ -1286,28 +1291,18 @@ local function toggle_cards(screen, hint_key)
     local frame = screen.add({
         type = 'frame',
         name = GUI_DIFFICULTY_FRAME,
-        caption = {'amap.dungeon_difficulty_title'},
         direction = 'vertical'
     })
     frame.force_auto_center()
-
-    local hint = frame.add({
-        type = 'label',
-        caption = {hint_key}
-    })
-    hint.style.font = 'default-bold'
-    hint.style.font_color = {1, 0.84, 0}
-
-    -- 关闭按钮：玩家可放弃进入副本（不扣任何东西，对应史诗木箱不会被删除）
-    local close_flow = frame.add({type = 'flow', direction = 'horizontal'})
-    close_flow.style.horizontal_align = 'right'
-    close_flow.style.horizontally_stretchable = true
+    local close_flow = Ui.strip(frame, {'amap.dungeon_difficulty_title'})
     local close_btn = close_flow.add({
         type = 'button',
         name = GUI_DIFFICULTY_CLOSE_BUTTON,
         caption = {'amap.instance_close_btn'}
     })
-    close_btn.style.minimal_width = 80
+    Ui.button(close_btn, Ui.muted).style.minimal_width = 80
+    local hint = frame.add{type='label',caption={hint_key}}
+    hint.style.font_color = Ui.muted
 
     local cards_flow = frame.add({
         type = 'flow',

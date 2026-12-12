@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 -- tianfu.lua —— 天赋系统核心：职业选择＋5 选 1 抽选（choise_zhiye/choise_skill，刷新递增计价）、黑名单、
 -- 被动天赋每 tick 轮询生效（on_tick）、护盾（饮血剑/护身符）与天使免死的死亡拦截、胶囊触发、击杀/受击类被动。
 -- 加载位置：require 'maps.amap.tianfu'＝amap/main.lua（reset_table 链）、diff.lua（/itam 命令）、gui.lua（面板）。
@@ -156,56 +157,49 @@ local function choise_zhiye(player)
     -- 显示职业选择界面
     local frame = player.gui.screen.add {
         type = 'frame',
-        caption = { 'tianfu.choise_zhiye' },
+
         name = 'choise_zhiye_frame',
         direction = 'vertical'
     }
     frame.force_auto_center()
 
     -- 添加说明文本
-    local label = frame.add({
-        type = 'label',
-        caption = { 'tianfu.choise_zhiye' }
-    })
-    label.style.font = 'heading-2'
-    label.style.font_color = { r = 0.0, g = 0.5, b = 1.0 }
-    -- 添加职业选择按钮
-    -- 为每个职业选项添加一个键，用于创建按钮名称
-    local zhiye_with_keys = { {
-        key = '随机',
-        name = { 'tianfu.random' },
-        tooltip = ''
-    }, {
-        key = '战士',
-        name = { 'tianfu.zhiye_zhanshi' },
-        tooltip = { 'tianfu.zhiye_zhanshi_tip' }
-    }, {
-        key = '法师',
-        name = { 'tianfu.zhiye_fashi' },
-        tooltip = { 'tianfu.zhiye_fashi_tip' }
-    }, {
-        key = '建造者',
-        name = { 'tianfu.zhiye_builder' },
-        tooltip = { 'tianfu.zhiye_builder_tip' }
-    } }
-
-    for _, zhiye_data in pairs(zhiye_with_keys) do
-        local button = frame.add({
-            type = 'button',
-            name = 'zhiye_' .. zhiye_data.key,
-            tooltip = zhiye_data.tooltip,
-            caption = zhiye_data.name
-        })
-        button.style.font = 'heading-2'
-        button.style.minimal_width = 160
+    local guide=player.gui.left.comfy_panel
+    if guide and player.online_time==0 then
+        guide.visible=false
+        guide.tags={after_draft=true}
     end
+    Ui.strip(frame,{'tianfu.choise_zhiye'})
+    Ui.heading(frame,{'tianfu.ui_defend'})
+    local roles=frame.add{type='flow',direction='horizontal',name='roles'}
+    roles.style.horizontal_spacing=8
+    local width=Ui.fit(player,3,252)
+    for _,role in ipairs({
+        {'战士','zhanshi','heavy-armor'},
+        {'法师','fashi','discharge-defense-equipment'},
+        {'建造者','builder','construction-robot'}
+    }) do
+        local key='tianfu.zhiye_'..role[2]
+        local card=Ui.card(roles,role[2],width)
+        local row=card.add{type='flow',direction='horizontal'}
+        row.style.vertical_align='center'
+        row.style.horizontal_spacing=12
+        local art=row.add{type='sprite',sprite='item/'..role[3],tooltip={key..'_tip'}}
+        art.style.size=48
+        local title=Ui.heading(row,{key})
+        title.style.font='heading-1'
+        local details=card.add{type='label',caption={'tianfu.ui_'..role[2]},tooltip={key..'_tip'}}
+        details.style.single_line=false
+        details.style.width=width-20
+        details.style.minimal_height=82
+        details.style.font_color=Ui.text
+        local choose=Ui.button(card.add{type='button',name='zhiye_'..role[1],tags={role_choice=true},
+            tooltip={key..'_tip'},caption={'tianfu.ui_choose',{key}}},Ui.title)
+        choose.style.width=width-20
+    end
+    Ui.button(frame.add{type='button',name='zhiye_随机',caption={'tianfu.random'}}).style.width=126
 end
 
--- tier: 品质档位 'low'(默认) / 'mid' / 'high'，仅透传给候选卡片 roll，不落 global。
--- 只有商店"中级/高级购买天赋"会传 mid/high；其余调用(进游戏/选职业/重开)不传→默认 low。
--- is_refresh: 天赋刷新按钮的重抽标记；true 时不重置刷新计数（递增价继续），并在暂存表读档位
--- 天赋抽选核心：必须先选职业（未选则弹职业界面）；品质档位（low/mid/high）贯穿刷新（重抽保持同档）；
--- 非刷新入口一律清零刷新次数＝递增价回到首刷价（this.xuanze 闸防重复弹窗）。
 local function choise_skill(player, tier, is_refresh)
     local this = TPT.get()
     -- 获取main_table
@@ -242,12 +236,14 @@ local function choise_skill(player, tier, is_refresh)
 
     local frame = player.gui.screen.add {
         type = 'frame',
-        caption = { 'tianfu.choise_skill' },
+
         name = '选择你的天赋',
         direction = 'vertical'
     }
     frame.force_auto_center()
 
+    Ui.strip(frame,{'tianfu.choise_skill'})
+    local width = Ui.fit(player,5,214)
     local unique_skills = Selection.choose(player, main_table, this.all_skill, tianfu_categories, random_k)
     -- 使用唯一的技能列表创建卡片式天赋选择界面
     -- 横向5张卡片，每张从上到下：天赋名称、物品图标(点击即选取)、天赋介绍
@@ -267,17 +263,7 @@ local function choise_skill(player, tier, is_refresh)
         local q_color_ui = {r = q_color.r / 255, g = q_color.g / 255, b = q_color.b / 255}
 
         -- vertically_stretchable=true 让卡片等高，配合底部按钮对齐
-        local card = cards_flow.add({
-            type = 'frame',
-            name = 'card_' .. skill_name,
-            direction = 'vertical'
-        })
-        card.style.minimal_width = 160
-        card.style.maximal_width = 160
-        card.style.padding = 8
-        card.style.vertically_stretchable = true
-
-        -- 1. 天赋名称（居中、字号、颜色按品质变化）
+        local card = Ui.card(cards_flow, 'card_'..skill_name, width)
         local name_flow = card.add({
             type = 'flow',
             direction = 'horizontal'
@@ -291,9 +277,9 @@ local function choise_skill(player, tier, is_refresh)
             caption = { 'tianfu.' .. skill_name }
         })
         name_label.style.font = 'heading-1'
-        name_label.style.font_color = q_color_ui
+        name_label.style.font_color = Ui.text
         name_label.style.single_line = false
-        name_label.style.maximal_width = 140
+        name_label.style.maximal_width = width-20
 
         -- 2. 天赋品质（标题下方，颜色与品质一致）
         local quality_flow = card.add({
@@ -363,8 +349,14 @@ local function choise_skill(player, tier, is_refresh)
         })
         desc_label.style.font = 'default'
         desc_label.style.single_line = false
-        desc_label.style.maximal_width = 140
-        desc_label.style.horizontal_align = 'center'
+        desc_label.style.width = width-20
+        desc_label.style.horizontal_align = 'left'
+        desc_label.style.font_color = Ui.text
+        desc_flow.style.minimal_height = 136
+        local choose = Ui.button(card.add{type='button',name=skill_name,
+            caption={'tianfu.ui_learn',{'tianfu.'..skill_name}},
+            tags={tianfu_card=true,quality=q_idx},mouse_button_filter={'left'}},Ui.title)
+        choose.style.width = width-20
 
     end
 
@@ -377,7 +369,12 @@ local function choise_skill(player, tier, is_refresh)
         direction = 'horizontal'
     })
     refresh_flow.style.horizontally_stretchable = true
-    refresh_flow.style.horizontal_align = 'right'
+    refresh_flow.style.vertical_align = 'center'
+    Ui.heading(refresh_flow,{'tianfu.ui_draft'})
+    refresh_flow.add{type='empty-widget'}.style.horizontally_stretchable = true
+    local coins = player.get_item_count('coin')
+    local balance = Ui.heading(refresh_flow,{'tianfu.ui_coins',coins})
+    balance.style.font_color = coins < refresh_cost and Ui.muted or Ui.good
     refresh_flow.style.top_padding = 8
     local refresh_btn = refresh_flow.add({
         type = 'button',
@@ -387,9 +384,9 @@ local function choise_skill(player, tier, is_refresh)
         tags = { tianfu_refresh = true },
         mouse_button_filter = { 'left' }
     })
-    refresh_btn.style.font = 'heading-2'
+    Ui.button(refresh_btn)
     refresh_btn.style.minimal_width = 220
-    refresh_btn.style.minimal_height = 40
+    refresh_btn.style.height = 34
 
     if not main_table.tianfu_count[player.index] then
         main_table.tianfu_count[player.index] = 0
@@ -442,7 +439,8 @@ local function on_gui_click(event)
         main_table.tianfu_enabled[player.index] = {}
     end
     -- 处理职业选择按钮点击
-    if event.element.parent.name == 'choise_zhiye_frame' then
+    local roles = player.gui.screen.choise_zhiye_frame
+    if roles and (event.element.parent == roles or event.element.tags.role_choice) then
         local element_name = event.element.name
         -- 提取职业名称（去掉前缀"zhiye_"）
         local zhiye_name = string.sub(element_name, 7) -- 从第7个字符开始，去掉"zhiye_"
@@ -461,7 +459,7 @@ local function on_gui_click(event)
         game.print({ 'tianfu.choise_zhiye_msg', player.name, zhiye_name })
 
         -- 销毁职业选择界面
-        event.element.parent.destroy()
+        roles.destroy()
 
         -- 重置选择状态，然后调用天赋选择函数
         this.xuanze[player.index] = 0
@@ -536,6 +534,11 @@ local function on_gui_click(event)
     end
 
     TPT.grant_execution_indexes(player, skill_name)
+    local guide = player.gui.left.comfy_panel
+    if guide and guide.tags.after_draft then
+        guide.tags = {}
+        guide.visible = true
+    end
     local tianfu_frame = player.gui.screen['选择你的天赋']
     if tianfu_frame and tianfu_frame.valid then
         tianfu_frame.destroy()
@@ -1206,8 +1209,20 @@ local function on_entity_damaged(event)
 
     if entity.name ~= 'character' then return end
     local player = entity.player
-    if not player or player.force.name ~= 'player' then return end
-    local learned, q_table = player_skills(WPT.get(), player)
+    if not player then return end
+    local map = WPT.get()
+    local run = map.dungeons and map.dungeons[player.index]
+    -- Only the temporary character in this instance inherits the purchased resistance.
+    if run and run.active and run.instance_type == 'potato_survival' and run.new_character == entity then
+        local stats = run.module_data and run.module_data.stats
+        local armor = stats and stats.armor or 0
+        if armor > 0 and event.damage_type.name == 'physical' and event.final_damage_amount > 0 then
+            entity.health = math.min(entity.max_health, entity.health + event.final_damage_amount * math.min(8, armor) / 10)
+        end
+        return
+    end
+    if player.force.name ~= 'player' then return end
+    local learned, q_table = player_skills(map, player)
     if learned.yinxuejian == true or learned.hushenfu == true then
         apply_shields(entity, player, learned, event.final_damage_amount)
     end

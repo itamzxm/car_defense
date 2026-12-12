@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 -- maps/amap/instance/modules/farm.lua
 -- 农场小馆玩法模块（GUI 逻辑 + surface 装饰）
 --
@@ -254,6 +255,7 @@ local function create_main_gui(player, data)
         caption = {'amap.instance_farm_name'},
         direction = 'vertical'
     })
+    frame.style.padding = 12
     frame.force_auto_center()
     frame.style.minimal_width = FARM_COLS * CELL_W + 40
     frame.style.maximal_width = FARM_COLS * CELL_W + 80
@@ -265,7 +267,7 @@ local function create_main_gui(player, data)
         caption = ''
     })
     status.style.font = 'default-bold'
-    status.style.font_color = {1, 0.84, 0}
+    status.style.font_color = Ui.title
 
     -- 种子商店（4 种作物购买按钮）
     local shop = frame.add({
@@ -345,7 +347,7 @@ local function create_main_gui(player, data)
         caption = {'amap.farm_hint'}
     })
     hint.style.font = 'default'
-    hint.style.font_color = {0.7, 0.7, 0.7}
+    hint.style.font_color = Ui.muted
     hint.style.single_line = false
     hint.style.maximal_width = FARM_COLS * CELL_W + 40
 

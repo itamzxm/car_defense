@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 -- maps/amap/instance/modules/minesweeper.lua
 -- 扫雷玩法模块
 --
@@ -350,7 +351,7 @@ function M.on_enter(player, data, difficulty)
             name = GUI_MINES_LEFT,
             caption = ''
         })
-        label.style.font_color = {1, 0.3, 0.3}
+        label.style.font_color = Ui.danger
         label.style.font = 'default-bold'
     end
 

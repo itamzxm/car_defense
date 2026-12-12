@@ -1,4 +1,5 @@
-﻿local Server = require 'utils.server'
+﻿local Ui = require 'utils.gui_theme'
+local Server = require 'utils.server'
 local Event = require 'utils.event'
 local ComfyGui = require 'comfy_panel.main'
 local Color = require 'utils.color_presets'
@@ -39,7 +40,8 @@ local function create_label(player)
         }
     )
     local style = label.style
-    style.font = 'default-game'
+    style.font = 'default-bold'
+    style.font_color = Ui.muted
     return label
 end
 

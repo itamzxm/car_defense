@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 --[[
 Hello there!
 
@@ -587,7 +588,7 @@ local function player_list_show(data)
             caption = v
         }
         header_label.style.font = 'default-bold'
-        header_label.style.font_color = {r = 0.98, g = 0.66, b = 0.22}
+        header_label.style.font_color = Ui.title
     end
 
     -- special style on first header

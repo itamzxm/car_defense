@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 -- maps/amap/instance/modules/rhythm.lua
 -- 节奏大师玩法模块
 --
@@ -105,6 +106,7 @@ local function create_main_gui(player, md)
         caption = {'amap.rhythm_title'},
         direction = 'vertical'
     })
+    frame.style.padding = 12
     frame.force_auto_center()
 
     -- 信息行
@@ -114,7 +116,7 @@ local function create_main_gui(player, md)
         caption = ''
     })
     info.style.font = 'default-bold'
-    info.style.font_color = {1, 0.85, 0}
+    info.style.font_color = Ui.title
 
     -- 轨道表（4 列）
     local tracks = frame.add({
@@ -180,7 +182,7 @@ local function create_main_gui(player, md)
         caption = {'amap.rhythm_hint'}
     })
     hint.style.font = 'default'
-    hint.style.font_color = {0.7, 0.7, 0.7}
+    hint.style.font_color = Ui.muted
 end
 
 -- 更新轨道显示：把音符按其当前行重绘

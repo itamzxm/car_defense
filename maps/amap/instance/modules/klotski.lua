@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 -- maps/amap/instance/modules/klotski.lua
 -- 华容道玩法模块（v2）
 --
@@ -288,7 +289,7 @@ local function create_main_gui(player, data)
         caption = ''
     })
     progress.style.font = 'default-bold'
-    progress.style.font_color = {1, 0.84, 0}
+    progress.style.font_color = Ui.title
 
     -- 已选中提示
     local selected_label = frame.add({
@@ -374,15 +375,15 @@ local function refresh_main_gui(player, data)
             if block then
                 local display_name = BLOCK_DISPLAY[block.name] or '?'
                 sel_label.caption = {'amap.klotski_selected', display_name}
-                sel_label.style.font_color = {1, 0.84, 0}
+                sel_label.style.font_color = Ui.title
             else
                 md.selected_block_id = nil
                 sel_label.caption = {'amap.klotski_no_selection'}
-                sel_label.style.font_color = {0.7, 0.7, 0.7}
+                sel_label.style.font_color = Ui.muted
             end
         else
             sel_label.caption = {'amap.klotski_no_selection'}
-            sel_label.style.font_color = {0.7, 0.7, 0.7}
+            sel_label.style.font_color = Ui.muted
         end
     end
 

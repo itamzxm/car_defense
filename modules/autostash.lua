@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 -- 一键整理背包：把背包物品按「同类→空箱→同类别→混箱」次序塞进附近箱子（mewmew 件，gerkiz 改）。
 -- 加载位置：maps/amap/main.lua require。
 -- 机制：
@@ -561,7 +562,7 @@ local function create_gui_button(player)
                 tooltip = tooltip
             }
         )
-        b.style.font_color = {r = 0.11, g = 0.8, b = 0.44}
+        b.style.font_color = Ui.good
         b.style.font = 'heading-1'
         b.style.minimal_height = 40
         b.style.maximal_width = 40

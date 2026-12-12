@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 --[[
 Comfy Panel
 
@@ -205,7 +206,7 @@ local function main_frame(player)
     -- tab 创建（三准入分支共用）：标题走 tab_caption locale 映射；内容框名＝tab 模块名
     local function add_tab(name)
         local tab = tabbed_pane.add({type = 'tab', caption = tab_caption(name), name = 'tab_' .. name})
-        local name_frame = tabbed_pane.add({type = 'frame', name = name, direction = 'vertical'})
+        local name_frame = tabbed_pane.add({type = 'frame', name = name, direction = 'vertical',style=Ui.inset})
         name_frame.style.minimal_height = 480
         name_frame.style.maximal_height = 480
         name_frame.style.minimal_width = 800
@@ -288,6 +289,7 @@ local function on_gui_click(event)
         end
         player.gui.left.comfy_panel.destroy()
         Public.comfy_panel_restore_left_gui(player)
+        Public.comfy_panel_restore_screen_gui(player)
         return
     end
 

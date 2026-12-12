@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 -- maps/amap/instance/modules/sudoku.lua
 -- 数独玩法模块
 --
@@ -426,7 +427,7 @@ local function create_main_gui(player, data)
         caption = ''
     })
     progress.style.font = 'default-bold'
-    progress.style.font_color = {1, 0.84, 0}
+    progress.style.font_color = Ui.title
 
     -- 数独网格（用 table 元素，column_count = grid_size 让按钮自动按行排列）
     local grid_table = frame.add({

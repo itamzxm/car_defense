@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 -- 投票系统（comfy 上游移植件，深改前对照上游 comfy 同名模块；本图沿用自有 Gui 事件体系）。
 -- 职责：顶栏 speaker 按钮进出投票框、浏览/创建/编辑投票、到期检测广播、Discord 推送。
 -- 加载位置：control.lua、utils/top_button_order.lua（读 Class.main_button_name 排序顶栏）。
@@ -254,7 +255,7 @@ local function redraw_poll_viewer_content(data)
     question_label.style.minimal_height = 32
     question_label.style.single_line = false
     question_label.style.font = 'heading-2'
-    question_label.style.font_color = {r = 0.98, g = 0.66, b = 0.22}
+    question_label.style.font_color = Ui.title
     question_label.style.top_padding = 4
     question_label.style.left_padding = 4
     question_label.style.right_padding = 4

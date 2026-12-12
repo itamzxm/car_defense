@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 -- maps/amap/instance/modules/potato_survival.lua
 -- 土豆兄弟 (Brotato-like) 波次生存 + 商店升级系统
 --
@@ -336,8 +337,6 @@ local function apply_all_stats(player, md)
         -- 生命值
         char.character_health_bonus = (stats.vitality or 0) * 30
         -- 护甲 (物理抗性)
-        local armor_pct = math.min(80, (stats.armor or 0) * 10)
-        char.set_resistance(defines.resistance_type.physical, {decrease = 0, percent = armor_pct})
     end
 end
 
@@ -408,11 +407,7 @@ local function apply_upgrade(player, md, upgrade_def)
         player.force.set_gun_speed_modifier(cat, stats.attack_speed * 0.15)
     elseif id == 'armor' then
         stats.armor = (stats.armor or 0) + 1
-        local char = player.character
-        if char and char.valid then
-            local armor_pct = math.min(80, stats.armor * 10)
-            char.set_resistance(defines.resistance_type.physical, {decrease = 0, percent = armor_pct})
-        end
+        -- Physical mitigation is applied by the existing character damage handler.
     elseif id == 'lifesteal' then
         stats.lifesteal = (stats.lifesteal or 0) + 1
     elseif id == 'regen' then
@@ -505,6 +500,14 @@ local function build_shop_cards(md)
     return cards
 end
 
+-- 隐藏商店
+local function hide_shop(player)
+    local screen = player.gui.screen
+    if screen[SHOP_FRAME] then
+        screen[SHOP_FRAME].destroy()
+    end
+end
+
 -- 显示商店
 local function show_shop(player, md)
     hide_shop(player)
@@ -517,7 +520,7 @@ local function show_shop(player, md)
         direction = 'vertical',
         caption = {'amap.potato_shop_title', md.current_wave, md.wave_count}
     })
-    frame.location = {x = 150, y = 80}
+    frame.auto_center = true
 
     -- 卡片横向排列
     local cards_flow = frame.add({
@@ -528,16 +531,10 @@ local function show_shop(player, md)
 
     for i, card in ipairs(md.shop_cards) do
         local upg = card.upgrade
-        local card_frame = cards_flow.add({
-            type = 'frame',
-            name = 'dungeon_module_ps_card_' .. i,
-            direction = 'vertical'
-        })
-        card_frame.style.minimal_width = 160
-        card_frame.style.minimal_height = 180
-        card_frame.style.padding = 6
+        local card_frame = Ui.card(cards_flow, 'dungeon_module_ps_card_' .. i, 210)
+        card_frame.style.minimal_height = 200
+        card_frame.style.horizontal_align = 'center'
 
-        -- 图标
         local sprite_btn = card_frame.add({
             type = 'sprite-button',
             name = 'dungeon_module_ps_sprite_' .. i,
@@ -553,12 +550,15 @@ local function show_shop(player, md)
             name = 'dungeon_module_ps_name_' .. i,
             caption = {upg.name_key},
             tooltip = {upg.desc_key}
-        }).style.font_color = {0.85, 0.85, 0.3}
-        card_frame.add({
+        }).style.font_color = Ui.title
+        local desc = card_frame.add({
             type = 'label',
             name = 'dungeon_module_ps_desc_' .. i,
             caption = {upg.desc_key}
-        }).style.single_line = false
+        })
+        desc.style.single_line = false
+        desc.style.maximal_width = 186
+        card_frame.add{type="empty-widget"}.style.vertically_stretchable = true
 
         -- 价格
         local cur_lv = md.stats[upg.id] or 0
@@ -567,7 +567,7 @@ local function show_shop(player, md)
             type = 'label',
             name = 'dungeon_module_ps_price_' .. i,
             caption = {'amap.potato_shop_price', card.cost, lv_text}
-        }).style.font_color = {1, 0.85, 0.3}
+        }).style.font_color = Ui.active
 
         -- 购买按钮
         local buy_btn = card_frame.add({
@@ -576,8 +576,7 @@ local function show_shop(player, md)
             caption = {'amap.potato_shop_buy'},
             enabled = md.coins >= card.cost
         })
-        buy_btn.style.font = 'default-bold'
-        buy_btn.style.font_color = {0.22, 0.28, 0.78}
+        Ui.button(buy_btn, Ui.good).style.width = 178
         if md.coins < card.cost then
             buy_btn.style.font_color = {0.5, 0.5, 0.5}
         end
@@ -596,17 +595,8 @@ local function show_shop(player, md)
         name = 'dungeon_module_ps_next',
         caption = {'amap.potato_shop_next'}
     })
-    next_btn.style.font = 'default-bold'
-    next_btn.style.font_color = {0.78, 0.08, 0.08}
+    Ui.button(next_btn, Ui.title)
     next_btn.style.minimal_width = 200
-end
-
--- 隐藏商店
-local function hide_shop(player)
-    local screen = player.gui.screen
-    if screen[SHOP_FRAME] then
-        screen[SHOP_FRAME].destroy()
-    end
 end
 
 -- 商店购买处理

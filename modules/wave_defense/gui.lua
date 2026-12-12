@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 local WD = require 'modules.wave_defense.table'
 local diff=require 'maps.amap.diff'
 local Gui = require 'utils.gui'
@@ -16,23 +17,22 @@ local function create_gui(player)
     frame.style.maximal_height = 40
 
     local label = frame.add({type = 'label', caption = ' ', name = 'label'})
-    label.style.font_color = {r = 0.88, g = 0.88, b = 0.88}
     label.style.font = 'default-bold'
-    label.style.font_color = {r = 0.33, g = 0.66, b = 0.9}
+    label.style.font_color = Ui.title
 
     local wave_number_label = frame.add({type = 'label', caption = ' ', name = 'wave_number'})
-    wave_number_label.style.font_color = {r = 0.88, g = 0.88, b = 0.88}
     wave_number_label.style.font = 'default-bold'
     wave_number_label.style.right_padding = 4
-    wave_number_label.style.font_color = {r = 0.33, g = 0.66, b = 0.9}
+    wave_number_label.style.font_color = Ui.text
 
     local progressbar = frame.add({type = 'progressbar', name = 'progressbar', value = 0})
-    progressbar.style = 'achievement_progressbar'
     progressbar.style.minimal_width = 96
     progressbar.style.maximal_width = 96
     progressbar.style.padding = -1
     progressbar.style.top_padding = 1
-    progressbar.style.height = 20
+    progressbar.style.height = 12
+    progressbar.style.color = Ui.info
+    frame.style.vertical_align = 'center'
 
     local line = frame.add({type = 'line', direction = 'vertical'})
     line.style.left_padding = 4
@@ -41,13 +41,13 @@ local function create_gui(player)
     local threat_label = frame.add({type = 'label', caption = ' ', name = 'threat', tooltip = {'wave_defense.tooltip_1'}})
     threat_label.style.font = 'default-bold'
     threat_label.style.left_padding = 4
-    threat_label.style.font_color = {r = 150, g = 0, b = 255}
+    threat_label.style.font_color = Ui.title
 
     local threat_value_label = frame.add({type = 'label', caption = ' ', name = 'threat_value', tooltip = {'wave_defense.tooltip_1'}})
     threat_value_label.style.font = 'default-bold'
     threat_value_label.style.right_padding = 1
     threat_value_label.style.minimal_width = 10
-    threat_value_label.style.font_color = {r = 150, g = 0, b = 255}
+    threat_value_label.style.font_color = Ui.active
 
     local threat_gains_label = frame.add({type = 'label', caption = ' ', name = 'threat_gains', tooltip = {'wave_defense.tooltip_2'}})
     threat_gains_label.style.font = 'default'
@@ -108,7 +108,8 @@ local function update_gui(player, snapshot)
     gui.wave_number.caption = wave_number
     if wave_number == 0 then
         gui.label.caption = {'wave_defense.gui_1'}
-        gui.wave_number.caption = math.floor((next_wave - game.tick) / 60) + 1
+        local seconds = math.max(0,math.ceil((next_wave-game.tick)/60))
+        gui.wave_number.caption = string.format('%02d:%02d',math.floor(seconds/60),seconds%60)
     end
 
 
@@ -123,6 +124,9 @@ local function update_gui(player, snapshot)
         end
     end
     gui.progressbar.value = value
+    local remaining = math.max(0,math.ceil((next_wave-game.tick)/60))
+    gui.progressbar.style.color = remaining <= 10 and Ui.active or Ui.info
+    gui.progressbar.tooltip = {'wave_defense.next_time',math.floor(remaining/60),string.format('%02d',remaining%60)}
 
     gui.threat.caption = {'wave_defense.gui_3'}
     local threat_tooltip = {

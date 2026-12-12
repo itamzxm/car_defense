@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 local Event = require 'utils.event'
 local Gui = require 'utils.gui'
 local WPT = require 'maps.amap.table'
@@ -36,7 +37,7 @@ local function create_main_button(event)
         caption = {'amap.next_map'}
     })
     -- 浅灰白字
-    b.style.font_color = {165, 165, 165}
+    b.style.font_color = Ui.muted
     -- 左右留 4px 空隙
     b.style.left_padding = 4
     b.style.right_padding = 4
@@ -56,7 +57,7 @@ local function updata_gui(player)
         -- 已投票：显示当前领先的地图
         -- Tooltip 提示下一张地图
         -- 已投票：浅灰白字
-        button.style.font_color = {165, 165, 165}
+        button.style.font_color = Ui.muted
         if WPT.vote_map_number ~= nil then
             button.caption = {'amap.world_name_' .. WPT.vote_map_number}
             button.tooltip = {'', {'amap.next_map'}, ': ', {'amap.world_name_' .. WPT.vote_map_number}}
@@ -68,7 +69,7 @@ local function updata_gui(player)
         -- 未投票：按钮显示投票下一张地图（默认文案）
         button.caption = {'amap.next_map'}
         button.tooltip = {'amap.vote_tooltip'}
-        button.style.font_color = {165, 165, 165}
+        button.style.font_color = Ui.muted
     end
 end
 
@@ -87,7 +88,10 @@ local function gui_open(player)
         caption = {'amap.next_map'},
         direction = 'vertical'
     }
-    frame.location = {x = 255, y = 80}
+    frame.auto_center = true
+    local choices = frame.add{type='table', name='world_grid', column_count=3}
+    choices.style.horizontal_spacing = 6
+    choices.style.vertical_spacing = 6
 
     -- 添加投票选项
     -- World 框架优先：动态查询所有已注册世界；fallback：硬编码列表
@@ -111,20 +115,18 @@ local function gui_open(player)
         -- caption 格式示例: "世界1 (3)"
         local button_caption = {'', {'amap.world_name_' .. i}, {'amap.vote_count', count}}
 
-        local button = frame.add {
+        local button = choices.add {
             type = 'button',
             name = map_key, -- 按钮名称直接使用地图ID字符串
             caption = button_caption,
             tooltip = {'amap.world_name_info_' .. i}
         }
-        button.style.minimal_width = 150
-        button.style.minimal_height = 30
-        button.style.font = 'default-bold'
+        Ui.button(button).style.size = {218, 36}
         button.style.padding = 3
         
         -- 玩家当前选的这张高亮显示
         if WPT.vote_count[player.name] == map_key then
-            button.style.font_color = {0, 255, 0} -- 绿色代表已选
+            button.style.font_color = Ui.good
         end
     end
     
@@ -134,7 +136,7 @@ local function gui_open(player)
         name = 'close_poll_frame',
         caption = {'amap.vote_close'}
     }
-    close_btn.style.minimal_width = 150
+    Ui.button(close_btn, Ui.muted).style.horizontally_stretchable = true
 end
 
 -- 处理界面点击事件的函数
@@ -150,7 +152,9 @@ local function on_gui_click(event)
     end
 
     if not event.element.parent or not event.element.parent.valid then return end
-    if event.element.parent.name ~= main_frame_name then return end
+    local parent = event.element.parent
+    if parent.name == 'world_grid' then parent = parent.parent end
+    if not parent or parent.name ~= main_frame_name then return end
 
     local WPT = WPT.get()
     local choise = event.element.name -- 获取点击的地图ID (字符串)

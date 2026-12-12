@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 -- GUI 框架本体：按元素名分发 GUI 事件＋元素数据背包（set_data/get_data）＋顶栏按钮折叠系统。
 -- 加载位置：30 文件 require 'utils.gui'（rpg、wave_defense、comfy_panel、ic 等一切有界面的模块）。
 -- 机制要点：
@@ -80,7 +81,7 @@ local CONST_TOGGLE_BUTTON = Gui.uid_name()
 -- 内置 frame_button（深色 frame 底 40x40）+ 覆盖：浅灰字 heading-2、padding -2
 -- 各模块创建按钮后的后置样式覆盖（font_color/font/padding）优先于本默认值
 local STYLE_TOP_BUTTON = {
-    font_color = {165, 165, 165},
+    font_color = Ui.muted,
     font = 'heading-2',
     minimal_height = 40,
     maximal_height = 40,

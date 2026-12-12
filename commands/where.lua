@@ -121,8 +121,9 @@ local function create_mini_camera_gui(player, caption, position, surface)
             surface_index = surface
         }
     )
-    camera.style.minimal_width = 740
-    camera.style.minimal_height = 580
+    frame.style.padding = 8
+    camera.style.width = math.min(740, math.floor(player.display_resolution.width / player.display_scale) - 64)
+    camera.style.height = math.min(580, math.floor(player.display_resolution.height / player.display_scale) - 120)
     local player_data = create_player_data(player)
     player_data.camera_frame = camera
 end

@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 -- this script adds a group button to create groups for your players --
 -- Groups tab：玩家自建群组（加入/退出/删除）＋聊天 tag 同步。
 -- 加载位置：control.lua require（唯一）。
@@ -53,7 +54,7 @@ local function build_group_gui(data)
     }
     for _, h in pairs(headings) do
         local l = t.add({type = 'label', caption = h[1]})
-        l.style.font_color = {r = 0.98, g = 0.66, b = 0.22}
+        l.style.font_color = Ui.title
         l.style.font = 'default-listbox'
         l.style.top_padding = 6
         l.style.minimal_height = 40

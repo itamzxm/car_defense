@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 ----------------------------------------------------------------
 -- 神奇木箱子系统
 -- 木箱子放置 → 选择物品 → 每分钟生产该物品
@@ -267,13 +268,15 @@ function Public.show_selection_gui(player, chest_entity)
         caption = {'magic_wood.select_item_title'}, direction = 'vertical'
     }
     frame.auto_center = true
-    frame.add {type = 'label', caption = {'magic_wood.select_item_prompt'}}
+    frame.style.padding = 12
+    Ui.heading(frame, {'magic_wood.select_item_prompt'})
 
     local scroll = frame.add {
         type = 'scroll-pane', horizontal_scroll_policy = 'never', vertical_scroll_policy = 'auto'
     }
     scroll.style.maximal_height = 500
     scroll.style.maximal_width = 640
+    scroll.style.padding = 6
 
     local tbl = scroll.add {type = 'table', column_count = 5}
     tbl.style.horizontal_spacing = 8
@@ -314,11 +317,12 @@ function Public.show_upgrade_gui(player, chest_entity)
         caption = {'magic_wood.upgrade_title', chest_data.level}, direction = 'vertical'
     }
     frame.auto_center = true
+    frame.style.padding = 12
 
     -- 箱子信息
     local info = frame.add {type = 'flow', direction = 'vertical'}
     info.style.horizontal_align = 'center'
-    info.add {type = 'label', caption = {'magic_wood.section_chest_info'}}
+    Ui.heading(info, {'magic_wood.section_chest_info'})
 
     frame.add {type = 'label', caption = {'magic_wood.current_level', chest_data.level}}
     frame.add {type = 'label', caption = {'magic_wood.total_value', chest_data.total_value}}
@@ -348,9 +352,9 @@ function Public.show_upgrade_gui(player, chest_entity)
         -- 连 1K 升级都会超上限 → 已达上限
         upg_flow.add {type = 'label', caption = {'magic_wood.max_value_reached', MAX_TOTAL_VALUE}}
     else
-        upg_flow.add {type = 'button', name = BTN_UPGRADE_1K,  caption = {'magic_wood.upgrade_button', 200, 1000}}
+        Ui.button(upg_flow.add {type = 'button', name = BTN_UPGRADE_1K,  caption = {'magic_wood.upgrade_button', 200, 1000}}, Ui.active)
         if can_upgrade_10k then
-            upg_flow.add {type = 'button', name = BTN_UPGRADE_10K, caption = {'magic_wood.upgrade_button', 2000, 10000}}
+            Ui.button(upg_flow.add {type = 'button', name = BTN_UPGRADE_10K, caption = {'magic_wood.upgrade_button', 2000, 10000}}, Ui.active)
         end
     end
 
@@ -359,7 +363,7 @@ function Public.show_upgrade_gui(player, chest_entity)
     -- 投资信息
     local inv_flow = frame.add {type = 'flow', direction = 'vertical'}
     inv_flow.style.horizontal_align = 'center'
-    inv_flow.add {type = 'label', caption = {'magic_wood.section_investment_info'}}
+    Ui.heading(inv_flow, {'magic_wood.section_investment_info'})
 
     local gi = (this.mw_global_investments and this.mw_global_investments[pi]) or 0
     frame.add {type = 'label', caption = {'magic_wood.global_investment', gi}}
@@ -367,9 +371,9 @@ function Public.show_upgrade_gui(player, chest_entity)
     frame.add {type = 'label', caption = {'magic_wood.investment_roi'}}
 
     frame.add {type = 'line'}
-    frame.add {type = 'button', name = BTN_OPEN_INV, caption = {'magic_wood.open_chest_inventory'}}
+    Ui.button(frame.add {type = 'button', name = BTN_OPEN_INV, caption = {'magic_wood.open_chest_inventory'}}, Ui.text).style.horizontally_stretchable = true
     frame.add {type = 'line'}
-    frame.add {type = 'button', name = BTN_CLOSE,    caption = {'magic_wood.close_gui'}}
+    Ui.button(frame.add {type = 'button', name = BTN_CLOSE,    caption = {'magic_wood.close_gui'}}, Ui.text).style.horizontally_stretchable = true
 
     player.opened = frame
 end

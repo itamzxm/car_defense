@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 -- gui.lua —— 天赋主面板 GUI：顶栏主按钮＋天赋页签（职业/技能升级/冷却/其他玩家/世界加成/天赋分类）＋天赋开关与删除，
 -- 兼管局外商店顶栏入口；局末结算屏的「知道了」点击也借本文件 on_gui_click 分发（不新增订阅）。
 -- 加载位置：require 'maps.amap.gui'＝amap/main.lua 主装载序列（副作用 require）。
@@ -70,13 +71,13 @@ local CONST = {
     
     -- 颜色定义
     COLORS = {
-        GREEN = {0, 255, 0},
-        GREY = {175, 175, 175},
-        CYAN = {0, 175, 175},
-        YELLOW = {255, 255, 0},
-        WHITE = {0.88, 0.88, 0.88},
-        RED = {255, 0, 0},
-        ORANGE = {255, 165, 0},
+        GREEN = Ui.good,
+        GREY = Ui.muted,
+        CYAN = Ui.info,
+        YELLOW = Ui.title,
+        WHITE = Ui.text,
+        RED = Ui.danger,
+        ORANGE = Ui.active,
         BLACK = {0, 0, 0}
     },
     
@@ -224,7 +225,7 @@ local function create_button(player)
         caption = {'amap.talent'}
     })
     -- 默认浅灰白字，可学天赋时变绿（update_tianfu_button）
-    talent_button.style.font_color = {165, 165, 165}
+    talent_button.style.font_color = Ui.muted
     -- 文字按钮宽度自适应内容；左右留 4px 空隙（默认继承 button 的 8px，收窄到 4px）
     talent_button.style.left_padding = 4
     talent_button.style.right_padding = 4
@@ -237,7 +238,7 @@ local function create_button(player)
         tooltip = {'amap.game_coin_entry_tip'}
     })
     -- 与天赋按钮同款：浅灰字＋左右 4px 留白
-    shop_button.style.font_color = {165, 165, 165}
+    shop_button.style.font_color = Ui.muted
     shop_button.style.left_padding = 4
     shop_button.style.right_padding = 4
 end
@@ -269,6 +270,7 @@ local function create_main_frame(player)
     })
     frame.location = {x = 1, y = 40}
     -- 高度 40，与顶栏按钮（mod_gui_button 40 高）对齐
+    frame.style.vertical_align = "center"
     frame.style.minimal_height = 40
     frame.style.maximal_height = 40
 
@@ -315,7 +317,7 @@ local function update_tianfu_button(player, flow)
         clear_tianfu_cache(player)
     else
         -- 默认浅灰白字
-        button.style.font_color = {165, 165, 165}
+        button.style.font_color = Ui.muted
     end
 end
 
@@ -350,8 +352,7 @@ local function draw_talent_tab(player, frame)
         caption = {'amap.talent_enable_all'},
         tooltip = {'amap.talent_enable_all_tip'}
     })
-    btn_enable_all.style.minimal_width = 110
-    btn_enable_all.style.font_color = CONST.COLORS.BLACK
+    Ui.button(btn_enable_all,Ui.good).style.width = 130
 
     local btn_disable_all = btn_flow.add({
         type = "button",
@@ -359,8 +360,7 @@ local function draw_talent_tab(player, frame)
         caption = {'amap.talent_disable_all'},
         tooltip = {'amap.talent_disable_all_tip'}
     })
-    btn_disable_all.style.minimal_width = 110
-    btn_disable_all.style.font_color = CONST.COLORS.BLACK
+    Ui.button(btn_disable_all).style.width = 130
 
     local scroll = frame.add({
         type = "scroll-pane", 
@@ -376,6 +376,7 @@ local function draw_talent_tab(player, frame)
             type = "flow", 
             direction = 'horizontal'
         })
+        flow.style.vertical_align = 'center'
         flow.style.maximal_width = 510
         
         -- 天赋名称（天赋品质系统：按品质染色）
@@ -446,10 +447,8 @@ local function draw_talent_tab(player, frame)
             caption = {'amap.delete_talent'},
             tooltip = {'amap.delete_talent_tip'}
         })
-        delete_button.style.minimal_width = 55
-        delete_button.style.maximal_width = 55
-        delete_button.style.minimal_height = 30
-        delete_button.style.font_color = CONST.COLORS.BLACK
+        Ui.button(delete_button, Ui.danger).style.width = 55
+        delete_button.style.left_margin = 6
     end
 end
 
@@ -1243,6 +1242,7 @@ local function tianfu_gui(player)
         direction = "vertical"
     })
     main_frame.style.width = 550
+    main_frame.style.padding = 8
 
     -- 创建标签页容器
     local tabbed_pane = main_frame.add({
@@ -1261,6 +1261,8 @@ local function tianfu_gui(player)
         name = CONST.CONTENT_OCCUPATION_COOLDOWN, 
         direction = "vertical"
     })
+    content1.style = Ui.inset
+    content1.style.padding = 8
     content1.style.height = 450
     content1.style.minimal_width = 510
     tabbed_pane.add_tab(tab1, content1)
@@ -1303,6 +1305,8 @@ local function tianfu_gui(player)
         name = CONST.CONTENT_SKILL_UPGRADE, 
         direction = "vertical"
     })
+    content2.style = Ui.inset
+    content2.style.padding = 8
     content2.style.height = 450
     content2.style.minimal_width = 510
     tabbed_pane.add_tab(tab2, content2)
@@ -1326,6 +1330,8 @@ local function tianfu_gui(player)
         name = CONST.CONTENT_OTHER_PLAYERS, 
         direction = "vertical"
     })
+    content3.style = Ui.inset
+    content3.style.padding = 8
     content3.style.height = 450
     content3.style.minimal_width = 510
     tabbed_pane.add_tab(tab3, content3)
@@ -1343,6 +1349,8 @@ local function tianfu_gui(player)
         name = CONST.CONTENT_WORLD_BONUS, 
         direction = "vertical"
     })
+    content4.style = Ui.inset
+    content4.style.padding = 8
     content4.style.height = 450
     content4.style.minimal_width = 510
     tabbed_pane.add_tab(tab4, content4)
@@ -1360,6 +1368,8 @@ local function tianfu_gui(player)
         name = CONST.CONTENT_TALENT_CATEGORIES, 
         direction = "vertical"
     })
+    content5.style = Ui.inset
+    content5.style.padding = 8
     content5.style.height = 450
     content5.style.minimal_width = 510
     tabbed_pane.add_tab(tab5, content5)
@@ -1469,6 +1479,7 @@ local function tianfu_lengque_gui(player)
         direction = 'vertical'
     })
     frame.auto_center = true
+    frame.style.padding = 10
     frame.style.minimal_width = 320  -- 减小宽度
     frame.style.maximal_width = 320
 
@@ -1481,8 +1492,8 @@ local function tianfu_lengque_gui(player)
     })
     table_element.style.horizontal_spacing = 2  -- 减小水平间距
     table_element.style.vertical_spacing = 2    -- 减小垂直间距
-    table_element.draw_horizontal_lines = false   -- 不绘制水平线（行分割线）
-    table_element.draw_vertical_lines = true     -- 绘制垂直线（列分割线）
+    table_element.draw_horizontal_lines = true   -- 不绘制水平线（行分割线）
+    table_element.draw_vertical_lines = false     -- 绘制垂直线（列分割线）
     
     -- 设置列宽
     table_element.style.column_alignments[1] = 'left'

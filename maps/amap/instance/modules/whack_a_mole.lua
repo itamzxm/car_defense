@@ -1,3 +1,4 @@
+local Ui = require 'utils.gui_theme'
 -- maps/amap/instance/modules/whack_a_mole.lua
 -- 打地鼠玩法模块（v1）
 --
@@ -196,7 +197,7 @@ local function create_main_gui(player, md)
         caption = ''
     })
     status.style.font = 'default-bold'
-    status.style.font_color = {1, 0.84, 0}
+    status.style.font_color = Ui.title
 
     -- 金鼠提示
     local gold_hint = frame.add({
