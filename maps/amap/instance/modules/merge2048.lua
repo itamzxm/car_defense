@@ -344,11 +344,7 @@ end
 function M.on_surface_init(surface, player, data, difficulty)
     local diff = M.difficulty_settings[difficulty] or M.difficulty_settings.easy
 
-    local grid = {}
-    for r = 1, SIZE do
-        grid[r] = {}
-        for c = 1, SIZE do grid[r][c] = 0 end
-    end
+    local grid = Puzzle.empty_grid(SIZE, SIZE)
 
     data.module_data = {
         grid = grid,
@@ -369,16 +365,8 @@ function M.on_surface_init(surface, player, data, difficulty)
 end
 
 -- 进入副本：隐藏框架金币 label + 创建 2048 主 GUI + 提示玩法
-M.on_enter = Puzzle.enter_target(create_main_gui, refresh_gui, 'amap.merge2048_enter')
-
-function M.on_exit(player, data, reason)
-    Puzzle.close(player, GUI_FRAME)
-end
-
--- 每 60 tick：静态游戏，无需操作
-function M.on_tick(player, data)
-    -- no-op
-end
+Puzzle.bind_static(M, GUI_FRAME,
+    Puzzle.enter_target(create_main_gui, refresh_gui, 'amap.merge2048_enter'))
 
 -- 通关检测：终局由 on_gui_click 经延迟退出设置 md.result，这里返回它作兜底
 M.check_victory = Puzzle.check_result

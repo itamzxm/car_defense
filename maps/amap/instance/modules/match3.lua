@@ -308,15 +308,8 @@ function M.on_surface_init(surface, player, data, difficulty)
     Instance.build_puzzle_room(surface, player)
 end
 
-M.on_enter = Puzzle.enter_target(create_main_gui, refresh_gui, 'amap.match3_enter')
-
-function M.on_exit(player, data, reason)
-    Puzzle.close(player, GUI_FRAME)
-end
-
-function M.on_tick(player, data)
-    -- no-op
-end
+Puzzle.bind_static(M, GUI_FRAME,
+    Puzzle.enter_target(create_main_gui, refresh_gui, 'amap.match3_enter'))
 
 M.check_victory = Puzzle.check_result
 

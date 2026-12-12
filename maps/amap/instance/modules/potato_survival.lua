@@ -21,6 +21,7 @@
 --   状态存放：per-player 私有态全在 data.module_data（框架副本数据 WPT.get().dungeons[player_index] 链路，随 Global.register 落存盘）
 
 local Instance = require 'maps.amap.instance.instance'
+local Survival = Instance.survival
 
 local M = Instance.new_module('potato_survival', 'item/raw-fish')
 M.time_limit_default = 30 * 60 * 60  -- 30 分钟硬上限
@@ -454,33 +455,21 @@ end
 
 local function update_top_gui(player, md)
     local top = player.gui.top
-    local function ensure(name)
-        local lbl = top[name]
-        if not lbl then
-            lbl = top.add({type = 'label', name = name, caption = ''})
-        end
-        return lbl
-    end
 
-    ensure(GUI_WAVE).caption = {'amap.potato_hud_wave', md.current_wave, md.wave_count}
-    ensure(GUI_ALIVE).caption = {'amap.potato_hud_alive', #md.active_biters}
-    ensure(GUI_KILLS).caption = {'amap.potato_hud_kills', md.kills or 0}
+    Instance.top_label(top, GUI_WAVE).caption = {'amap.potato_hud_wave', md.current_wave, md.wave_count}
+    Instance.top_label(top, GUI_ALIVE).caption = {'amap.potato_hud_alive', #md.active_biters}
+    Instance.top_label(top, GUI_KILLS).caption = {'amap.potato_hud_kills', md.kills or 0}
 
     local ammo_count = 0
     local ammo_inv = player.get_main_inventory()
     if ammo_inv and md.current_weapon_def then
         ammo_count = ammo_inv.get_item_count(md.current_weapon_def.ammo_item)
     end
-    ensure(GUI_AMMO).caption = {'amap.potato_hud_ammo', ammo_count}
-    ensure(GUI_COINS).caption = {'amap.potato_hud_coins', md.coins or 0}
+    Instance.top_label(top, GUI_AMMO).caption = {'amap.potato_hud_ammo', ammo_count}
+    Instance.top_label(top, GUI_COINS).caption = {'amap.potato_hud_coins', md.coins or 0}
 end
 
-local function cleanup_top_gui(player)
-    local top = player.gui.top
-    for _, name in ipairs({GUI_WAVE, GUI_ALIVE, GUI_KILLS, GUI_COINS, GUI_AMMO}) do
-        if top[name] then top[name].destroy() end
-    end
-end
+local TOP_LABELS = {GUI_WAVE, GUI_ALIVE, GUI_KILLS, GUI_COINS, GUI_AMMO}
 
 --==============================================================================
 -- 商店 GUI
@@ -682,18 +671,7 @@ function M.on_enter(player, data, difficulty_key)
     local diff = M.difficulty_settings[difficulty_key]
     if not diff then diff = M.difficulty_settings.easy end
 
-    -- 建立独立敌对阵营
-    local dungeon_enemy = game.forces['dungeon_enemy']
-    if not dungeon_enemy then
-        dungeon_enemy = game.create_force('dungeon_enemy')
-        dungeon_enemy.set_friend('player', false)
-    end
-    local dungeon_force = game.forces[data.dungeon_force]
-    if dungeon_force then
-        dungeon_force.set_cease_fire('dungeon_enemy', false)
-        dungeon_force.set_friend('dungeon_enemy', false)
-        dungeon_enemy.set_friend(data.dungeon_force, false)
-    end
+    Survival.setup_enemy(data)
 
     -- 修正时钟错位
     data.time_limit = data.time_limit + 60 * 60
@@ -742,19 +720,7 @@ function M.on_enter(player, data, difficulty_key)
     -- 预告第一波类型
     md.next_wave_type = get_wave_params(md)
 
-    -- 配发默认武器
-    local gun_inv = player.get_inventory(defines.inventory.character_guns)
-    if gun_inv and gun_inv.get_item_count(default_weapon) == 0 then
-        gun_inv.insert({name = default_weapon, count = 1})
-    end
-    local ammo_inv = player.get_inventory(defines.inventory.character_ammo)
-    if ammo_inv and ammo_inv.get_item_count('firearm-magazine') == 0 then
-        ammo_inv.insert({name = 'firearm-magazine', count = 10})
-    end
-    local main_inv = player.get_main_inventory()
-    if main_inv then
-        main_inv.insert({name = 'firearm-magazine', count = diff.start_ammo})
-    end
+    Survival.equip(player, default_weapon, 'firearm-magazine', diff.start_ammo)
 
     update_top_gui(player, md)
     player.print({'amap.potato_enter'}, {r = 0, g = 1, b = 0})
@@ -770,12 +736,7 @@ function M.on_tick(player, data)
     if not surface then return end
     local tick = game.tick
 
-    -- 清理死虫
-    for i = #md.active_biters, 1, -1 do
-        if not md.active_biters[i] or not md.active_biters[i].valid then
-            table.remove(md.active_biters, i)
-        end
-    end
+    Survival.retain_units(md.active_biters)
 
     -- 冷却 → 开始战斗
     if md.wave_state == 'cooldown' and tick >= md.cooldown_end_tick then
@@ -826,19 +787,9 @@ function M.on_tick(player, data)
 end
 
 -- check_victory: 胜利/失败判定
-function M.check_victory(player, data)
-    local md = data.module_data
-    if not md then return nil end
-
-    if md.player_died then return 'defeat' end
-
-    if md.victory_ready then
-        Instance.set_reward_multiplier(player, 1.0)
-        return 'victory'
-    end
-
-    return nil
-end
+M.check_victory = Survival.check_victory(function(md, data)
+    return md.victory_ready
+end)
 
 -- on_entity_died: 清理死虫 + 击杀 + 金币 + 吸血 + 复活
 function M.on_entity_died(player, event)
@@ -872,11 +823,7 @@ function M.on_entity_died(player, event)
 end
 
 -- on_player_died
-function M.on_player_died(player, data)
-    local md = data.module_data
-    if not md then return end
-    md.player_died = true
-end
+M.on_player_died = Survival.player_died
 
 -- on_gui_click: 商店购买 / 下一波
 function M.on_gui_click(player, event)
@@ -913,19 +860,14 @@ function M.on_exit(player, data, reason)
     local md = data.module_data
     if not md then return end
 
-    -- 清理虫子
-    local biters = md.active_biters
-    md.active_biters = {}
-    for _, b in ipairs(biters) do
-        if b and b.valid then b.destroy() end
-    end
+    Survival.destroy_units(md, 'active_biters')
     md.biter_revives = {}
 
     -- 隐藏商店
     hide_shop(player)
 
     -- 清理顶栏
-    cleanup_top_gui(player)
+    Instance.clear_labels(player, TOP_LABELS)
 end
 
 --==============================================================================

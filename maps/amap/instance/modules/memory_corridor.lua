@@ -455,22 +455,7 @@ function M.on_tick(player, data)
     update_info(player, md)
 end
 
-function M.check_victory(player, data)
-    local md = data.module_data
-    if not md then return nil end
-
-    if md.finished then
-        if md.victory then
-            -- 奖励系数固定 1.0（2026-08-10 用户决策）
-            Instance.set_reward_multiplier(player, 1.0)
-            return 'victory'
-        else
-            return 'defeat'
-        end
-    end
-
-    return nil
-end
+M.check_victory = Instance.check_finished
 
 function M.on_gui_click(player, event)
     local element = event.element

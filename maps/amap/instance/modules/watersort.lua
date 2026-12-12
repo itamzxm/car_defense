@@ -376,23 +376,10 @@ function M.on_surface_init(surface, player, data, difficulty)
     Instance.build_puzzle_room(surface, player)
 end
 
-function M.on_enter(player, data, difficulty)
-    Puzzle.enter(player, data, create_main_gui, refresh_main_gui)
-
-    local md = data.module_data
-    if md then
-        player.print({'amap.watersort_enter', {'amap.' .. md.difficulty_label_key}}, {r = 0, g = 1, b = 0})
-    end
-    player.print({'amap.watersort_hint'}, {r = 1, g = 1, b = 0})
-end
-
-function M.on_exit(player, data, reason)
-    Puzzle.close(player, GUI_FRAME)
-end
-
-function M.on_tick(player, data)
-    -- no-op
-end
+Puzzle.bind_static(M, GUI_FRAME,
+    Puzzle.enter_message(create_main_gui, refresh_main_gui, function(md)
+        return {'amap.watersort_enter', {'amap.' .. md.difficulty_label_key}}
+    end, 'amap.watersort_hint'))
 
 function M.check_victory(player, data)
     local md = data.module_data

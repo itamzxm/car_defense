@@ -549,6 +549,338 @@ function Public.resolve_survival_kill(player, event)
     return md, entity
 end
 
+-- 竞技场和首领战共用刷新、拾取与渲染。减速仅竞技场有，护盾和移速的到期行为分别处理。
+local Survival = {}
+Public.survival = Survival
+
+local POWERUP_DEFS = {
+    ammo = {
+        item_name = 'firearm-magazine',
+        count = 10,
+        color = {r = 1, g = 0.45, b = 0},
+        sprite = 'item.firearm-magazine',
+        pickup_text_key = 'amap.arena_survival_pu_ammo',
+        label_key = 'amap.arena_survival_pu_ammo_label'
+    },
+    speed = {
+        effect = 'speed',
+        duration_sec = 8,
+        modifier = 0.6,
+        color = {r = 0.4, g = 0.8, b = 1},
+        sprite = 'item.exoskeleton-equipment',
+        pickup_text_key = 'amap.arena_survival_pu_speed',
+        label_key = 'amap.arena_survival_pu_speed_label'
+    },
+    shield = {
+        effect = 'shield',
+        duration_sec = 5,
+        color = {r = 1, g = 0.85, b = 0},
+        sprite = 'entity.stone-wall',
+        pickup_text_key = 'amap.arena_survival_pu_shield',
+        label_key = 'amap.arena_survival_pu_shield_label'
+    },
+    heal = {
+        effect = 'heal',
+        ratio = 0.5,
+        color = {r = 0.4, g = 1, b = 0.4},
+        sprite = 'item.raw-fish',
+        pickup_text_key = 'amap.arena_survival_pu_heal',
+        label_key = 'amap.arena_survival_pu_heal_label'
+    },
+    rage = {
+        effect = 'rage',
+        duration_sec = 8,
+        modifier = 1.0,
+        color = {r = 1, g = 0.2, b = 0.2},
+        sprite = 'item.submachine-gun',
+        pickup_text_key = 'amap.arena_survival_pu_rage',
+        label_key = 'amap.arena_survival_pu_rage_label'
+    },
+    slow = {
+        effect = 'slow',
+        duration_sec = 8,
+        modifier = 0.5,
+        color = {r = 0.7, g = 0.5, b = 1},
+        sprite = 'item.slowdown-capsule',
+        pickup_text_key = 'amap.arena_survival_pu_slow',
+        label_key = 'amap.arena_survival_pu_slow_label'
+    }
+}
+
+-- 清理道具渲染对象
+local function destroy_powerup_render(md)
+    if md.powerup_circle then
+        md.powerup_circle.destroy()
+        md.powerup_circle = nil
+    end
+    if md.powerup_sprite then
+        md.powerup_sprite.destroy()
+        md.powerup_sprite = nil
+    end
+    if md.powerup_text then
+        md.powerup_text.destroy()
+        md.powerup_text = nil
+    end
+end
+
+-- 道具刷新（使用 rendering API 显示可视化指示灯）
+local function spawn_powerup(surface, player, md, arena)
+    local types = md.powerup_types
+    if not types or #types == 0 then return end
+
+    destroy_powerup_render(md)
+
+    local pu_type = types[math.random(#types)]
+    if pu_type == 'slow' and not arena then return end
+    local def = POWERUP_DEFS[pu_type]
+    if not def then return end
+
+    local ah = md.arena_half
+    local px, py
+    for _ = 1, 50 do
+        px = math.random(-ah + 3, ah - 3)
+        py = math.random(-ah + 3, ah - 3)
+        if math.abs(px) > 4 or math.abs(py) > 4 then break end
+    end
+
+    -- 三层视觉指示：地面光圈 + 物品精灵 + 文本标签
+    -- 颜色 + 图标双重视觉，玩家远处也能区分道具种类
+    md.powerup_circle = rendering.draw_circle({
+        surface = surface,
+        target = {x = px, y = py},
+        radius = 1.2,
+        color = def.color,
+        filled = true,
+        players = {player},
+        draw_on_ground = true
+    })
+
+    -- 物品精灵（核心识别）：每个道具用对应物品图标
+    md.powerup_sprite = rendering.draw_sprite({
+        sprite = def.sprite,
+        surface = surface,
+        target = {x = px, y = py},
+        x_scale = 1.5,
+        y_scale = 1.5,
+        render_layer = 'object',
+        players = {player}
+    })
+
+    md.powerup_text = rendering.draw_text({
+        surface = surface,
+        target = {x = px, y = py},
+        target_offset = {0, -2},
+        text = {def.label_key},
+        color = def.color,
+        scale = 1.0,
+        font = 'default-large-semibold',
+        alignment = 'center',
+        scale_with_zoom = false,
+        players = {player}
+    })
+
+    md.powerup_type = pu_type
+    md.powerup_pos = {x = px, y = py}
+end
+
+-- 应用狂暴：玩家霰弹枪伤害 ×2（通过 ammo damage modifier）
+-- 注意：三难度统一用霰弹枪，ammo_category 是 'shotgun-shell' 不是 'bullet'
+local function apply_rage(player, md, duration_sec)
+    local force = player.force
+    md.rage_old_modifier = force.get_ammo_damage_modifier('shotgun-shell')
+    force.set_ammo_damage_modifier('shotgun-shell', md.rage_old_modifier + 1.0)
+    md.rage_active = true
+    md.rage_expire_tick = game.tick + duration_sec * 60
+end
+
+function Survival.remove_rage(player, md)
+    if not md.rage_active then return end
+    local force = player.force
+    local old = md.rage_old_modifier or 0
+    force.set_ammo_damage_modifier('shotgun-shell', old)
+    md.rage_active = false
+end
+
+-- 应用减速场：副本内所有虫子减速
+local function apply_slow(md, duration_sec)
+    md.slow_active = true
+    md.slow_expire_tick = game.tick + duration_sec * 60
+    -- 实际减速通过 on_tick 持续修正虫子 speed modifier
+end
+
+-- 检测道具拾取
+local function check_powerup_pickup(player, md, arena)
+    if not md.powerup_type or not md.powerup_pos then return end
+
+    local char = player.character
+    if not char or not char.valid then return end
+
+    local pp = md.powerup_pos
+    local dx = char.position.x - pp.x
+    local dy = char.position.y - pp.y
+    if dx * dx + dy * dy > 2.25 then return end  -- 1.5 格
+
+    local pu_type = md.powerup_type
+    if pu_type == 'slow' and not arena then return end
+    local def = POWERUP_DEFS[pu_type]
+    if not def then return end
+
+    -- 应用道具
+    if pu_type == 'ammo' then
+        -- 根据难度使用对应弹药
+        local ammo_name = md.weapon_ammo or 'firearm-magazine'
+        local inv = player.get_main_inventory()
+        if inv then
+            inv.insert({name = ammo_name, count = def.count})
+        end
+    elseif pu_type == 'speed' then
+        if not arena or (char and char.valid) then
+            local old = char.character_running_speed_modifier or 0
+            char.character_running_speed_modifier = old + def.modifier
+            md.speed_active = true
+            md.speed_expire_tick = game.tick + def.duration_sec * 60
+        end
+    elseif pu_type == 'shield' then
+        md.shield_active = true
+        md.shield_expire_tick = game.tick + def.duration_sec * 60
+        md.shield_bonus_applied = false
+    elseif pu_type == 'heal' then
+        -- 回血：用实体属性 char.max_health（参考天赋系统 tianfu.lua:1485）
+        -- 注意：prototype 不含 max_health 字段，会报 LuaEntityPrototype doesn't contain key max_health
+        if not arena or (char and char.valid) then
+            local max_hp = char.max_health or 100
+            local new_hp = char.health + max_hp * def.ratio
+            char.health = math.min(new_hp, max_hp)
+        end
+    elseif pu_type == 'rage' then
+        apply_rage(player, md, def.duration_sec)
+    elseif pu_type == 'slow' then
+        apply_slow(md, def.duration_sec)
+    end
+
+    destroy_powerup_render(md)
+
+    player.create_local_flying_text({
+        text = {def.pickup_text_key},
+        position = char.position,
+        color = def.color
+    })
+    player.play_sound({path = 'utility/achievement_unlocked', volume_modifier = 0.6})
+
+    md.powerup_type = nil
+    md.powerup_pos = nil
+end
+
+Survival.destroy_powerup = destroy_powerup_render
+
+function Survival.update_powerup(surface, player, md, tick, arena)
+    if tick >= md.next_powerup_tick then
+        spawn_powerup(surface, player, md, arena)
+        md.next_powerup_tick = tick + md.powerup_interval
+    end
+    check_powerup_pickup(player, md, arena)
+end
+
+function Survival.remove_arena_speed(player)
+    local char = player.character
+    if char and char.valid then
+        local old = char.character_running_speed_modifier or 0
+        char.character_running_speed_modifier = math.max(0, old - POWERUP_DEFS.speed.modifier)
+    end
+end
+
+function Survival.setup_enemy(data)
+    local dungeon_enemy = game.forces['dungeon_enemy']
+    if not dungeon_enemy then
+        dungeon_enemy = game.create_force('dungeon_enemy')
+        dungeon_enemy.set_friend('player', false)
+    end
+    -- 副本 force 对 dungeon_enemy 解除停火 + 设为敌对
+    local dungeon_force = game.forces[data.dungeon_force]
+    if dungeon_force then
+        dungeon_force.set_cease_fire('dungeon_enemy', false)
+        dungeon_force.set_friend('dungeon_enemy', false)
+        dungeon_enemy.set_friend(data.dungeon_force, false)
+    end
+end
+
+function Survival.equip(player, weapon, ammo, count)
+    local gun_inv = player.get_inventory(defines.inventory.character_guns)
+    if gun_inv and gun_inv.get_item_count(weapon) == 0 then
+        gun_inv.insert({name = weapon, count = 1})
+    end
+
+    -- 弹药装弹夹栏
+    local ammo_inv = player.get_inventory(defines.inventory.character_ammo)
+    if ammo_inv and ammo_inv.get_item_count(ammo) == 0 then
+        ammo_inv.insert({name = ammo, count = 10})
+    end
+
+    -- 额外弹药放主背包
+    local main_inv = player.get_main_inventory()
+    if main_inv then
+        main_inv.insert({name = ammo, count = count})
+    end
+end
+
+-- 对原列表保序压实。复活和击杀逻辑按下标查找，不能用末尾元素覆盖空位。
+function Survival.retain_units(units)
+    local size = #units
+    local write = 1
+    for i = 1, size do
+        local unit = units[i]
+        if unit and unit.valid then
+            if i ~= write then units[write] = unit end
+            write = write + 1
+        end
+    end
+    for i = write, size do units[i] = nil end
+end
+
+function Survival.destroy_units(md, key)
+    local units = md[key]
+    md[key] = {}
+    for _, unit in ipairs(units) do
+        if unit and unit.valid then unit.destroy() end
+    end
+end
+
+function Survival.player_died(player, data)
+    if data.module_data then data.module_data.player_died = true end
+end
+
+function Survival.check_victory(won)
+    return function(player, data)
+        local md = data.module_data
+        if not md then return nil end
+        if md.player_died then return 'defeat' end
+        if won(md, data) then
+            Public.set_reward_multiplier(player, 1.0)
+            return 'victory'
+        end
+        return nil
+    end
+end
+
+function Public.check_finished(player, data)
+    local md = data.module_data
+    if not md or not md.finished then return nil end
+    if not md.victory then return 'defeat' end
+    Public.set_reward_multiplier(player, 1.0)
+    return 'victory'
+end
+
+function Public.top_label(top, name)
+    return top[name] or top.add({type = 'label', name = name, caption = ''})
+end
+
+function Public.clear_labels(player, names)
+    local top = player.gui.top
+    for _, name in ipairs(names) do
+        if top[name] then top[name].destroy() end
+    end
+end
+
 -- 益智副本的窗口生命周期和棋盘样式。各玩法独有的计时、选中状态与奖励仍由玩法处理。
 local Puzzle = {}
 Public.puzzle_gui = Puzzle
@@ -626,15 +958,42 @@ function Puzzle.cell_size(cell, width, height)
     style.maximal_height = height
 end
 
-function Puzzle.enter_target(create, refresh, key, labels)
+function Puzzle.empty_grid(rows, cols)
+    local grid = {}
+    for r = 1, rows do
+        local row = {}
+        for c = 1, cols do row[c] = 0 end
+        grid[r] = row
+    end
+    return grid
+end
+
+function Puzzle.enter_message(create, refresh, message, hint)
     return function(player, data, difficulty)
         Puzzle.enter(player, data, create, refresh)
         local md = data.module_data
-        if not md then return end
+        if md then player.print(message(md), {r = 0, g = 1, b = 0}) end
+        if hint then player.print({hint}, {r = 1, g = 1, b = 0}) end
+    end
+end
+
+function Puzzle.enter_target(create, refresh, key, labels)
+    return Puzzle.enter_message(create, refresh, function(md)
         local target = md.target
         if labels then target = labels[target] or '?' end
-        player.print({key, target, {'amap.' .. md.difficulty_label_key}}, {r = 0, g = 1, b = 0})
+        return {key, target, {'amap.' .. md.difficulty_label_key}}
+    end)
+end
+
+-- 静态棋盘仍保留 on_tick 接口。动态棋盘另有退出清理，不能套用。
+local function idle_board(player, data) end
+
+function Puzzle.bind_static(module, frame, enter)
+    module.on_enter = enter
+    module.on_exit = function(player, data, reason)
+        Puzzle.close(player, frame)
     end
+    module.on_tick = idle_board
 end
 
 function Puzzle.cell_click(player, event, tag)
@@ -792,6 +1151,40 @@ local DIFFICULTY_COLOR = {
 -- 难度顺序（保证卡片固定按 easy→normal→hard 排列）
 local DIFFICULTY_ORDER = {'easy', 'normal', 'hard'}
 
+local function card_line(card)
+    local flow = card.add({type = 'flow', direction = 'horizontal'})
+    flow.style.horizontally_stretchable = true
+    flow.style.horizontal_align = 'center'
+    flow.style.top_padding = 4
+    return flow
+end
+
+local function card_text(flow, caption, font)
+    local label = flow.add({type = 'label', caption = caption})
+    label.style.font = font
+    label.style.single_line = false
+    label.style.maximal_width = 180
+end
+
+-- 空键把各参数直接接在奖励标签后，非空键保留一层本地化参数。
+local function reward_text(preview, reward)
+    local caption = {'', {'amap.instance_card_reward_label'}}
+    if not preview or not preview.display_key then
+        caption[3] = reward and {reward.name_key} or {'amap.instance_no_reward'}
+        return caption
+    end
+    local target = caption
+    if preview.display_key ~= '' then
+        target = {preview.display_key}
+        caption[3] = target
+    end
+    if preview.display_args then
+        for _, arg in ipairs(preview.display_args) do
+            target[#target + 1] = arg
+        end
+    end
+    return caption
+end
 -- 渲染副本卡片（三选一与休息室单卡共用）
 -- options: 卡片选项数组 [{instance_type, difficulty, reward_id, params, preview_info}]
 -- 渲染前同步到 player_data.previewed_rewards（on_gui_click 按 card_index 取出）
@@ -874,92 +1267,17 @@ local function render_instance_cards(cards_flow, options, player_data)
         icon_btn.style.maximal_width = 80
         icon_btn.style.maximal_height = 80
 
-        -- 4. 玩法描述
-        local gameplay_flow = card.add({type = 'flow', direction = 'horizontal'})
-        gameplay_flow.style.horizontally_stretchable = true
-        gameplay_flow.style.horizontal_align = 'center'
-        gameplay_flow.style.top_padding = 4
-        local gameplay_label = gameplay_flow.add({
-            type = 'label',
-            caption = {'amap.instance_card_gameplay', {def.gameplay_desc_key or 'amap.instance_unknown'}}
-        })
-        gameplay_label.style.font = 'default'
-        gameplay_label.style.single_line = false
-        gameplay_label.style.maximal_width = 180
-
-        -- 5. 通关条件
-        local victory_flow = card.add({type = 'flow', direction = 'horizontal'})
-        victory_flow.style.horizontally_stretchable = true
-        victory_flow.style.horizontal_align = 'center'
-        victory_flow.style.top_padding = 4
-        local victory_label = victory_flow.add({
-            type = 'label',
-            caption = {'amap.instance_card_victory', {def.victory_condition_key or 'amap.instance_unknown'}}
-        })
-        victory_label.style.font = 'default'
-        victory_label.style.single_line = false
-        victory_label.style.maximal_width = 180
-
-        -- 6. 预抽奖励（显示具体内容，如"激光伤害加成 +3%"而非分类名"伤害加成"）
-        local reward_flow = card.add({type = 'flow', direction = 'horizontal'})
-        reward_flow.style.horizontally_stretchable = true
-        reward_flow.style.horizontal_align = 'center'
-        reward_flow.style.top_padding = 4
-        local reward_caption
-        if preview_info and preview_info.display_key then
-            -- 有 preview：显示具体奖励内容（如"激光伤害加成 +3%"）
-            --   · display_key 是 locale 键字符串（如 'amap.reward_force_modifier_preview'），
-            --   · display_key == '' 表示奖励侧已自行扁平化：display_args 各元素直接拼接，
-            if preview_info.display_key == '' then
-                reward_caption = {'', {'amap.instance_card_reward_label'}}
-                if preview_info.display_args then
-                    for _, arg in ipairs(preview_info.display_args) do
-                        reward_caption[#reward_caption + 1] = arg
-                    end
-                end
-            else
-                local preview_str = {preview_info.display_key}
-                if preview_info.display_args then
-                    for _, arg in ipairs(preview_info.display_args) do
-                        preview_str[#preview_str + 1] = arg
-                    end
-                end
-                reward_caption = {'', {'amap.instance_card_reward_label'}, preview_str}
-            end
-        elseif preview_reward_def then
-            -- 无 preview：回退到显示分类名
-            reward_caption = {'', {'amap.instance_card_reward_label'}, {preview_reward_def.name_key}}
-        else
-            reward_caption = {'', {'amap.instance_card_reward_label'}, {'amap.instance_no_reward'}}
-        end
-        local reward_label = reward_flow.add({
-            type = 'label',
-            caption = reward_caption
-        })
-        reward_label.style.font = 'default-bold'
-        reward_label.style.single_line = false
-        reward_label.style.maximal_width = 180
+        card_text(card_line(card),
+            {'amap.instance_card_gameplay', {def.gameplay_desc_key or 'amap.instance_unknown'}}, 'default')
+        card_text(card_line(card),
+            {'amap.instance_card_victory', {def.victory_condition_key or 'amap.instance_unknown'}}, 'default')
+        card_text(card_line(card), reward_text(preview_info, preview_reward_def), 'default-bold')
 
         ::continue::
     end
 end
 
-function Public.show_difficulty_selection_gui(player, type_name, cache_key)
-    if not player or not player.valid then return end
-
-    -- 但若 instance_order 为空则提前返回
-    if not instance_order or #instance_order == 0 then
-        player.print({'amap.instance_no_module'}, {r = 1, g = 0.5, b = 0})
-        return
-    end
-
-    local screen = player.gui.screen
-
-    -- 若之前打开了玩法选择框，先关闭
-    if screen[GUI_INSTANCE_SELECTION_FRAME] then
-        screen[GUI_INSTANCE_SELECTION_FRAME].destroy()
-    end
-
+local function toggle_cards(screen, hint_key)
     if screen[GUI_DIFFICULTY_FRAME] then
         screen[GUI_DIFFICULTY_FRAME].destroy()
         return
@@ -975,7 +1293,7 @@ function Public.show_difficulty_selection_gui(player, type_name, cache_key)
 
     local hint = frame.add({
         type = 'label',
-        caption = {'amap.instance_card_hint'}
+        caption = {hint_key}
     })
     hint.style.font = 'default-bold'
     hint.style.font_color = {1, 0.84, 0}
@@ -998,6 +1316,26 @@ function Public.show_difficulty_selection_gui(player, type_name, cache_key)
     })
     cards_flow.style.horizontal_spacing = 8
     cards_flow.style.vertical_align = 'top'
+    return cards_flow
+end
+function Public.show_difficulty_selection_gui(player, type_name, cache_key)
+    if not player or not player.valid then return end
+
+    -- 但若 instance_order 为空则提前返回
+    if not instance_order or #instance_order == 0 then
+        player.print({'amap.instance_no_module'}, {r = 1, g = 0.5, b = 0})
+        return
+    end
+
+    local screen = player.gui.screen
+
+    -- 若之前打开了玩法选择框，先关闭
+    if screen[GUI_INSTANCE_SELECTION_FRAME] then
+        screen[GUI_INSTANCE_SELECTION_FRAME].destroy()
+    end
+
+    local cards_flow = toggle_cards(screen, 'amap.instance_card_hint')
+    if not cards_flow then return end
 
     local player_data = Public.get_data(player.index)
     -- 选项缓存机制：同个木箱（cache_key = unit_number）重复点开时复用上次生成的选项，
@@ -1073,46 +1411,8 @@ end
 function Public.show_lounge_card_gui(player, unit_number)
     if not player or not player.valid then return end
 
-    local screen = player.gui.screen
-    if screen[GUI_DIFFICULTY_FRAME] then
-        screen[GUI_DIFFICULTY_FRAME].destroy()
-        return
-    end
-
-    local frame = screen.add({
-        type = 'frame',
-        name = GUI_DIFFICULTY_FRAME,
-        caption = {'amap.dungeon_difficulty_title'},
-        direction = 'vertical'
-    })
-    frame.force_auto_center()
-
-    local hint = frame.add({
-        type = 'label',
-        caption = {'amap.lounge_card_hint'}
-    })
-    hint.style.font = 'default-bold'
-    hint.style.font_color = {1, 0.84, 0}
-
-    -- 关闭按钮：玩家可放弃进入（绑定木箱不删除）
-    local close_flow = frame.add({type = 'flow', direction = 'horizontal'})
-    close_flow.style.horizontal_align = 'right'
-    close_flow.style.horizontally_stretchable = true
-    local close_btn = close_flow.add({
-        type = 'button',
-        name = GUI_DIFFICULTY_CLOSE_BUTTON,
-        caption = {'amap.instance_close_btn'}
-    })
-    close_btn.style.minimal_width = 80
-
-    -- 横向卡片布局
-    local cards_flow = frame.add({
-        type = 'flow',
-        name = 'dungeon_cards_flow',
-        direction = 'horizontal'
-    })
-    cards_flow.style.horizontal_spacing = 8
-    cards_flow.style.vertical_align = 'top'
+    local cards_flow = toggle_cards(player.gui.screen, 'amap.lounge_card_hint')
+    if not cards_flow then return end
 
     -- 唯一选项：休息室（easy 永久档，无奖励）
     local options = {{

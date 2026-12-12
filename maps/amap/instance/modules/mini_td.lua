@@ -272,13 +272,6 @@ end
 -- 顶栏 GUI 创建/更新
 local function update_top_gui(player, md)
     local top = player.gui.top
-    local function ensure(name)
-        local lbl = top[name]
-        if not lbl then
-            lbl = top.add({type = 'label', name = name, caption = ''})
-        end
-        return lbl
-    end
 
     -- 波次信息
     local wave_text
@@ -288,32 +281,27 @@ local function update_top_gui(player, md)
     else
         wave_text = {'amap.mini_td_wave_info', md.current_wave, md.wave_count}
     end
-    ensure(GUI_WAVE).caption = wave_text
+    Instance.top_label(top, GUI_WAVE).caption = wave_text
 
     -- 核心血量
     local core_hp = 0
     if md.market and md.market.valid then
         core_hp = math.floor(md.market.health)
     end
-    ensure(GUI_CORE).caption = {'amap.mini_td_core_hp', core_hp}
+    Instance.top_label(top, GUI_CORE).caption = {'amap.mini_td_core_hp', core_hp}
 
     -- 金币数
     local coins = 0
     if player.character and player.character.valid then
         coins = player.character.get_item_count('coin')
     end
-    ensure(GUI_COINS).caption = {'amap.mini_td_coins', coins}
+    Instance.top_label(top, GUI_COINS).caption = {'amap.mini_td_coins', coins}
 
     -- 每秒收益
-    ensure(GUI_INCOME).caption = {'amap.mini_td_income', md.coins_per_sec}
+    Instance.top_label(top, GUI_INCOME).caption = {'amap.mini_td_income', md.coins_per_sec}
 end
 
-local function cleanup_top_gui(player)
-    local top = player.gui.top
-    for _, name in ipairs({GUI_WAVE, GUI_CORE, GUI_COINS, GUI_INCOME}) do
-        if top[name] then top[name].destroy() end
-    end
-end
+local TOP_LABELS = {GUI_WAVE, GUI_CORE, GUI_COINS, GUI_INCOME}
 
 -- 在竞技场四个角落之一生成一批虫子，编入 unit_group 攻击中心 market
 -- 使用副本专属 enemy force（不用主世界 'enemy' force，避免继承主世界虫子的强化属性）
@@ -609,22 +597,7 @@ function M.on_tick(player, data)
     update_top_gui(player, md)
 end
 
-function M.check_victory(player, data)
-    local md = data.module_data
-    if not md then return nil end
-
-    if md.finished then
-        if md.victory then
-            -- 奖励系数固定 1.0（2026-08-10 用户决策）
-            Instance.set_reward_multiplier(player, 1.0)
-            return 'victory'
-        else
-            return 'defeat'
-        end
-    end
-
-    return nil
-end
+M.check_victory = Instance.check_finished
 
 function M.on_player_died(player, data)
     -- 用户要求：玩家死亡立马退出游戏（这里走 defeat 流程，框架会自动 exit）
@@ -670,7 +643,7 @@ function M.on_exit(player, data, reason)
     if not md then return end
 
     -- 清理模块 GUI
-    cleanup_top_gui(player)
+    Instance.clear_labels(player, TOP_LABELS)
 
     -- 恢复 force modifier（避免污染主世界，虽然 force 会被 cleanup，但保险起见）
     if player.force then

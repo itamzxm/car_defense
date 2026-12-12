@@ -18,6 +18,7 @@
 --   状态存放：per-player 私有态全在 data.module_data（框架副本数据 WPT.get().dungeons[player_index] 链路，随 Global.register 落存盘）
 
 local Instance = require 'maps.amap.instance.instance'
+local Survival = Instance.survival
 
 local M = Instance.new_module('boss_hunt', 'entity/behemoth-biter')
 M.time_limit_default = 5 * 60 * 60  -- 5 分钟
@@ -69,52 +70,6 @@ M.difficulty_settings = Instance.standard_difficulties({
 local GUI_BOSS_HP = 'dungeon_bh_boss_hp'
 local GUI_TIME = 'dungeon_bh_time'
 
--- 道具定义（与 arena_survival 完全一致）
-local POWERUP_DEFS = {
-    ammo = {
-        item_name = 'firearm-magazine',
-        count = 10,
-        color = {r = 1, g = 0.45, b = 0},
-        sprite = 'item.firearm-magazine',
-        pickup_text_key = 'amap.arena_survival_pu_ammo',
-        label_key = 'amap.arena_survival_pu_ammo_label'
-    },
-    speed = {
-        effect = 'speed',
-        duration_sec = 8,
-        modifier = 0.6,
-        color = {r = 0.4, g = 0.8, b = 1},
-        sprite = 'item.exoskeleton-equipment',
-        pickup_text_key = 'amap.arena_survival_pu_speed',
-        label_key = 'amap.arena_survival_pu_speed_label'
-    },
-    shield = {
-        effect = 'shield',
-        duration_sec = 5,
-        color = {r = 1, g = 0.85, b = 0},
-        sprite = 'entity.stone-wall',
-        pickup_text_key = 'amap.arena_survival_pu_shield',
-        label_key = 'amap.arena_survival_pu_shield_label'
-    },
-    heal = {
-        effect = 'heal',
-        ratio = 0.5,
-        color = {r = 0.4, g = 1, b = 0.4},
-        sprite = 'item.raw-fish',
-        pickup_text_key = 'amap.arena_survival_pu_heal',
-        label_key = 'amap.arena_survival_pu_heal_label'
-    },
-    rage = {
-        effect = 'rage',
-        duration_sec = 8,
-        modifier = 1.0,
-        color = {r = 1, g = 0.2, b = 0.2},
-        sprite = 'item.submachine-gun',
-        pickup_text_key = 'amap.arena_survival_pu_rage',
-        label_key = 'amap.arena_survival_pu_rage_label'
-    }
-}
-
 -- 障碍物候选
 local OBSTACLE_TYPES = {
     'big-rock', 'big-rock', 'huge-rock', 'huge-rock',
@@ -129,13 +84,6 @@ local OBSTACLE_TYPES = {
 -- 顶栏 GUI
 local function update_top_gui(player, md)
     local top = player.gui.top
-    local function ensure(name)
-        local lbl = top[name]
-        if not lbl then
-            lbl = top.add({type = 'label', name = name, caption = ''})
-        end
-        return lbl
-    end
 
     local hp_text
     if md.boss and md.boss.valid then
@@ -145,21 +93,16 @@ local function update_top_gui(player, md)
     else
         hp_text = {'amap.boss_hunt_hp_dead'}
     end
-    ensure(GUI_BOSS_HP).caption = hp_text
+    Instance.top_label(top, GUI_BOSS_HP).caption = hp_text
 
     local elapsed = game.tick - md.start_tick
     local remaining = math.max(0, md.time_limit - elapsed)
     local min = math.floor(remaining / 3600)
     local sec = math.floor((remaining % 3600) / 60)
-    ensure(GUI_TIME).caption = {'amap.boss_hunt_time', min, sec}
+    Instance.top_label(top, GUI_TIME).caption = {'amap.boss_hunt_time', min, sec}
 end
 
-local function cleanup_top_gui(player)
-    local top = player.gui.top
-    for _, name in ipairs({GUI_BOSS_HP, GUI_TIME}) do
-        if top[name] then top[name].destroy() end
-    end
-end
+local TOP_LABELS = {GUI_BOSS_HP, GUI_TIME}
 
 -- 放置障碍物（参考 arena_survival place_obstacles）
 local function place_obstacles(surface, arena_half, count)
@@ -183,114 +126,6 @@ local function place_obstacles(surface, arena_half, count)
         ::continue::
     end
     return placed
-end
-
--- 清理道具渲染对象
-local function destroy_powerup_render(md)
-    if md.powerup_circle then md.powerup_circle.destroy(); md.powerup_circle = nil end
-    if md.powerup_sprite then md.powerup_sprite.destroy(); md.powerup_sprite = nil end
-    if md.powerup_text  then md.powerup_text.destroy();  md.powerup_text  = nil end
-end
-
--- 道具刷新（参考 arena_survival spawn_powerup）
-local function spawn_powerup(surface, player, md)
-    local types = md.powerup_types
-    if not types or #types == 0 then return end
-
-    destroy_powerup_render(md)
-
-    local pu_type = types[math.random(#types)]
-    local def = POWERUP_DEFS[pu_type]
-    if not def then return end
-
-    local ah = md.arena_half
-    local px, py
-    for _ = 1, 50 do
-        px = math.random(-ah + 3, ah - 3)
-        py = math.random(-ah + 3, ah - 3)
-        if math.abs(px) > 4 or math.abs(py) > 4 then break end
-    end
-
-    md.powerup_circle = rendering.draw_circle({
-        surface = surface, target = {x = px, y = py}, radius = 1.2,
-        color = def.color, filled = true, players = {player}, draw_on_ground = true
-    })
-    md.powerup_sprite = rendering.draw_sprite({
-        sprite = def.sprite, surface = surface, target = {x = px, y = py},
-        x_scale = 1.5, y_scale = 1.5, render_layer = 'object', players = {player}
-    })
-    md.powerup_text = rendering.draw_text({
-        surface = surface, target = {x = px, y = py}, target_offset = {0, -2},
-        text = {def.label_key}, color = def.color, scale = 1.0,
-        font = 'default-large-semibold', alignment = 'center',
-        scale_with_zoom = false, players = {player}
-    })
-
-    md.powerup_type = pu_type
-    md.powerup_pos = {x = px, y = py}
-end
-
--- 应用狂暴
-local function apply_rage(player, md, duration_sec)
-    local force = player.force
-    md.rage_old_modifier = force.get_ammo_damage_modifier('shotgun-shell')
-    force.set_ammo_damage_modifier('shotgun-shell', md.rage_old_modifier + 1.0)
-    md.rage_active = true
-    md.rage_expire_tick = game.tick + duration_sec * 60
-end
-
-local function remove_rage(player, md)
-    if not md.rage_active then return end
-    local force = player.force
-    force.set_ammo_damage_modifier('shotgun-shell', md.rage_old_modifier or 0)
-    md.rage_active = false
-end
-
--- 检测道具拾取
-local function check_powerup_pickup(player, md)
-    if not md.powerup_type or not md.powerup_pos then return end
-    local char = player.character
-    if not char or not char.valid then return end
-
-    local pp = md.powerup_pos
-    local dx = char.position.x - pp.x
-    local dy = char.position.y - pp.y
-    if dx * dx + dy * dy > 2.25 then return end  -- 1.5 格
-
-    local pu_type = md.powerup_type
-    local def = POWERUP_DEFS[pu_type]
-    if not def then return end
-
-    if pu_type == 'ammo' then
-        local ammo_name = md.weapon_ammo or 'firearm-magazine'
-        local inv = player.get_main_inventory()
-        if inv then inv.insert({name = ammo_name, count = def.count}) end
-    elseif pu_type == 'speed' then
-        local old = char.character_running_speed_modifier or 0
-        char.character_running_speed_modifier = old + def.modifier
-        md.speed_active = true
-        md.speed_expire_tick = game.tick + def.duration_sec * 60
-    elseif pu_type == 'shield' then
-        md.shield_active = true
-        md.shield_expire_tick = game.tick + def.duration_sec * 60
-        md.shield_bonus_applied = false
-    elseif pu_type == 'heal' then
-        local max_hp = char.max_health or 100
-        char.health = math.min(char.health + max_hp * def.ratio, max_hp)
-    elseif pu_type == 'rage' then
-        apply_rage(player, md, def.duration_sec)
-    end
-
-    destroy_powerup_render(md)
-    player.create_local_flying_text({
-        text = {def.pickup_text_key},
-        position = char.position,
-        color = def.color
-    })
-    player.play_sound({path = 'utility/achievement_unlocked', volume_modifier = 0.6})
-
-    md.powerup_type = nil
-    md.powerup_pos = nil
 end
 
 -- 召唤 Boss
@@ -419,18 +254,7 @@ end
 function M.on_enter(player, data, difficulty_key)
     local diff = M.difficulty_settings[difficulty_key] or M.difficulty_settings.easy
 
-    -- 建立独立敌对 force
-    local dungeon_enemy = game.forces['dungeon_enemy']
-    if not dungeon_enemy then
-        dungeon_enemy = game.create_force('dungeon_enemy')
-        dungeon_enemy.set_friend('player', false)
-    end
-    local dungeon_force = game.forces[data.dungeon_force]
-    if dungeon_force then
-        dungeon_force.set_cease_fire('dungeon_enemy', false)
-        dungeon_force.set_friend('dungeon_enemy', false)
-        dungeon_enemy.set_friend(data.dungeon_force, false)
-    end
+    Survival.setup_enemy(data)
 
     local md = data.module_data
     if not md then return end
@@ -449,19 +273,7 @@ function M.on_enter(player, data, difficulty_key)
         md.boss = boss
     end
 
-    -- 配发武器
-    local gun_inv = player.get_inventory(defines.inventory.character_guns)
-    if gun_inv and gun_inv.get_item_count(diff.weapon) == 0 then
-        gun_inv.insert({name = diff.weapon, count = 1})
-    end
-    local ammo_inv = player.get_inventory(defines.inventory.character_ammo)
-    if ammo_inv and ammo_inv.get_item_count(diff.weapon_ammo) == 0 then
-        ammo_inv.insert({name = diff.weapon_ammo, count = 10})
-    end
-    local main_inv = player.get_main_inventory()
-    if main_inv then
-        main_inv.insert({name = diff.weapon_ammo, count = diff.ammo_count})
-    end
+    Survival.equip(player, diff.weapon, diff.weapon_ammo, diff.ammo_count)
 
     update_top_gui(player, md)
     player.print({'amap.boss_hunt_enter'}, {r = 0, g = 1, b = 0})
@@ -503,25 +315,13 @@ function M.on_tick(player, data)
         md.next_add_tick = tick + md.add_interval
     end
 
-    -- 清理死小虫子
-    for i = #md.active_adds, 1, -1 do
-        if not md.active_adds[i] or not md.active_adds[i].valid then
-            table.remove(md.active_adds, i)
-        end
-    end
+    Survival.retain_units(md.active_adds)
 
-    -- 道具刷新
-    if tick >= md.next_powerup_tick then
-        spawn_powerup(surface, player, md)
-        md.next_powerup_tick = tick + md.powerup_interval
-    end
-
-    -- 道具拾取检测
-    check_powerup_pickup(player, md)
+    Survival.update_powerup(surface, player, md, tick, false)
 
     -- 效果过期处理
     if md.rage_active and tick >= md.rage_expire_tick then
-        remove_rage(player, md)
+        Survival.remove_rage(player, md)
     end
     if md.speed_active and tick >= md.speed_expire_tick then
         md.speed_active = false
@@ -538,26 +338,11 @@ function M.on_tick(player, data)
     update_top_gui(player, md)
 end
 
-function M.check_victory(player, data)
-    local md = data.module_data
-    if not md then return nil end
+M.check_victory = Survival.check_victory(function(md, data)
+    return md.boss_died
+end)
 
-    if md.player_died then return 'defeat' end
-
-    if md.boss_died then
-        -- 奖励系数固定 1.0（2026-08-10 用户决策）
-        Instance.set_reward_multiplier(player, 1.0)
-        return 'victory'
-    end
-
-    return nil
-end
-
-function M.on_player_died(player, data)
-    local md = data.module_data
-    if not md then return end
-    md.player_died = true
-end
+M.on_player_died = Survival.player_died
 
 function M.on_entity_died(player, event)
     local entity = event.entity
@@ -600,19 +385,14 @@ function M.on_exit(player, data, reason)
     if md.boss and md.boss.valid then md.boss.destroy() end
     md.boss = nil
 
-    -- 清理小虫子
-    local adds = md.active_adds
-    md.active_adds = {}
-    for _, a in ipairs(adds) do
-        if a and a.valid then a.destroy() end
-    end
+    Survival.destroy_units(md, 'active_adds')
 
     -- 清理道具渲染
-    destroy_powerup_render(md)
+    Survival.destroy_powerup(md)
 
     -- 恢复狂暴 modifier（避免污染主世界）
     if md.rage_active then
-        remove_rage(player, md)
+        Survival.remove_rage(player, md)
     end
 
     -- 恢复速度 modifier
@@ -623,7 +403,7 @@ function M.on_exit(player, data, reason)
         end
     end
 
-    cleanup_top_gui(player)
+    Instance.clear_labels(player, TOP_LABELS)
 end
 
 --==============================================================================

@@ -626,50 +626,20 @@ function M.on_surface_init(surface, player, data, difficulty)
         difficulty_label_key = diff.display_name_key,
         puzzle = puzzle,
         solution = solution,
-        user_grid = {},
+        user_grid = Puzzle.empty_grid(grid_size, grid_size),
         conflicts = {},
         reward_multiplier = diff.reward_multiplier
     }
-
-    -- 初始化 user_grid 为全 0
-    local md = data.module_data
-    for r = 1, grid_size do
-        md.user_grid[r] = {}
-        for c = 1, grid_size do
-            md.user_grid[r][c] = 0
-        end
-    end
-
     -- 覆盖框架默认 time_limit（用难度专属值）
     data.time_limit = diff.time_limit or M.time_limit_default
 
     Instance.build_puzzle_room(surface, player)
 end
 
--- 进入副本：隐藏框架金币 label + 创建数独主 GUI + 提示玩法
-function M.on_enter(player, data, difficulty)
-    Puzzle.enter(player, data, create_main_gui, refresh_main_gui)
-
-    -- 提示玩法说明
-    local md = data.module_data
-    if md then
-        player.print({'amap.sudoku_enter',
-                      md.grid_size,
-                      {'amap.' .. md.difficulty_label_key}}, {r = 0, g = 1, b = 0})
-    end
-    player.print({'amap.sudoku_hint'}, {r = 1, g = 1, b = 0})
-end
-
--- 退出副本：销毁数独主 GUI
-function M.on_exit(player, data, reason)
-    Puzzle.close(player, GUI_SUDOKU_FRAME)
-end
-
--- 每 60 tick：静态游戏，无需操作
--- 保留空实现以备扩展（如未来加计时器刷新、玩家提示等）
-function M.on_tick(player, data)
-    -- no-op
-end
+Puzzle.bind_static(M, GUI_SUDOKU_FRAME,
+    Puzzle.enter_message(create_main_gui, refresh_main_gui, function(md)
+        return {'amap.sudoku_enter', md.grid_size, {'amap.' .. md.difficulty_label_key}}
+    end, 'amap.sudoku_hint'))
 
 -- 通关检测
 function M.check_victory(player, data)

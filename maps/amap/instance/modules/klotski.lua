@@ -462,25 +462,10 @@ function M.on_surface_init(surface, player, data, difficulty)
     Instance.build_puzzle_room(surface, player)
 end
 
-function M.on_enter(player, data, difficulty)
-    Puzzle.enter(player, data, create_main_gui, refresh_main_gui)
-
-    local md = data.module_data
-    if md then
-        player.print({'amap.klotski_enter',
-                      {'amap.' .. md.difficulty_label_key},
-                      md.puzzle_id}, {r = 0, g = 1, b = 0})
-    end
-    player.print({'amap.klotski_hint'}, {r = 1, g = 1, b = 0})
-end
-
-function M.on_exit(player, data, reason)
-    Puzzle.close(player, GUI_KL_FRAME)
-end
-
-function M.on_tick(player, data)
-    -- 静态游戏，无操作
-end
+Puzzle.bind_static(M, GUI_KL_FRAME,
+    Puzzle.enter_message(create_main_gui, refresh_main_gui, function(md)
+        return {'amap.klotski_enter', {'amap.' .. md.difficulty_label_key}, md.puzzle_id}
+    end, 'amap.klotski_hint'))
 
 function M.check_victory(player, data)
     local md = data.module_data

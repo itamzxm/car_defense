@@ -275,11 +275,7 @@ function M.on_surface_init(surface, player, data, difficulty)
     local cols = diff.cols
     local rows = diff.rows
 
-    local grid = {}
-    for r = 1, rows do
-        grid[r] = {}
-        for c = 1, cols do grid[r][c] = 0 end
-    end
+    local grid = Puzzle.empty_grid(rows, cols)
 
     data.module_data = {
         cols = cols,
@@ -297,15 +293,8 @@ function M.on_surface_init(surface, player, data, difficulty)
     Instance.build_puzzle_room(surface, player)
 end
 
-M.on_enter = Puzzle.enter_target(create_main_gui, refresh_gui, 'amap.suika_enter', TIER_CHAR)
-
-function M.on_exit(player, data, reason)
-    Puzzle.close(player, GUI_FRAME)
-end
-
-function M.on_tick(player, data)
-    -- no-op
-end
+Puzzle.bind_static(M, GUI_FRAME,
+    Puzzle.enter_target(create_main_gui, refresh_gui, 'amap.suika_enter', TIER_CHAR))
 
 M.check_victory = Puzzle.check_result
 

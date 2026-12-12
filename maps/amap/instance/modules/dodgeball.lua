@@ -23,6 +23,7 @@
 --   状态存放：per-player 私有态全在 data.module_data（框架副本数据 WPT.get().dungeons[player_index] 链路，随 Global.register 落存盘）
 
 local Instance = require 'maps.amap.instance.instance'
+local Survival = Instance.survival
 
 local M = Instance.new_module('dodgeball', 'item/explosive-rocket')
 M.time_limit_default = 90 * 60  -- 90 秒
@@ -106,25 +107,13 @@ end
 -- 顶栏 GUI
 local function update_top_gui(player, md)
     local top = player.gui.top
-    local function ensure(name)
-        local lbl = top[name]
-        if not lbl then
-            lbl = top.add({type = 'label', name = name, caption = ''})
-        end
-        return lbl
-    end
 
     local remaining_sec = math.max(0, math.floor((md.survive_expire_tick - game.tick) / 60))
-    ensure(GUI_TIME).caption = {'amap.dodgeball_remaining', remaining_sec}
-    ensure(GUI_DODGED).caption = {'amap.dodgeball_dodged', md.rockets_dodged}
+    Instance.top_label(top, GUI_TIME).caption = {'amap.dodgeball_remaining', remaining_sec}
+    Instance.top_label(top, GUI_DODGED).caption = {'amap.dodgeball_dodged', md.rockets_dodged}
 end
 
-local function cleanup_top_gui(player)
-    local top = player.gui.top
-    for _, name in ipairs({GUI_TIME, GUI_DODGED}) do
-        if top[name] then top[name].destroy() end
-    end
-end
+local TOP_LABELS = {GUI_TIME, GUI_DODGED}
 
 -- 创建 4 个无敌小沙虫（场地四角，视觉干扰）
 local function create_sandworms(surface, arena_half)
@@ -202,18 +191,7 @@ end
 function M.on_enter(player, data, difficulty_key)
     local diff = M.difficulty_settings[difficulty_key] or M.difficulty_settings.easy
 
-    -- 建立独立敌对 force
-    local dungeon_enemy = game.forces['dungeon_enemy']
-    if not dungeon_enemy then
-        dungeon_enemy = game.create_force('dungeon_enemy')
-        dungeon_enemy.set_friend('player', false)
-    end
-    local dungeon_force = game.forces[data.dungeon_force]
-    if dungeon_force then
-        dungeon_force.set_cease_fire('dungeon_enemy', false)
-        dungeon_force.set_friend('dungeon_enemy', false)
-        dungeon_enemy.set_friend(data.dungeon_force, false)
-    end
+    Survival.setup_enemy(data)
 
     local md = data.module_data
     if not md then return end
@@ -255,26 +233,11 @@ function M.on_tick(player, data)
     update_top_gui(player, md)
 end
 
-function M.check_victory(player, data)
-    local md = data.module_data
-    if not md then return nil end
+M.check_victory = Survival.check_victory(function(md, data)
+    return game.tick >= md.survive_expire_tick
+end)
 
-    if md.player_died then return 'defeat' end
-
-    if game.tick >= md.survive_expire_tick then
-        -- 奖励系数固定 1.0
-        Instance.set_reward_multiplier(player, 1.0)
-        return 'victory'
-    end
-
-    return nil
-end
-
-function M.on_player_died(player, data)
-    local md = data.module_data
-    if not md then return end
-    md.player_died = true
-end
+M.on_player_died = Survival.player_died
 
 function M.on_entity_died(player, event)
     local entity = event.entity
@@ -298,7 +261,7 @@ function M.on_exit(player, data, reason)
         md.sandworms = nil
     end
 
-    cleanup_top_gui(player)
+    Instance.clear_labels(player, TOP_LABELS)
 end
 
 --==============================================================================

@@ -186,18 +186,11 @@ end
 -- 顶栏 GUI
 local function update_top_gui(player, md)
     local top = player.gui.top
-    local function ensure(name)
-        local lbl = top[name]
-        if not lbl then
-            lbl = top.add({type = 'label', name = name, caption = ''})
-        end
-        return lbl
-    end
 
     local remaining_sec = math.max(0, math.floor((md.end_tick - game.tick) / 60))
     local min = math.floor(remaining_sec / 60)
     local sec = remaining_sec % 60
-    ensure(GUI_TIME).caption = {'amap.gold_digger_time', min, sec}
+    Instance.top_label(top, GUI_TIME).caption = {'amap.gold_digger_time', min, sec}
 
     local found_count = 0
     local total_fake = 0
@@ -207,15 +200,10 @@ local function update_top_gui(player, md)
             if not t.is_real then total_fake = total_fake + 1 end
         end
     end
-    ensure(GUI_HINT).caption = {'amap.gold_digger_status', total_fake, #md.treasures - 1}
+    Instance.top_label(top, GUI_HINT).caption = {'amap.gold_digger_status', total_fake, #md.treasures - 1}
 end
 
-local function cleanup_top_gui(player)
-    local top = player.gui.top
-    for _, name in ipairs({GUI_HINT, GUI_TIME}) do
-        if top[name] then top[name].destroy() end
-    end
-end
+local TOP_LABELS = {GUI_HINT, GUI_TIME}
 
 --==============================================================================
 -- 钩子
@@ -280,22 +268,7 @@ function M.on_tick(player, data)
     update_top_gui(player, md)
 end
 
-function M.check_victory(player, data)
-    local md = data.module_data
-    if not md then return nil end
-
-    if md.finished then
-        if md.victory then
-            -- 奖励系数固定 1.0（2026-08-10 用户决策）
-            Instance.set_reward_multiplier(player, 1.0)
-            return 'victory'
-        else
-            return 'defeat'
-        end
-    end
-
-    return nil
-end
+M.check_victory = Instance.check_finished
 
 -- on_pre_player_mined_item：挖岩石判定
 -- 关键：严格 surface 判断，避免污染主世界
@@ -379,7 +352,7 @@ function M.on_exit(player, data, reason)
         player.force.manual_mining_speed_modifier = 0
     end
 
-    cleanup_top_gui(player)
+    Instance.clear_labels(player, TOP_LABELS)
 end
 
 --==============================================================================
