@@ -297,16 +297,16 @@ function Public.bei_dong_zhao_huan(player, q_idx)
         local choice = first - 1 + math.random(1, #choices - first + 1)
         local name = choices[choice]
         local placement = surface.find_non_colliding_position(name, pos, 16, 0.5)
-        if not placement then return true end
+        -- 遇阻时停止本轮，已成功召唤的单位仍要进入下方回收任务。
+        if not placement then break end
         local unit = surface.create_entity({name = name, position = placement, force = player.force})
-        if unit and unit.valid then
-            Effects.pet_label(player, unit)
-            summoned[#summoned + 1] = unit
-            budget = budget - (fallback and 1 or biter_costs[name])
-            -- 预算递减，超出余额的虫种必在列表前端，不再复制剩余候选。
-            while first <= #choices and biter_costs[choices[first]] > budget do
-                first = first + 1
-            end
+        if not unit or not unit.valid then break end
+        Effects.pet_label(player, unit)
+        summoned[#summoned + 1] = unit
+        budget = budget - (fallback and 1 or biter_costs[name])
+        -- 预算递减，超出余额的虫种必在列表前端，不再复制剩余候选。
+        while first <= #choices and biter_costs[choices[first]] > budget do
+            first = first + 1
         end
     end
     if #summoned > 0 then
