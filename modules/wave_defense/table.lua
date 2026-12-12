@@ -92,42 +92,23 @@ function Public.reconcile_pentapod_counts()
     end
 end
 
---- 检查是否可以生成虫子（使用 active_biter_count / max_active_biters，含五足虫独立上限）
--- @param unit_name string 虫子名称
--- @return boolean true=可以生成
--- @return string|nil category 当返回false时，表示超额的分类
+-- 与复活共用准入检查。触顶先纠偏，未登记的同队成员不预占名额。
+local pentapod_counts = {stomper = 'stomper_count', strafer = 'strafer_count'}
+
+local function has_capacity(category)
+    if this.active_biter_count >= this.max_active_biters then return false end
+    local key = pentapod_counts[category]
+    if key and this[key] >= this.max_pentapods_per_type then
+        Public.reconcile_pentapod_counts()
+        if this[key] >= this.max_pentapods_per_type then return false end
+    end
+    return true
+end
+
 function Public.try_register_biter_spawn(unit_name)
     local category = BiterCategoryMap[unit_name]
-    if not category then
-        -- 不在映射表中的虫子（如demolisher），不受本系统管理
-        return true, nil
-    end
-
-    local active_biter_count = Public.get('active_biter_count')
-    local max_active_biters = Public.get('max_active_biters')
-
-    if active_biter_count >= max_active_biters then
-        return false, category
-    end
-
-    -- 五足虫独立上限检查（带自愈：被拦截时先核实计数器是否准确）
-    if category == 'stomper' then
-        if Public.get('stomper_count') >= Public.get('max_pentapods_per_type') then
-            Public.reconcile_pentapod_counts()
-            if Public.get('stomper_count') >= Public.get('max_pentapods_per_type') then
-                return false, category
-            end
-        end
-    elseif category == 'strafer' then
-        if Public.get('strafer_count') >= Public.get('max_pentapods_per_type') then
-            Public.reconcile_pentapod_counts()
-            if Public.get('strafer_count') >= Public.get('max_pentapods_per_type') then
-                return false, category
-            end
-        end
-    end
-
-    return true, category
+    if not category then return true, nil end
+    return has_capacity(category), category
 end
 
 --- BUG-4：清空全部血量池（重开游戏时调用）
@@ -154,28 +135,16 @@ function Public.add_health_to_pool(unit_name, quality_name, category)
     Public.set('biter_health_pools', pools)
 end
 
---- 增加五足虫类型计数（实际生成虫时调用）
--- @param unit_name string 虫子名称
 function Public.inc_type_counter(unit_name)
-    local category = BiterCategoryMap[unit_name]
-    if category == 'stomper' then
-        Public.set('stomper_count', (Public.get('stomper_count') or 0) + 1)
-    elseif category == 'strafer' then
-        Public.set('strafer_count', (Public.get('strafer_count') or 0) + 1)
-    end
+    local key = pentapod_counts[BiterCategoryMap[unit_name]]
+    if key then Public.set(key, (Public.get(key) or 0) + 1) end
 end
 
---- 减少五足虫类型计数（虫死亡/超时/转化时调用）
--- @param unit_name string 虫子名称
 function Public.dec_type_counter(unit_name)
-    local category = BiterCategoryMap[unit_name]
-    if category == 'stomper' then
-        local c = Public.get('stomper_count') or 0
-        if c > 0 then Public.set('stomper_count', c - 1) end
-    elseif category == 'strafer' then
-        local c = Public.get('strafer_count') or 0
-        if c > 0 then Public.set('strafer_count', c - 1) end
-    end
+    local key = pentapod_counts[BiterCategoryMap[unit_name]]
+    if not key then return end
+    local count = Public.get(key) or 0
+    if count > 0 then Public.set(key, count - 1) end
 end
 
 --- 虫子死亡时：血量池复活 / 威胁复活，两条独立路径
@@ -187,32 +156,7 @@ function Public.on_managed_biter_death(entity, is_managed)
         return  -- 不受本系统管理的虫子
     end
 
-    -- 活跃上限检查（仅受管理虫子需要）
-    if is_managed then
-        local active_biter_count = Public.get('active_biter_count')
-        local max_active_biters = Public.get('max_active_biters')
-        if active_biter_count >= max_active_biters then
-            return
-        end
-
-        -- 五足虫独立上限检查（复活前，带自愈）
-        if category == 'stomper' then
-            if Public.get('stomper_count') >= Public.get('max_pentapods_per_type') then
-                Public.reconcile_pentapod_counts()
-                if Public.get('stomper_count') >= Public.get('max_pentapods_per_type') then
-                    return
-                end
-            end
-        end
-        if category == 'strafer' then
-            if Public.get('strafer_count') >= Public.get('max_pentapods_per_type') then
-                Public.reconcile_pentapod_counts()
-                if Public.get('strafer_count') >= Public.get('max_pentapods_per_type') then
-                    return
-                end
-            end
-        end
-    end
+    if is_managed and not has_capacity(category) then return end
 
     -- 读取死亡虫子的原型血量（含品质加成）
     local surface = entity.surface
@@ -227,15 +171,12 @@ function Public.on_managed_biter_death(entity, is_managed)
     end
 
     local can_revive = false
-    local from_health_pool = false
-    local from_threat = false
 
     -- ===== 路径A：血量池复活（所有虫子共用） =====
     local pools = Public.get('biter_health_pools')
     local pool = pools[category]
     if pool and pool.pending_health >= unit_health then
         can_revive = true
-        from_health_pool = true
         -- 立即扣除血量
         pool.pending_health = pool.pending_health - unit_health
         Public.set('biter_health_pools', pools)
@@ -247,7 +188,6 @@ function Public.on_managed_biter_death(entity, is_managed)
         local active_biter_threat = Public.get('active_biter_threat')
         if threat > 0 and active_biter_threat < threat then
             can_revive = true
-            from_threat = true
         end
     end
 
