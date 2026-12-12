@@ -9,15 +9,10 @@ local TianfuQuality = require 'maps.amap.tianfu_quality'  -- 天赋品质系统 
 
 local Public = {}
 
--- 获取已初始化的表引用
-local goal = {'unit', 'turret', 'unit-spawner','spider-leg','combat-robot','spider-unit'}
-
--- 品质系数表（Phase B 方案2）
--- 核心数值 ≤10 用 LOW（普通=基准×1，传说×1.8，普通档不削弱）；>10 用 REG（普通×0.8，传说×1.6）
-local COEFF_LOW = {1, 1.2, 1.4, 1.6, 1.8}
-local COEFF_REG = {1, 1.2, 1.4, 1.6, 1.8}
+local COEFF_LOW, COEFF_REG = TianfuQuality.low, TianfuQuality.regular
+local GRADES = TianfuQuality.grades
 -- 成品类天赋：物品品质名（q_idx 1..5 → normal..legendary），用于 player.insert 的 quality 字段
-local QUALITY_NAMES = {'normal', 'uncommon', 'rare', 'epic', 'legendary'}
+local QUALITY_NAMES = TianfuQuality.item_names
 
 -- 辅助函数
 local function new_print(player, text, q_idx)
@@ -37,21 +32,14 @@ local function new_print(player, text, q_idx)
 
     for _, target_player in pairs(game.connected_players) do
         if player.surface == target_player.surface then
-        target_player.create_local_flying_text{
-            text = text,
-            color = player.color,
-            position = player.physical_position,
-            speed = 0.8
-        }
+            target_player.create_local_flying_text{
+                text = text,
+                color = player.color,
+                position = player.physical_position,
+                speed = 0.8
+            }
+        end
     end
-    end
-
-    -- player.create_local_flying_text{
-    --     text = text,
-    --     color = player.color,
-    --     position = player.physical_position,
-    --     speed = 0.8
-    -- }
 end
 
 -- 一次性技能函数定义
@@ -64,7 +52,6 @@ local function dgzg(player, q_idx)
     new_print(player, {'tianfu.dgzg_over'})
     return true
 end
-
 
 local function hc(player, q_idx)
     local index = player.index
@@ -88,7 +75,7 @@ end
 
 local function shit_luck(player, q_idx)
     -- 随机决定抽奖次数（品质越高次数越多）
-    local draw_count = ({2, 3, 4, 5, 6})[q_idx or 1]
+    local draw_count = GRADES.shit_luck[q_idx or 1]
     
     for i = 1, draw_count do
         local luck = math.floor(math.random(1, 150))
@@ -162,41 +149,35 @@ local function quanneng(player, q_idx)
     return true
 end
 
-
-
-
-
-local function mokuaizhuangjia(player, q_idx)
-    -- 赠送模块装甲MK0和相关装备（成品类：物品品质 = 天赋品质）
-    local q = QUALITY_NAMES[q_idx or 1]
-    player.insert({
-        name = 'modular-armor',
-        count = 1,
-        quality = q
-    })
-    player.insert({
-        name = 'construction-robot',
-        count = 10,
-        quality = q
-    })
-    player.insert({
-        name = 'personal-roboport-equipment',
-        count = 1,
-        quality = q
-    })
-    player.insert({
-        name = 'battery-equipment',
-        count = 2,
-        quality = q
-    })
-    player.insert({
-        name = 'solar-panel-equipment',
-        count = 10,
-        quality = q
-    })
-    new_print(player, {'tianfu.mokuaizhuangjia_over'})
-    return true
+-- 不经过周期补给，逐项直接发给学习者。背包不足时发放顺序会影响结果。
+local function gift(message, items)
+    return function(player, q_idx)
+        local quality = QUALITY_NAMES[q_idx or 1]
+        for _, item in ipairs(items) do
+            player.insert({name = item.name, count = item.count, quality = quality})
+        end
+        new_print(player, {message})
+        return true
+    end
 end
+
+local mokuaizhuangjia = gift('tianfu.mokuaizhuangjia_over', {
+    {name = 'modular-armor', count = 1},
+    {name = 'construction-robot', count = 10},
+    {name = 'personal-roboport-equipment', count = 1},
+    {name = 'battery-equipment', count = 2},
+    {name = 'solar-panel-equipment', count = 10}
+})
+
+local waixinglaike = gift('tianfu.waixinglaike_over', {
+    {name = 'biolab', count = 1}
+})
+
+local jqrpu = gift('tianfu.jqrpu_over', {
+    {name = 'roboport', count = 2},
+    {name = 'storage-chest', count = 1},
+    {name = 'construction-robot', count = 130}
+})
 
 local function rs(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
@@ -211,39 +192,6 @@ local function xuetu(player, q_idx)
     -- 手搓经验倍数+1.5（低基础值，用 LOW 系数）
     main_table.crafting_exp_multiplier[player.index] = main_table.crafting_exp_multiplier[player.index] + 1.5 * COEFF_LOW[q_idx or 1]
     new_print(player, {'tianfu.xuetu_over'})
-    return true
-end
-
-local function waixinglaike(player, q_idx)
-    -- 成品类：生物实验室品质 = 天赋品质
-    player.insert({
-        name = 'biolab',
-        count = 1,
-        quality = QUALITY_NAMES[q_idx or 1]
-    })
-    new_print(player, {'tianfu.waixinglaike_over'})
-    return true
-end
-
-local function jqrpu(player, q_idx)
-    -- 成品类：机器人指令塔/储物箱/建筑机器人 品质 = 天赋品质
-    local q = QUALITY_NAMES[q_idx or 1]
-    player.insert({
-        name = 'roboport',
-        count = 2,
-        quality = q
-    })
-    player.insert({
-        name = 'storage-chest',
-        count = 1,
-        quality = q
-    })
-    player.insert({
-        name = 'construction-robot',
-        count = 130,
-        quality = q
-    })
-    new_print(player, {'tianfu.jqrpu_over'})
     return true
 end
 

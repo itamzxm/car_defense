@@ -25,6 +25,11 @@ local QUALITY_COLORS = {
 local COEFF_LOW = {1, 1.2, 1.4, 1.6, 1.8}
 local COEFF_REG = {1, 1.2, 1.4, 1.6, 1.8}
 
+-- 卡面、一次性、周期和触发技能共用，加载后只读。保留两条独立的倍率曲线。
+Public.low = COEFF_LOW
+Public.regular = COEFF_REG
+Public.item_names = {'normal', 'uncommon', 'rare', 'epic', 'legendary'}
+
 -- 小额数量逐档取值，卡面与实际结算共用。是否缺省到第一档由各技能原规则决定。
 local SMALL_COUNTS = {1, 1, 2, 2, 3}
 
@@ -46,10 +51,11 @@ local function fmt2(x)
 end
 
 -- 数值类天赋描述展示表：vals 为描述里随品质缩放的基准数字（普通档=q=1 即 vals×COEFF[1]）
+local RANKS = {1, 2, 3, 4, 5}
 local DISPLAY = {
     mlst = { coeff = 'LOW', vals = {1, 5} },  -- 每分钟活力 1~5，按品质缩放
     rsrl = { mult = 'LOW' },  -- 肉身熔炉：冶炼量=max(力量,敏捷)×品质系数(普通=基准,传说1.8×)
-    shoucuo_de_shen = { arr = {1, 2, 3, 4, 5} },  -- 手搓的神：品质作用于额外获得数量 1/2/3/4/5
+    shoucuo_de_shen = { arr = RANKS },  -- 手搓的神：品质作用于额外获得数量 1/2/3/4/5
     hc = { coeff = 'LOW', vals = {5} },                                                    -- 汽车等级 +5
     rich_son = { coeff = 'REG', vals = {7000} },                                           -- 金币 7000
     rs = { coeff = 'REG', vals = {80} },                                                   -- 活力 80
@@ -124,12 +130,12 @@ local DISPLAY = {
     shui_hu_fu = { arr = SMALL_COUNTS },          -- 每30秒充能层数
     chaoshikongshangdian = { arr = {20, 16, 12, 8, 4} },  -- 原价折扣%(逆方向:品质越高越便宜)
     yelianche = { coeff = 'REG', vals = {50} },           -- 冶炼量=敏捷50%×REG
-    tianzhao = { arr = {1, 2, 3, 4, 5} },                -- 点燃目标数
+    tianzhao = { arr = RANKS },                -- 点燃目标数
     yuedui_gushou = { coeff = 'REG', vals = {20} },       -- 半径20×REG
     tesla_battery = { coeff = 'REG', vals = {10} },       -- 满充能金币=敏捷10%×REG
     lidazhuanfei = { coeff = 'REG', vals = {20} },        -- 力量20%伤害×REG
     ailunisi = { arr = {1.5, 2.0, 2.5, 3.0, 3.5} },      -- 周期伤害倍率
-    haiguanfang = { arr = {1, 2, 3, 4, 5} },             -- 鱼数
+    haiguanfang = { arr = RANKS },             -- 鱼数
     mijingzhang = { mult = 'REG' },                    -- 魔晶杖：基准伤害公式 × REG
     gongshengti = { coeff = 'LOW', vals = {50} },       -- 共生体 效率50%×LOW
     wuqidashi = { coeff = 'LOW', vals = {20} },         -- 电磁专家 激光伤害+20%×LOW
@@ -159,7 +165,7 @@ local DISPLAY = {
     dijiaojiaotu = { coeff = 'LOW', vals = {2, 5} },           -- 低级教徒 法力2/经验5×LOW
     pochen_bawangqiang = { vals = { {v = 50, c = 'REG'}, {v = 25, c = 'REG'}, {v = 10, c = 'LOW'} } }, -- 破阵霸王枪 力50%×REG/血25%×REG/伤+10×LOW
     shimozhe = { arr = SMALL_COUNTS },                            -- 噬魔者 法力+{1,1,2,2,3}
-    yl = { arr = {1, 2, 3, 4, 5} },                              -- 鱼灵 攻击目标数
+    yl = { arr = RANKS },                              -- 鱼灵 攻击目标数
     yanmo = { mult = 'REG' },                                  -- 炎魔 伤害×REG
     leitingwanjun = { mult = 'REG' },                       -- 雷霆万钧 伤害×REG
     smlw = { mult = 'REG' },                                  -- 神秘礼物 抽奖力度×REG
@@ -235,6 +241,13 @@ local DISPLAY = {
     gongbingcanmou = { coeff = 'REG', vals = {20} },               -- 工兵参谋：单次施工 20×REG 段
     qiushengbenneng = { coeff = 'REG', vals = {100} },             -- 求生本能：低血回复效果+100%×REG
 }
+
+-- 只有逐档数值直接用于结算。描述中的系数与格式化文字不参与游戏计算。
+local grades = {}
+for id, entry in pairs(DISPLAY) do
+    if entry.arr then grades[id] = entry.arr end
+end
+Public.grades = grades
 
 -- 学天赋时调用一次：直接返回品质整数 1..5（基础权重；转运保底不在天赋品质域结算）
 -- tier: 'low'(默认,普通购买) / 'mid'(中级购买) / 'high'(高级购买)，对应 quality_weights 三档（utils/quality_roll.lua）

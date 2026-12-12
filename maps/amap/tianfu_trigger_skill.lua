@@ -27,14 +27,15 @@ local tianfu_time_skill = require 'maps.amap.tianfu_time_skill'
 local functions = require 'maps.amap.functions'
 local Runtime = require 'maps.amap.tianfu_runtime'
 local Effects = require 'maps.amap.tianfu_effects'
-local small_count = require 'maps.amap.tianfu_quality'.small_count
+local TianfuQuality = require 'maps.amap.tianfu_quality'
+local small_count = TianfuQuality.small_count
 
 local Public = {}
 
 -- 品质系数表（下标 1-5 ＝ normal→legendary）：LOW/REG 当前同值；天赋效果按 q_idx 取倍率。
-local COEFF_LOW = {1, 1.2, 1.4, 1.6, 1.8}
-local COEFF_REG = {1, 1.2, 1.4, 1.6, 1.8}
-local QUALITY_NAMES = {'normal', 'uncommon', 'rare', 'epic', 'legendary'}
+local COEFF_LOW, COEFF_REG = TianfuQuality.low, TianfuQuality.regular
+local GRADES = TianfuQuality.grades
+local QUALITY_NAMES = TianfuQuality.item_names
 
 -- 获取已初始化的表引用
 local goal = {'unit', 'turret', 'unit-spawner','spider-leg','combat-robot','spider-unit'}
@@ -195,7 +196,7 @@ function Public.relife(player, q_idx)
     if check_tick(player, 'relife') then
         player.character.destructible = false
         player.character.health = 100
-        Task.set_timeout_in_ticks(math.floor(60 * ({6, 7, 8, 9, 10})[q_idx or 1]), un_wudi, player)
+        Task.set_timeout_in_ticks(math.floor(60 * GRADES.relife[q_idx or 1]), un_wudi, player)
 
         local biter_name = { 'behemoth-biter', 'behemoth-spitter', 'big-biter', 'big-spitter', 'medium-biter', 'medium-spitter',
             'small-biter', 'small-spitter' }
@@ -320,20 +321,33 @@ function Public.smmf(player, event, q_idx)
 end
 
 -- 力量提升
-function Public.liliangup(player, q_idx)
-    local this = TPT.get()
-    if not this.mine_count[player.name] then
-        this.mine_count[player.name] = 0
-    end
-    this.mine_count[player.name] = this.mine_count[player.name] + 1
-    if this.mine_count[player.name] >= 10 then
-        this.mine_count[player.name] = this.mine_count[player.name] - 10
-        local rpg_t = rpgtable.get('rpg_t')
-        local liliangup_gain = small_count(q_idx or 1)
-        rpg_t[player.index].strength = rpg_t[player.index].strength + liliangup_gain
-        new_print(player, { 'tianfu.liliangup_over', liliangup_gain })
+-- 达标时先扣一次计数，再结算。保留历史余数，也保留结算期间重入的进度。
+local function every_n(field, threshold, award)
+    return function(player, q_idx)
+        local counts = TPT.get()[field]
+        local name = player.name
+        local total = (counts[name] or 0) + 1
+        if total < threshold then
+            counts[name] = total
+            return
+        end
+        counts[name] = total - threshold
+        award(player, q_idx)
     end
 end
+
+local attributes = {'vitality', 'magicka', 'strength', 'dexterity'}
+local function attribute_reward(message, attribute)
+    return function(player, q_idx)
+        local stats = rpgtable.get('rpg_t')[player.index]
+        local gain = small_count(q_idx or 1)
+        local key = attribute or attributes[math.random(1, #attributes)]
+        stats[key] = stats[key] + gain
+        new_print(player, {message, gain})
+    end
+end
+
+Public.liliangup = every_n('mine_count', 10, attribute_reward('tianfu.liliangup_over', 'strength'))
 
 -- 饮血剑
 function Public.yinxuejian(player, q_idx)
@@ -384,51 +398,17 @@ function Public.yinxuejian(player, q_idx)
 end
 
 -- 吸血
-function Public.xixue(player, q_idx)
-    local this = TPT.get()
-    if not this.xixue_count[player.name] then
-        this.xixue_count[player.name] = 0
-    end
-    this.xixue_count[player.name] = this.xixue_count[player.name] + 1
-    if this.xixue_count[player.name] >= 75 then
-        this.xixue_count[player.name] = this.xixue_count[player.name] - 75
-        local rpg_t = rpgtable.get('rpg_t')
-        local stat_gain = small_count(q_idx or 1)
-
-        local choices = { function()
-            rpg_t[player.index].vitality = rpg_t[player.index].vitality + stat_gain
-        end, function()
-            rpg_t[player.index].magicka = rpg_t[player.index].magicka + stat_gain
-        end, function()
-            rpg_t[player.index].strength = rpg_t[player.index].strength + stat_gain
-        end, function()
-            rpg_t[player.index].dexterity = rpg_t[player.index].dexterity + stat_gain
-        end }
-
-        local idx = math.random(1, #choices)
-        choices[idx]()
-        new_print(player, { 'tianfu.xixue_over', stat_gain })
-    end
-end
+Public.xixue = every_n('xixue_count', 75, attribute_reward('tianfu.xixue_over'))
 
 -- 失心疯
-function Public.sxf(player, q_idx)
-    local this = TPT.get()
-    if not this.sxf_count[player.name] then
-        this.sxf_count[player.name] = 0
-    end
-    this.sxf_count[player.name] = this.sxf_count[player.name] + 1
-    if this.sxf_count[player.name] >= 30 then
-        this.sxf_count[player.name] = this.sxf_count[player.name] - 30
-        local rpg_t = rpgtable.get('rpg_t')
-        local gain = math.floor(30 * COEFF_REG[q_idx or 1] + 0.5)
-        rpg_t[player.index].dexterity = rpg_t[player.index].dexterity + gain
-        rpgtable.update_player_stats(player)
-
-        Task.set_timeout_in_ticks(60 * 30, lose_dexterity, { player = player, q_idx = q_idx })
-        new_print(player, { 'tianfu.sxf_over', gain })
-    end
-end
+Public.sxf = every_n('sxf_count', 30, function(player, q_idx)
+    local stats = rpgtable.get('rpg_t')[player.index]
+    local gain = math.floor(30 * COEFF_REG[q_idx or 1] + 0.5)
+    stats.dexterity = stats.dexterity + gain
+    rpgtable.update_player_stats(player)
+    Task.set_timeout_in_ticks(60 * 30, lose_dexterity, {player = player, q_idx = q_idx})
+    new_print(player, {'tianfu.sxf_over', gain})
+end)
 
 -- 血术
 function Public.xueshu(player, q_idx)
@@ -684,7 +664,7 @@ function Public.yl(player, position, q_idx)
         damage = 3000
     end
     
-    local target_count = ({1, 2, 3, 4, 5})[q_idx or 1]
+    local target_count = GRADES.yl[q_idx or 1]
     local surface = player.physical_surface
     local enemies = EntityCache.find_entities_cached(surface, {position = position, radius = 3, force = 'enemy', type = goal, limit = target_count})
     
@@ -729,7 +709,7 @@ function Public.willdie(player, q_idx)
             or spawn_pos
             or {x = 0, y = 0}, main_surface)
 
-        Task.set_timeout_in_ticks(math.floor(60 * ({8, 9, 10, 11, 12})[q_idx or 1]), teleport_before, data)
+        Task.set_timeout_in_ticks(math.floor(60 * GRADES.willdie[q_idx or 1]), teleport_before, data)
 
         new_print(player, {'tianfu.willdie_over'})
 
@@ -742,7 +722,7 @@ function Public.yanshu(player, q_idx)
         local index = player.index
         local main_table = WPT.get()
         local main_surface = game.surfaces[main_table.active_surface_index]
-        local heal_pct = ({0.1, 0.2, 0.3, 0.4, 0.5})[q_idx or 1]
+        local heal_pct = GRADES.yanshu[q_idx or 1]
         player.character.health = math.min(player.character.max_health, player.character.health + player.character.max_health * heal_pct)
 
         local spawn_pos = game.forces.player.get_spawn_position(main_surface)
@@ -1075,20 +1055,7 @@ function Public.zg(player, q_idx)
 end
 
 -- 赏金猎人
-function Public.sgj(player, q_idx)
-    local this = TPT.get()
-    if not this.sgj_count[player.name] then
-        this.sgj_count[player.name] = 0
-    end
-    this.sgj_count[player.name] = this.sgj_count[player.name] + 1
-    if this.sgj_count[player.name] >= 50 then
-        this.sgj_count[player.name] = this.sgj_count[player.name] - 50
-        local rpg_t = rpgtable.get('rpg_t')
-        local sgj_gain = small_count(q_idx or 1)
-        rpg_t[player.index].strength = rpg_t[player.index].strength + sgj_gain
-        new_print(player, { 'tianfu.sgj_over', sgj_gain })
-    end
-end
+Public.sgj = every_n('sgj_count', 50, attribute_reward('tianfu.sgj_over', 'strength'))
 
 -- 赏金猎人
 function Public.sangjin(player, entity, q_idx)
@@ -1543,7 +1510,7 @@ function Public.shoucuo_de_shen(player, event, q_idx)
             local main_inventory = player.get_main_inventory()
             if main_inventory and main_inventory.valid then
                 -- 插入额外物品
-                insert_item_to_player(player, item_name, ({1, 2, 3, 4, 5})[q_idx or 1])
+                insert_item_to_player(player, item_name, GRADES.shoucuo_de_shen[q_idx or 1])
             end
         end
     end
@@ -1763,7 +1730,7 @@ function Public.shencizhishou(player, event_data, q_idx)
         this.shencizhishou_active = {}
     end
     
-    local duration_seconds = ({16, 17, 18, 19, 20})[q_idx or 1] -- 持续秒数随品质(11223类)
+    local duration_seconds = GRADES.shencizhishou[q_idx or 1] -- 持续秒数随品质(11223类)
     
     this.shencizhishou_active[player_index] = {
         end_tick = game.tick + 60 * duration_seconds,
@@ -2714,7 +2681,7 @@ Public.luoduozhexuemai = function(player, q_idx)
     if max_health <= current_health then
         return false
     end
-    local pct = ({4, 4, 6, 6, 8})[q_idx or 1]
+    local pct = GRADES.luoduozhexuemai[q_idx or 1]
     if is_highest_attribute(player, 'strength') then
         pct = pct * 1.5
     end
@@ -2753,7 +2720,7 @@ Public.bujiezhiqu = function(player, q_idx)
         return false
     end
     state.n = state.n - 1
-    local heal_amount = math.floor(player.character.max_health * ({40, 50, 60, 70, 80})[q_idx or 1] / 100)
+    local heal_amount = math.floor(player.character.max_health * GRADES.bujiezhiqu[q_idx or 1] / 100)
     heal_amount = math.floor(heal_amount * tianfu_time_skill.get_heal_mult(player))
     player.character.health = math.min(player.character.health + heal_amount, player.character.max_health)
     player.character.destructible = false
@@ -2912,7 +2879,7 @@ Public.yinglingwange = function(player1, dead_player, dead_max_health, q_idx)
     if not check_tick(player1, 'yinglingwange') then
         return false
     end
-    local damage = math.floor(dead_max_health * ({50, 60, 70, 80, 100})[q_idx or 1] / 100)
+    local damage = math.floor(dead_max_health * GRADES.yinglingwange[q_idx or 1] / 100)
     if damage > 0 then
         local surface = dead_player.physical_surface
         local position = dead_player.physical_position
@@ -3024,7 +2991,7 @@ Public.shoujijigong = function(player, entity, q_idx)
     if not entity or not entity.valid then
         return false
     end
-    local amount = math.floor(entity.max_health * ({0.2, 0.3, 0.4, 0.5, 0.8})[q_idx or 1] / 100)
+    local amount = math.floor(entity.max_health * GRADES.shoujijigong[q_idx or 1] / 100)
     if amount > 500 then
         amount = 500
     end
@@ -3062,7 +3029,7 @@ Public.yichanzhixingren = function(player1, dead_player, q_idx)
         return false
     end
     local this = TPT.get()
-    local pension = math.min(math.floor(dead_player.get_item_count('coin') * ({5, 8, 10, 15, 20})[q_idx or 1] / 100), 5000)
+    local pension = math.min(math.floor(dead_player.get_item_count('coin') * GRADES.yichanzhixingren[q_idx or 1] / 100), 5000)
     if pension > 0 then
         insert_item_to_player(player1, 'coin', pension)
         new_print(player1, { 'tianfu.yichanzhixingren_over', pension, dead_player.name })
@@ -3105,7 +3072,7 @@ Public.huoshuidongyin = function(player, event, q_idx)
     if not this.huoshuidongyin_last then
         this.huoshuidongyin_last = {}
     end
-    local interval = ({12, 10, 8, 7, 6})[q_idx or 1] * 60
+    local interval = GRADES.huoshuidongyin[q_idx or 1] * 60
     local last = this.huoshuidongyin_last[player.index]
     if last and game.tick - last < interval then
         return false
