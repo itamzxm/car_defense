@@ -248,65 +248,24 @@ local function jqrpu(player, q_idx)
 end
 
 -- 一次性技能表
-local once_skills = {
-    ['dgzg'] = {
-        name = dgzg
-    },
-    ['hc'] = {
-        name = hc
-    },
-    ['rich_son'] = {
-        name = rich_son
-    },
-
-    ['shit_luck'] = {
-        name = shit_luck
-    },
-    ['rs'] = {
-        name = rs
-    },
-    ['tsxf'] = {
-        name = tsxf
-    },
-    ['bulider'] = {
-        name = bulider
-    },
-    ['chishang'] = {
-        name = chishang
-    },
-    ['quanneng'] = {
-        name = quanneng
-    },
-
-    ['mokuaizhuangjia'] = {
-        name = mokuaizhuangjia
-    },
-    ['xuetu'] = {
-        name = xuetu
-    },
-    ['waixinglaike'] = {
-        name = waixinglaike
-    },
-    ['jqrpu'] = {
-        name = jqrpu
-    }
+-- 同一注册表同时提供抽选记录和按技能 ID 调用的入口。
+Public.once_skills = {
+    dgzg = {name = dgzg},
+    hc = {name = hc},
+    rich_son = {name = rich_son},
+    shit_luck = {name = shit_luck},
+    rs = {name = rs},
+    tsxf = {name = tsxf},
+    bulider = {name = bulider},
+    chishang = {name = chishang},
+    quanneng = {name = quanneng},
+    mokuaizhuangjia = {name = mokuaizhuangjia},
+    xuetu = {name = xuetu},
+    waixinglaike = {name = waixinglaike},
+    jqrpu = {name = jqrpu},
 }
-
--- 公共接口
-Public.once_skills = once_skills
-Public.dgzg = dgzg
-Public.hc = hc
-Public.rich_son = rich_son
-Public.shit_luck = shit_luck
-Public.rs = rs
-Public.tsxf = tsxf
-Public.bulider = bulider
-Public.chishang = chishang
-Public.quanneng = quanneng
--- Public.high_debt = high_debt
-Public.mokuaizhuangjia = mokuaizhuangjia
-Public.jqrpu = jqrpu
-Public.xuetu = xuetu
-Public.waixinglaike = waixinglaike
+for id, entry in pairs(Public.once_skills) do
+    Public[id] = entry.name
+end
 
 return Public
