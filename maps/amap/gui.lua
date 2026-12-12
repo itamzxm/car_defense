@@ -18,8 +18,6 @@ local WD = require 'modules.wave_defense.table'
 local tianfu = require 'maps.amap.tianfu'
 local rpgtable = require 'modules.rpg.table'
 local TianfuQuality = require 'maps.amap.tianfu_quality'  -- 天赋品质系统 helper（方案 D）
--- 注意：World 在文件头已 require 过（第 7 行），此处为重复声明——同名 local 遮蔽、值相同＝无害冗余，顺手清需连同第 7 行一起。
-local World = require 'maps.amap.world.framework'  -- 世界框架（world_bonus_type 声明式查表）
 local Settle = require 'maps.amap.settle_screen'  -- 局末结算屏（只借本 handler 处理「知道了」点击，不新增订阅）
 
 -- 模块公开接口
@@ -113,12 +111,8 @@ local function validate_player(player)
            game.players[player.name]
 end
 
--- 获取技能冷却信息
+-- 只从已验证玩家和已选技能的刷新循环调用。初始化冷却表早于窗口检查。
 local function get_skill_cooling_info(player, skill)
-    if not (validate_player(player) and skill) then
-        return 0, 0
-    end
-    
     local tianfu_table = TPT.get()
     local nap = tianfu_table.tianfu_cooldown[skill] or 0
     
@@ -154,70 +148,36 @@ local function is_talent_blacklisted(talent_id)
     return false
 end
 
--- 获取天赋名称列表（带缓存）
--- 天赋名/键缓存：缓存键＝玩家名，有效性＝WPT.version 代次比对（reset_table 每次复位 +1，见 amap/table.lua）——
--- 换局/重置后旧缓存整体作废；写入方变化时记得 clear_tianfu_cache。
-local function tianfu_names(player)
+-- 两份缓存由不同入口按需建立，版本与失效互相独立，顺序沿用存档技能表的 pairs。
+local function talent_list(player, field)
     local this = WPT.get()
-    local cache_key = player.name
-    
-    -- 检查缓存是否存在且有效
-    if this.tianfu_names_cache and 
-       this.tianfu_names_cache[cache_key] and 
-       this.tianfu_names_cache[cache_key].version == this.version then
-        return this.tianfu_names_cache[cache_key].data
-    end
-    
-    -- 生成新的缓存
-    local names = {}
-    if this.skill and this.skill[player.name] then
-        for skill_name, _ in pairs(this.skill[player.name]) do
-            table.insert(names, {'tianfu.' .. skill_name})
+    local name = player.name
+    local cache = this[field]
+    local entry = cache and cache[name]
+    if entry and entry.version == this.version then return entry.data end
+
+    local items = {}
+    local skills = this.skill and this.skill[name]
+    if skills then
+        local localized = field == 'tianfu_names_cache'
+        for skill in pairs(skills) do
+            items[#items + 1] = localized and {'tianfu.' .. skill} or skill
         end
     end
-    
-    -- 初始化缓存结构
-    if not this.tianfu_names_cache then
-        this.tianfu_names_cache = {}
+    if not cache then
+        cache = {}
+        this[field] = cache
     end
-    this.tianfu_names_cache[cache_key] = {
-        data = names,
-        version = this.version
-    }
-    
-    return names
+    cache[name] = {data = items, version = this.version}
+    return items
 end
 
--- 获取天赋ID列表（带缓存）
+local function tianfu_names(player)
+    return talent_list(player, 'tianfu_names_cache')
+end
+
 local function tianfu_keys(player)
-    local this = WPT.get()
-    local cache_key = player.name
-    
-    -- 检查缓存是否存在且有效
-    if this.tianfu_keys_cache and 
-       this.tianfu_keys_cache[cache_key] and 
-       this.tianfu_keys_cache[cache_key].version == this.version then
-        return this.tianfu_keys_cache[cache_key].data
-    end
-    
-    -- 生成新的缓存
-    local keys = {}
-    if this.skill and this.skill[player.name] then
-        for skill_name, _ in pairs(this.skill[player.name]) do
-            table.insert(keys, skill_name)
-        end
-    end
-    
-    -- 初始化缓存结构
-    if not this.tianfu_keys_cache then
-        this.tianfu_keys_cache = {}
-    end
-    this.tianfu_keys_cache[cache_key] = {
-        data = keys,
-        version = this.version
-    }
-    
-    return keys
+    return talent_list(player, 'tianfu_keys_cache')
 end
 
 -- 清除天赋缓存
@@ -337,14 +297,16 @@ local function create_main_frame(player)
 end
 
 -- 更新天赋按钮状态
-local function update_tianfu_button(player)
-    -- 缺天赋按钮或缺局外商店入口都重建（add_top_element 幂等，不会长出重复按钮；02 §7-5）
-    if not Gui.get_button_flow(player)[CONST.BTN_TIANFU] or not Gui.get_button_flow(player)[CONST.BTN_GAME_COIN_SHOP] then
+local function update_tianfu_button(player, flow)
+    -- 无角色时仍补齐顶栏并提醒。创建会清理旧按钮，创建后重新定位当前容器。
+    flow = flow or Gui.get_button_flow(player)
+    if not flow[CONST.BTN_TIANFU] or not flow[CONST.BTN_GAME_COIN_SHOP] then
         create_button(player)
+        flow = Gui.get_button_flow(player)
     end
-    
+
     local this = WPT.get()
-    local button = Gui.get_button_flow(player)[CONST.BTN_TIANFU]
+    local button = flow[CONST.BTN_TIANFU]
     local can_choose = this.skill_canchoise and (this.skill_canchoise[player.name] or 0) > 0
     
     if can_choose then
@@ -1409,13 +1371,8 @@ end
     冷却监控窗口相关函数
 ]]
 
--- 更新单个天赋的冷却显示
--- 更新单个天赋的冷却显示
+-- 每行先定位当前窗口，再读一次子元素集合。不要跨行或跨事件持有 GUI 引用。
 local function update_single_tianfu_cooling(player, index, skill, nap, left_time)
-    if not (validate_player(player) and skill) then 
-        return 
-    end
-    
     local frame = player.gui.screen[CONST.SPELL_FRAME]
     if not (frame and frame.valid) then 
         return 
@@ -1427,16 +1384,17 @@ local function update_single_tianfu_cooling(player, index, skill, nap, left_time
     end
     
     local row_index = (index - 1) * 3 + 1
+    local children = table_element.children
     
     -- 更新天赋名称
-    local name_label = table_element.children[row_index]
+    local name_label = children[row_index]
     if name_label and name_label.valid then
         name_label.caption = {'tianfu.' .. skill}
         name_label.tooltip = {'tianfu.' .. skill .. '_tip', table.unpack(TianfuQuality.tip_args(skill, TianfuQuality.idx(player, skill)))}
     end
     
     -- 更新进度条
-    local progress_container = table_element.children[row_index + 1]
+    local progress_container = children[row_index + 1]
     if progress_container and progress_container.valid then
         local bar = progress_container['progressbar' .. index]
         if bar and bar.valid then
@@ -1460,7 +1418,7 @@ local function update_single_tianfu_cooling(player, index, skill, nap, left_time
     end
     
     -- 更新百分比
-    local percentage_label = table_element.children[row_index + 2]
+    local percentage_label = children[row_index + 2]
     if percentage_label and percentage_label.valid then
         local ratio = (nap and nap > 0) and (left_time / nap) or 0
         local percentage = math.floor((1 - ratio) * 100)
@@ -1494,37 +1452,6 @@ local function update_all_tianfu_cooling(player)
     end
 end
 
--- 更新冷却条（可指定特定技能）
-local function update_tianfu_lengque_gui(player, skill)
-    if not validate_player(player) then 
-        return 
-    end
-    
-    local this = WPT.get()
-    local settings = this.tianfu_lengque and this.tianfu_lengque[player.name]
-    if not settings then 
-        return 
-    end
-    
-    local keys = tianfu_keys(player)
-    
-    -- 如果指定了特定技能，只更新该技能
-    if skill then
-        for i = 1, 3 do
-            local selected_idx = settings['dropdown_select_index' .. i]
-            if selected_idx and selected_idx >= 1 and selected_idx <= #keys and keys[selected_idx] == skill then
-                local nap, left_time = get_skill_cooling_info(player, skill)
-                update_single_tianfu_cooling(player, i, skill, nap, left_time)
-                break
-            end
-        end
-    else
-        -- 更新所有天赋
-        update_all_tianfu_cooling(player)
-    end
-end
-
--- 创建冷却监控窗口
 -- 创建冷却监控窗口
 local function tianfu_lengque_gui(player)
     local screen = player.gui.screen
@@ -1806,16 +1733,28 @@ end
     GUI更新函数
 ]]
 
--- 更新主信息面板
-local function update_gui(player)
-    if not validate_player(player) then 
-        return 
+-- format_number 输出的 0 和 -0 不同，Lua 数值比较会把两者视为相等。
+local function same_count(a, b)
+    return a == b and (a ~= 0 or tostring(a) == tostring(b))
+end
+
+-- 只在一次轮询内复用两组计数的文本。按原写入顺序延迟格式化，前一玩家触发变更时重新计算。
+local function counter_caption(batch, key, prefix, value, limit)
+    local previous = batch and batch[key]
+    if previous and same_count(previous.value, value) and same_count(previous.limit, limit) then
+        return previous.caption
     end
-    
-    local frame = Gui.get_button_flow(player)[CONST.MAIN_FRAME]
-    if not (frame and frame.visible) then 
-        return 
-    end
+    local caption = prefix .. format_number(value, true) .. ' / ' .. format_number(limit, true)
+    if batch then batch[key] = {value = value, limit = limit, caption = caption} end
+    return caption
+end
+
+local function update_gui(player, batch)
+    if not validate_player(player) then return end
+
+    local flow = Gui.get_button_flow(player)
+    local frame = flow[CONST.MAIN_FRAME]
+    if not (frame and frame.visible) then return flow end
 
     local map = diff.get()
     local this = WPT.get()
@@ -1838,22 +1777,20 @@ local function update_gui(player)
     frame.biter_target.caption = ' [img=entity.car]: ' .. car_name
     frame.biter_target.tooltip = {'amap.biter_target'}
 
-    frame.landmine.caption = ' [img=entity.land-mine]: ' .. 
-                             format_number(this.now_mine, true) .. ' / ' .. 
-                             format_number(this.max_mine, true)
+    frame.landmine.caption = counter_caption(batch, 'mine', ' [img=entity.land-mine]: ', this.now_mine, this.max_mine)
     frame.landmine.tooltip = {'amap.land_mine_placed'}
 
-    frame.flame_turret.caption = ' [img=entity.flamethrower-turret]: ' .. 
-                                 format_number(this.flame, true) .. ' / ' .. 
-                                 format_number(this.max_flame, true)
+    frame.flame_turret.caption = counter_caption(batch, 'flame', ' [img=entity.flamethrower-turret]: ', this.flame, this.max_flame)
     frame.flame_turret.tooltip = {'amap.flamethrowers_placed'}
+    return flow
 end
 
 -- 定期更新所有玩家的GUI
 local function update_gui_loop()
+    local batch = {}
     for _, player in pairs(game.connected_players) do
-        update_gui(player)
-        update_tianfu_button(player)
+        local flow = update_gui(player, batch)
+        update_tianfu_button(player, flow)
     end
 end
 
@@ -1992,7 +1929,7 @@ local function on_gui_selection_state_changed(event)
         local names = tianfu_names(player)
         if element.selected_index >= 1 and element.selected_index <= #names then
             this.tianfu_lengque[player.name]['dropdown_select_index' .. idx] = element.selected_index
-            update_tianfu_lengque_gui(player)
+            update_all_tianfu_cooling(player)
         end
         return
     end
