@@ -135,4 +135,49 @@ function Effects.sort_nearest(enemies, player)
         return distance(a) < distance(b)
     end)
 end
+-- 空区只做存在性检查，非空时仍完整取回，保留引擎返回的次序。
+-- filter 仅供本次查询使用，不能把计数上限带进 find。
+function Effects.find_if_any(surface, filter)
+    filter.limit = 1
+    if surface.count_entities_filtered(filter) == 0 then return end
+    filter.limit = nil
+    return surface.find_entities_filtered(filter)
+end
+
+-- 召唤预算和被动抽取共用原顺序。价格相同的两类在抽取排序中不可对调。
+Effects.biter_costs = {
+    ['behemoth-biter'] = 128,
+    ['behemoth-spitter'] = 128,
+    ['big-biter'] = 64,
+    ['big-spitter'] = 64,
+    ['medium-biter'] = 16,
+    ['medium-spitter'] = 16,
+    ['small-biter'] = 4,
+    ['small-spitter'] = 4
+}
+
+function Effects.pet_label(player, entity, color)
+    local name = player.name
+    local surface = player.physical_surface
+    if not color then
+        local tint = player.color
+        color = {
+            r = tint.r * 0.6 + 0.25,
+            g = tint.g * 0.6 + 0.25,
+            b = tint.b * 0.6 + 0.25,
+            a = 1
+        }
+    end
+    rendering.draw_text {
+        text = {'amap.pet_label', name},
+        surface = surface,
+        target = entity,
+        target_offset = {0, -2.6},
+        color = color,
+        scale = 1.05,
+        font = 'default-large-semibold',
+        alignment = 'center',
+        scale_with_zoom = false
+    }
+end
 return Effects

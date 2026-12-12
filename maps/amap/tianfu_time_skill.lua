@@ -177,49 +177,20 @@ local function insert_item_to_player(player, item_name, count, q_idx)
     return inserted > 0
 end
 
-    -- 定义安全检查函数
-    local function validate_ghost(ghost, item_name, q_idx)
-        if ban_build_name[item_name] then
-            return false
-        end
-
-        if ghost.quality and ghost.quality.name ~= "normal" then
-            return false
-        end
-
-        local item_prototype = prototypes.item[item_name]
-        if item_prototype and item_prototype.group and item_prototype.group.name == "other" then
-            return false
-        end
-
-        local recipe_name = item_name
-        local force_recipes = game.forces.player.recipes
-        
-        if force_recipes[recipe_name] then
-            if not force_recipes[recipe_name].enabled then
-                return false
-            end
-        end
-
-        local time_cost = get_total_crafting_time(item_name)
-        if time_cost > 6000 then
-            return false 
-        end
-
-        return true, time_cost
-    end
-
-    -- 返回 itemName, placeCount；itemName 为 nil ⇒ 没有物品能放置出该实体（引擎把该字段标了 optional），
-    -- 即"不属于玩家库存可建造"这一类，由调用方按类别记账，不在这里吞掉。
-    local function ghost_place_item(ghost)
-        local proto = ghost.ghost_prototype
-        local items = proto and proto.items_to_place_this
-        local first = items and items[1]
-        if not first then
-            return nil
-        end
-        return first.name, first.count
-    end
+-- 每次判定重新读取科技状态。将本次已算出的制作时间一起交给基地车。
+local function validate_ghost(ghost, item_name)
+    if ban_build_name[item_name] then return false end
+    local quality = ghost.quality
+    if quality and quality.name ~= 'normal' then return false end
+    local prototype = prototypes.item[item_name]
+    local group = prototype and prototype.group
+    if group and group.name == 'other' then return false end
+    local recipe = game.forces.player.recipes[item_name]
+    if recipe and not recipe.enabled then return false end
+    local cost = get_total_crafting_time(item_name)
+    if cost > 6000 then return false end
+    return true, cost
+end
 
 -- 回响仍在原位置登记，伤害逻辑按登记所得编号投递。
 local deal_damage_with_floating_text
@@ -267,24 +238,7 @@ end
 
 local new_print = functions.print_nearby
 
-local function tame_unit_effects(player, entity, q_idx)
-    rendering.draw_text {
-        text = {'amap.pet_label', player.name},
-        surface = player.physical_surface,
-        target = entity,
-        target_offset = { 0, -2.6 },
-        color = {
-            r = player.color.r * 0.6 + 0.25,
-            g = player.color.g * 0.6 + 0.25,
-            b = player.color.b * 0.6 + 0.25,
-            a = 1
-        },
-        scale = 1.05,
-        font = 'default-large-semibold',
-        alignment = 'center',
-        scale_with_zoom = false
-    }
-end
+local tame_unit_effects = Effects.pet_label
 
 local jgq_work = Token.register(function(player)
     local entities = EntityCache.find_entities_cached(player.physical_surface, {
@@ -360,148 +314,105 @@ local fashe = Token.register(function(data)
         end
     end
 end)
-local function attack(position, group, player, q_idx)
-    local nearby_entities = EntityCache.find_entities_cached(player.surface, {
+-- 三种召唤都在编组后预热敌群缓存，再排到期回收。原逻辑构造的命令从未提交。
+local function schedule_group_cleanup(source, position, forces, lifetime)
+    local enemies = EntityCache.find_entities_cached(source.surface, {
         position = position,
         radius = 20,
         type = goal,
-        force = "enemy"
+        force = 'enemy'
     })
-    if #nearby_entities > 0 then
-        local commands = {}
-        commands[#commands + 1] = {
-            type = defines.command.attack_area,
-            destination = nearby_entities[1].position,
-            radius = 16,
-            distraction = defines.distraction.by_enemy
-        }
-
-        for i = 1, #nearby_entities, 1 do
-            if nearby_entities[i].valid then
-                commands[#commands + 1] = {
-                    type = defines.command.attack,
-                    target = nearby_entities[i],
-                    distraction = defines.distraction.by_enemy
-                }
-            end
-        end
-        return true
-    else
-        return false
+    if #enemies > 0 then
+        local _ = enemies[1].position -- 保留失效首目标的错误时点
     end
+    Task.set_timeout_in_ticks(lifetime, kill_forces, forces)
 end
 
 -- 周期技能准入和冷却由天赋时钟统一处理。技能内部只判断各自的生效条件。
 
-function Public.jiansheche(player, q_idx)
-    local base_buildings = 12
-    local rpg_t = rpgtable.get('rpg_t')
-    local attribute_val = rpg_t[player.index].dexterity or 0
-    local extra_buildings = math.floor(attribute_val / (200 / COEFF_REG[q_idx or 1])) * 6
-    local max_buildings = base_buildings + extra_buildings
+local function find_ghosts(surface, position, radius)
+    return Effects.find_if_any(surface, {
+        position = position,
+        name = 'entity-ghost',
+        radius = radius,
+        force = game.forces.player
+    })
+end
 
+-- 两种材料建造共用放置规则。建设车优先扣背包，按实际扣除量向车厢补差。
+-- 复活可能回入其他事件，每个幽灵都要重新检查有效性与材料。
+local function build_from_inventory(ghosts, player, quota, trunk)
+    if not ghosts then return end
     local count = 0
-    local surface = player.physical_surface
-
-    local car = get_player_car_entity(player)
-    if not car or not car.valid then
-        return
-    end
-
-    local car_inv = car.get_inventory(defines.inventory.car_trunk)
-    if not car_inv then return end
-
-    local ghost_count = surface.count_entities_filtered({
-        position = car.position,
-        name = 'entity-ghost',
-        radius = 20,
-        force = game.forces.player
-    })
-
-    if ghost_count == 0 then
-        return
-    end
-
-    local ghosts = surface.find_entities_filtered({
-        position = car.position,
-        name = 'entity-ghost',
-        radius = 20,
-        force = game.forces.player
-    })
-
     for _, ghost in pairs(ghosts) do
-        if count >= max_buildings then break end
-
-        if ghost.valid then
-            local ghost_name = ghost.ghost_name
-            if not ban_build_name[ghost_name] then
-                local place_item, place_count = ghost_place_item(ghost)
-                if place_item then
-                    local player_have = player.get_item_count(place_item)
-                    local car_have = car_inv.get_item_count(place_item)
-                    local total_have = player_have + car_have
-                    if total_have >= place_count then
-                        if validate_ghost(ghost, place_item) then
-                            local success, revived_entity = ghost.revive({raise_revive = true})
-                            if success then
-                                local need = place_count
-                                if player_have > 0 then
-                                    local removed = player.remove_item({name = place_item, count = need})
-                                    need = need - removed
-                                end
-                                if need > 0 and car_have > 0 then
-                                    car_inv.remove({name = place_item, count = need})
-                                end
-                                count = count + 1
-                            end
-                        end
-                    end
-                else
-                    -- items_to_place_this 为空 ⇒ 没有任何物品能放置出这个实体：这一类不由本自动建造
-                    -- 链路负责（不是错误），但也不静默跳过——留下可查的说明行
-                    log('[BA-GHOST] not-buildable-class talent=jiansheche tick=' .. game.tick ..
-                        ' player=' .. player.index .. ' ghost_name=' .. tostring(ghost_name) ..
-                        ' unit=' .. tostring(ghost.unit_number) ..
-                        ' reason=ghost_prototype.items_to_place_this empty (no item places this entity)')
+        if count >= quota then break end
+        if not ghost.valid then goto continue end
+        local name = ghost.ghost_name
+        if ban_build_name[name] then goto continue end
+        -- 原型可没有对应物品。这类幽灵仍需分类记录，不能拿实体名扣料。
+        local proto = ghost.ghost_prototype
+        local items = proto and proto.items_to_place_this
+        local first = items and items[1]
+        if not first or not first.name then
+            local skill = trunk and 'jiansheche' or 'ylsgd'
+            log('[BA-GHOST] not-buildable-class talent=' .. skill .. ' tick=' .. game.tick ..
+                ' player=' .. player.index .. ' ghost_name=' .. tostring(name) ..
+                ' unit=' .. tostring(ghost.unit_number) ..
+                ' reason=ghost_prototype.items_to_place_this empty (no item places this entity)')
+            goto continue
+        end
+        local item, cost = first.name, first.count
+        local held = player.get_item_count(item)
+        local stored = 0
+        if trunk then stored = trunk.get_item_count(item) end
+        if held + stored >= cost and validate_ghost(ghost, item) and ghost.revive({raise_revive = true}) then
+            if not trunk then
+                player.remove_item({name = item, count = cost})
+            else
+                local need = cost
+                if held > 0 then
+                    need = need - player.remove_item({name = item, count = cost})
+                end
+                if need > 0 and stored > 0 then
+                    trunk.remove({name = item, count = need})
                 end
             end
+            count = count + 1
         end
+        ::continue::
     end
 end
 
-local function tzbd(player, q_idx)
+function Public.jiansheche(player, q_idx)
+    local rpg_t = rpgtable.get('rpg_t')
+    local dexterity = rpg_t[player.index].dexterity or 0
+    local quota = 12 + math.floor(dexterity / (200 / COEFF_REG[q_idx or 1])) * 6
+    local surface = player.physical_surface
+    local car = get_player_car_entity(player)
+    if not car or not car.valid then return end
+    local trunk = car.get_inventory(defines.inventory.car_trunk)
+    if not trunk then return end
+    build_from_inventory(find_ghosts(surface, car.position, 20), player, quota, trunk)
+end
+
+-- upgrade_spell 返回字符串档位。每队一座沙虫、三只近战和两只远程。
+local squad_types = {
+    ['1'] = {worm = 'small-worm-turret', biter = 'small-biter', spitter = 'small-spitter'},
+    ['2'] = {worm = 'medium-worm-turret', biter = 'medium-biter', spitter = 'medium-spitter'},
+    ['3'] = {worm = 'big-worm-turret', biter = 'big-biter', spitter = 'big-spitter'},
+    ['4'] = {worm = 'behemoth-worm-turret', biter = 'behemoth-biter', spitter = 'behemoth-spitter'}
+}
+
+local function tzbd(player)
     local index = RPG_spee.spells.upgrade_spell(player, "biter_special_forces", true)
     local main_table = WPT.get()
     if player.physical_surface ~= game.surfaces[main_table.active_surface_index] then
         return false
     end
-    local biter_list = {
-        ['1'] = 'small-biter',
-        ['2'] = 'medium-biter',
-        ['3'] = 'big-biter',
-        ['4'] = 'behemoth-biter'
-    }
-
-    local spitter_list = {
-        ['1'] = 'small-spitter',
-        ['2'] = 'medium-spitter',
-        ['3'] = 'big-spitter',
-        ['4'] = 'behemoth-spitter'
-    }
-
-    local shachong_list = {
-
-        ['1'] = 'small-worm-turret',
-        ['2'] = 'medium-worm-turret',
-        ['3'] = 'big-worm-turret',
-        ['4'] = 'behemoth-worm-turret'
-    }
     local surface = player.physical_surface
     local position = player.physical_position
-
-    local biter_name = biter_list[index]
-    local spitter_name = spitter_list[index]
-    local shachong_name = shachong_list[index]
+    local squad = squad_types[index] or {}
+    local shachong_name = squad.worm
 
     local position = player.physical_surface.find_non_colliding_position(shachong_name, {
         x = position.x + math.random(-15, 15),
@@ -520,41 +431,24 @@ local function tzbd(player, q_idx)
     end
 
     tame_unit_effects(player, shachong)
-    local forces = {}
-    forces[#forces + 1] = shachong
+    local forces = {shachong}
     local group = player.physical_surface.create_unit_group({
         position = player.physical_position,
         force = player.force
     })
-    for i = 1, 3 do
-        local biter = surface.create_entity {
-            name = biter_name,
-            position = player.physical_surface.find_non_colliding_position(biter_name, shachong.position, 20, 1, true),
+    for i = 1, 5 do
+        local name = i <= 3 and squad.biter or squad.spitter
+        local unit = surface.create_entity {
+            name = name,
+            position = player.physical_surface.find_non_colliding_position(name, shachong.position, 20, 1, true),
             force = game.forces.player
         }
-        biter.ai_settings.allow_try_return_to_spawner = false
-        forces[#forces + 1] = biter
-        tame_unit_effects(player, biter)
-
-        group.add_member(biter)
+        unit.ai_settings.allow_try_return_to_spawner = false
+        forces[#forces + 1] = unit
+        tame_unit_effects(player, unit)
+        group.add_member(unit)
     end
-    for i = 1, 2 do
-        local spitter = surface.create_entity {
-            name = spitter_name,
-            position = player.physical_surface.find_non_colliding_position(spitter_name, shachong.position, 20, 1, true),
-            force = game.forces.player
-        }
-        spitter.ai_settings.allow_try_return_to_spawner = false
-        forces[#forces + 1] = spitter
-        tame_unit_effects(player, spitter)
-        group.add_member(spitter)
-    end
-  --  unstuck_player(player.index)
-    if attack(shachong.position, group, shachong) then
-        Task.set_timeout_in_ticks(60 * 22, kill_forces, forces)
-    else
-      Task.set_timeout_in_ticks(60 * 22, kill_forces, forces)
-    end
+    schedule_group_cleanup(shachong, shachong.position, forces, 60 * 22)
 end
 
 function Public.dianjiqiang(player, q_idx)
@@ -1163,58 +1057,53 @@ function Public.leitingwanjun(player, q_idx)
     return false
 end
 
-local tesla_battery_bounce_token2 = Token.register(function(data)
-    local player = data.player
-    local source = data.target
-    local bounce_count = data.bounce_count
-    local max_bounces = data.max_bounces
-    local attacked_enemies = data.attacked_enemies
-    
-    if not player or not player.valid  then
-        return
+-- 首发直接消耗查询返回的候选表。后续弹射只消耗过滤后的私有表。
+local function draw_tesla_targets(candidates, count)
+    local selected = {}
+    for i = 1, count do
+        local left = #candidates
+        if left == 0 then break end
+        local index = math.random(1, left)
+        selected[i] = table.remove(candidates, index)
     end
-    
-    if bounce_count >= max_bounces then
-        return
+    return selected
+end
+
+local function bounce_candidates(enemies, attacked)
+    local candidates = {}
+    for _, enemy in pairs(enemies) do
+        if enemy.valid and enemy.health > 0 then
+            -- 按实体相等比较，不能用 Lua 包装对象作哈希键。
+            for _, previous in pairs(attacked) do
+                if previous == enemy then goto continue end
+            end
+            candidates[#candidates + 1] = enemy
+        end
+        ::continue::
     end
-    
-        local nearby_enemies = EntityCache.find_entities_cached(player.physical_surface, {
-        position = source,
-        type = goal,
-        force = "enemy",
-        radius = 16,
-    })
-        
-        local filtered_enemies = {}
-        for _, enemy in pairs(nearby_enemies) do
+    return candidates
+end
+
+-- 首段记入命中历史，所有子任务共享该表。末段只读，兄弟任务可以打到同一目标。
+local function tesla_bounce(minimum, maximum, duration, next_token)
+    return function(data)
+        local player = data.player
+        local source = data.target
+        local count = data.bounce_count
+        local maximum_bounces = data.max_bounces
+        local attacked = data.attacked_enemies
+        if not player or not player.valid or count >= maximum_bounces then return end
+        local enemies = EntityCache.find_entities_cached(player.physical_surface, {
+            position = source,
+            type = goal,
+            force = 'enemy',
+            radius = 16
+        })
+        local choices = bounce_candidates(enemies, attacked)
+        local selected = draw_tesla_targets(choices, math.random(minimum, maximum))
+        for _, enemy in pairs(selected) do
             if enemy.valid and enemy.health > 0 then
-                local is_attacked = false
-                for _, attacked in pairs(attacked_enemies) do
-                    if attacked == enemy then
-                        is_attacked = true
-                        break
-                    end
-                end
-                if not is_attacked then
-                    table.insert(filtered_enemies, enemy)
-                end
-            end
-        end
-        
-        local num_targets = math.random(1, 3)
-        local selected_enemies = {}
-        
-        for i = 1, num_targets do
-            if #filtered_enemies == 0 then
-                break
-            end
-            local random_index = math.random(1, #filtered_enemies)
-            table.insert(selected_enemies, filtered_enemies[random_index])
-            table.remove(filtered_enemies, random_index)
-        end
-        
-        for _, enemy in pairs(selected_enemies) do
-            if enemy.valid and enemy.health > 0 then
+                if next_token then table.insert(attacked, enemy) end
                 player.physical_surface.create_entity({
                     name = 'chain-tesla-turret-beam-bounce',
                     position = source,
@@ -1222,10 +1111,8 @@ local tesla_battery_bounce_token2 = Token.register(function(data)
                     source = source,
                     target = enemy.position,
                     speed = 1.0,
-                    duration=15
+                    duration = duration
                 })
-
-                
                 player.physical_surface.create_entity({
                     name = 'chain-tesla-turret-beam-bounce',
                     position = source,
@@ -1233,97 +1120,25 @@ local tesla_battery_bounce_token2 = Token.register(function(data)
                     source = source,
                     target = enemy,
                     speed = 1.0,
-                    duration=15
+                    duration = duration
                 })
+                if next_token then
+                    Task.set_timeout_in_ticks(15, next_token, {
+                        player = player,
+                        player_index = data.player_index,
+                        target = enemy.position,
+                        bounce_count = count + 1,
+                        max_bounces = maximum_bounces,
+                        attacked_enemies = attacked
+                    })
+                end
             end
         end
-  
-end)
+    end
+end
 
-local tesla_battery_bounce_token = Token.register(function(data)
-    local player = data.player
-    local source = data.target
-    local bounce_count = data.bounce_count
-    local max_bounces = data.max_bounces
-    local attacked_enemies = data.attacked_enemies
-    
-    if not player or not player.valid  then
-        return
-    end
-    
-    if bounce_count >= max_bounces then
-        return
-    end
-    
-        local nearby_enemies = EntityCache.find_entities_cached(player.physical_surface, {
-        position = source,
-        type =goal,
-        force = "enemy",
-        radius = 16
-    })
-        
-        local filtered_enemies = {}
-        for _, enemy in pairs(nearby_enemies) do
-            if enemy.valid and enemy.health > 0 then
-                local is_attacked = false
-                for _, attacked in pairs(attacked_enemies) do
-                    if attacked == enemy then
-                        is_attacked = true
-                        break
-                    end
-                end
-                if not is_attacked then
-                    table.insert(filtered_enemies, enemy)
-                end
-            end
-        end
-        
-        local num_targets = math.random(2, 4)
-        local selected_enemies = {}
-        
-        for i = 1, num_targets do
-            if #filtered_enemies == 0 then
-                break
-            end
-            local random_index = math.random(1, #filtered_enemies)
-            table.insert(selected_enemies, filtered_enemies[random_index])
-            table.remove(filtered_enemies, random_index)
-        end
-        
-        for _, enemy in pairs(selected_enemies) do
-            if enemy.valid and enemy.health > 0 then
-                table.insert(attacked_enemies, enemy)
-                player.physical_surface.create_entity({
-                    name = 'chain-tesla-turret-beam-bounce',
-                    position = source,
-                    force = 'enemy',
-                    source = source,
-                    target = enemy.position,
-                    speed = 1.0,
-                    duration=30
-                })
-                 player.physical_surface.create_entity({
-                    name = 'chain-tesla-turret-beam-bounce',
-                    position = source,
-                    force = 'player',
-                    source = source,
-                    target = enemy,
-                    speed = 1.0,
-                    duration=30
-                })
-                
-                Task.set_timeout_in_ticks(15, tesla_battery_bounce_token2, {
-                player = player,
-                player_index = data.player_index,
-                target = enemy.position,
-                bounce_count = bounce_count + 1,
-                max_bounces = max_bounces,
-                attacked_enemies = attacked_enemies
-            })
-            end
-        end
-  
-end)
+local tesla_battery_bounce_token2 = Token.register(tesla_bounce(1, 3, 15))
+local tesla_battery_bounce_token = Token.register(tesla_bounce(2, 4, 30, tesla_battery_bounce_token2))
 
 function Public.tesla_battery(player, q_idx)
     local this = TPT.get()
@@ -1371,20 +1186,14 @@ function Public.tesla_battery(player, q_idx)
     end
 
     local num_targets = math.min(#nearby_enemies, math.random(3, 5))
-    local selected_targets = {}
-    for i = 1, num_targets do
-        local random_index = math.random(1, #nearby_enemies)
-        table.insert(selected_targets, nearby_enemies[random_index])
-        table.remove(nearby_enemies, random_index)
-    end
+    local selected_targets = draw_tesla_targets(nearby_enemies, num_targets)
 
     for _, target_entity in ipairs(selected_targets) do
         if target_entity and target_entity.valid then
             this.tesla_battery_charges[index] = this.tesla_battery_charges[index] - 1
             new_print(player, { 'tianfu.tesla_battery_over', this.tesla_battery_charges[index] })
             
-            local attacked_enemies = {}
-            table.insert(attacked_enemies, target_entity)
+            local attacked_enemies = {target_entity}
             
             player.physical_surface.create_entity({
                 name = 'chain-tesla-turret-beam-start',
@@ -1428,10 +1237,25 @@ function Public.gcd(player, q_idx)
     return true
 end
 
+local function random_other_player(player)
+    local players = game.connected_players
+    if #players == 0 then return end
+    local candidates = {}
+    local own_name = player.name
+    for i = 1, #players do
+        local other = players[i]
+        if other.name ~= own_name then
+            candidates[#candidates + 1] = other.index
+        end
+    end
+    if #candidates > 0 then
+        return candidates[math.random(1, #candidates)]
+    end
+end
+
 function Public.cjs(player, q_idx)
     local this = TPT.get()
     local rpg_t = rpgtable.get('rpg_t')
-    local all_player = {}
     if this.qns_true then
         local players = game.connected_players
         for i = 1, #players do
@@ -1444,19 +1268,8 @@ function Public.cjs(player, q_idx)
             end
         end
     else
-        local players = game.connected_players
-        for i = 1, #players do
-            local player1 = players[i]
-            if player1.name ~= player.name then
-                all_player[#all_player + 1] = player1.index
-            end
-        end
-        if #all_player == 0 then
-            return false
-        end
-
-        local index = all_player[math.random(1, #all_player)]
-
+        local index = random_other_player(player)
+        if not index then return false end
         local player1 = game.players[index]
         rpg_t[player.index].xp = rpg_t[player.index].xp + math.floor(30 * COEFF_REG[q_idx or 1] + 0.5)
         rpg_t[player1.index].magicka = rpg_t[player1.index].magicka + math.floor(3 * COEFF_LOW[q_idx or 1] + 0.5)
@@ -1861,88 +1674,12 @@ local function mfxd(player, q_idx)
 end
 
 function Public.ylsgd(player, q_idx)
- 
-    
-    -- 基础建筑数量：6个
-
-if player.force.name ~= "player" then
-    return
-end
-    local base_buildings = 6
-
-    -- 获取玩家的敏捷值
+    if player.force.name ~= 'player' then return end
     local rpg_t = rpgtable.get('rpg_t')
-    local attribute_val = rpg_t[player.index].dexterity or 0
-
-    -- 计算额外的建筑数量：每200点，额外多建造3个
-    local extra_buildings = math.floor(attribute_val / 200) * 3
-
-    -- 总建筑数量上限
-    local max_buildings = math.floor((base_buildings + extra_buildings) * COEFF_LOW[q_idx])
-
-    local count = 0
-    local surface = player.physical_surface -- 缓存surface，稍微优化性能
-
-    -- 查找附近的幽灵实体
-    local ghost_count = surface.count_entities_filtered({
-        position = player.physical_position,
-        name = 'entity-ghost',
-        radius = 13,
-        force = game.forces.player
-    })
-
-    if ghost_count == 0 then
-        return
-    end
-
-    local ghosts = surface.find_entities_filtered({
-        position = player.physical_position,
-        name = 'entity-ghost',
-        radius = 13,
-        force = game.forces.player
-    })
-
-    for _, ghost in pairs(ghosts) do
-        -- 达到上限停止
-        if count >= max_buildings then
-            break
-        end
-
-        -- 检查幽灵是否有效
-        if ghost.valid then
-            local ghost_name = ghost.ghost_name
-            -- 检查是否在黑名单中
-            if not ban_build_name[ghost_name] then
-                -- 扣除件数 = 放置该实体所需件数（items_to_place_this[1].count）
-                local place_item, place_count = ghost_place_item(ghost)
-                if place_item then
-                    local player_have = player.get_item_count(place_item)
-                    if player_have >= place_count then
-                        -- 使用 revive() 复活实体
-                        if validate_ghost(ghost, place_item) then
-                            local success, _ = ghost.revive({raise_revive = true})
-                            -- 如果复活成功（没有被障碍物挡住）
-                            if success then
-                                -- 扣除玩家物品
-                                player.remove_item({
-                                    name = place_item,
-                                    count = place_count
-                                })
-                                count = count + 1
-                            end
-                        end
-                    end
-                else
-                    -- items_to_place_this 为空 ⇒ 没有任何物品能放置出这个实体：这一类不由本自动建造
-                    -- 链路负责（不是错误），但也不静默跳过——留下可查的说明行
-                    log('[BA-GHOST] not-buildable-class talent=ylsgd tick=' .. game.tick ..
-                        ' player=' .. player.index .. ' ghost_name=' .. tostring(ghost_name) ..
-                        ' unit=' .. tostring(ghost.unit_number) ..
-                        ' reason=ghost_prototype.items_to_place_this empty (no item places this entity)')
-                end
-            end
-        end
-    end
+    local dexterity = rpg_t[player.index].dexterity or 0
+    local quota = math.floor((6 + math.floor(dexterity / 200) * 3) * COEFF_LOW[q_idx])
+    local ghosts = find_ghosts(player.physical_surface, player.physical_position, 13)
+    build_from_inventory(ghosts, player, quota)
 end
 
 local function revive_pending_ghosts(player, ghosts)
@@ -1968,31 +1705,32 @@ local function revive_pending_ghosts(player, ghosts)
 end
 
 
+-- 物品价值表 (键是 ghost_name)
+local assist_costs = {
+    -- 传送带类
+    ['underground-belt'] = 8,
+    ['fast-underground-belt'] = 24,
+    ['express-underground-belt'] = 172,
+
+    ['splitter'] = 8,
+    ['fast-splitter'] = 32,
+    ['express-splitter'] = 248,
+
+    -- 机械臂类
+    ['inserter'] = 2,
+    ['long-handed-inserter'] = 4,
+    ['fast-inserter'] = 8,
+    ['bulk-inserter'] = 128,
+
+    -- 管道类
+    ['pipe'] = 1,
+    ['pipe-to-ground'] = 15
+}
+
 function Public.fuzhushou(player, q_idx)
     if player.force.name~='player' then
         return
     end
-    -- 物品价值表 (键是 ghost_name)
-    local item_values = {
-        -- 传送带类
-        ['underground-belt'] = 8,
-        ['fast-underground-belt'] = 24,
-        ['express-underground-belt'] = 172,
-
-        ['splitter'] = 8,
-        ['fast-splitter'] = 32,
-        ['express-splitter'] = 248,
-
-        -- 机械臂类
-        ['inserter'] = 2,
-        ['long-handed-inserter'] = 4,
-        ['fast-inserter'] = 8,
-        ['bulk-inserter'] = 128,
-
-        -- 管道类
-        ['pipe'] = 1,
-        ['pipe-to-ground'] = 15
-    }
 
     -- 获取玩家的敏捷值
     local rpg_t = rpgtable.get('rpg_t')
@@ -2005,48 +1743,17 @@ function Public.fuzhushou(player, q_idx)
 
     local used_value = 0
     local pending_ghosts = {}   -- 待复活幽灵（延迟到机械臂抓取时刻复活，实现"先动画后实体"的视觉同步）
-    local surface = player.physical_surface -- 缓存一下提高性能
-
-    -- 查找玩家附近的实体幽灵
-    local ghost_count = surface.count_entities_filtered({
-        position = player.physical_position,
-        name = 'entity-ghost',
-        radius = 16,
-        force = game.forces.player
-    })
-
-    if ghost_count == 0 then
-        return
-    end
-
-    local ghosts = surface.find_entities_filtered({
-        position = player.physical_position,
-        name = 'entity-ghost',
-        radius = 16,
-        force = game.forces.player
-    })
+    local ghosts = find_ghosts(player.physical_surface, player.physical_position, 16)
+    if not ghosts then return end
 
     for _, ghost in pairs(ghosts) do
-        -- 如果点数用完了，直接退出循环，节省性能
-        if used_value >= total_value then
-            break
-        end
-
+        if used_value >= total_value then break end
         if ghost.valid then
-            local g_name = ghost.ghost_name
-
-            -- 检查是否在价值表中
-            if item_values[g_name] then
-                local item_value = item_values[g_name]
-
-                -- 检查剩余价值是否足够
-                if (used_value + item_value) <= total_value then
-
-                    if validate_ghost(ghost, g_name) then
-                        pending_ghosts[#pending_ghosts + 1] = ghost
-                        used_value = used_value + item_value
-                    end
-                end
+            local name = ghost.ghost_name
+            local cost = assist_costs[name]
+            if cost and used_value + cost <= total_value and validate_ghost(ghost, name) then
+                pending_ghosts[#pending_ghosts + 1] = ghost
+                used_value = used_value + cost
             end
         end
     end
@@ -2059,18 +1766,8 @@ function Public.fuzhushou(player, q_idx)
 end
 
 function Public.tann(player, q_idx)
-    local players = game.connected_players
-    local all_player = {}
-    for i = 1, #players do
-        local player1 = players[i]
-        if player1.name ~= player.name then
-            all_player[#all_player + 1] = player1.index
-        end
-    end
-    if #all_player == 0 then
-        return false
-    end
-    local index = all_player[math.random(1, #all_player)]
+    local index = random_other_player(player)
+    if not index then return false end
     local rpg_t = rpgtable.get('rpg_t')
     local k = ((3 + math.floor(rpg_t[player.index].dexterity / 100)) / 100) * COEFF_REG[q_idx]
     if k >= 0.1 then
@@ -2454,95 +2151,77 @@ function Public.jxhx(player, q_idx)
     return true
 end
 
-function Public.wlfs(player, q_idx)
-    local t = {
-        ['behemoth-biter'] = 128,
-        ['behemoth-spitter'] = 128,
-        ['big-biter'] = 64,
-        ['big-spitter'] = 64,
-        ['medium-biter'] = 16,
-        ['medium-spitter'] = 16,
-        ['small-biter'] = 4,
-        ['small-spitter'] = 4,
-    }
-    local main_table = WPT.get()
-    if player.physical_surface ~= game.surfaces[main_table.active_surface_index] then
-        return false
-    end
-    local position = player.physical_position
-    local entities = player.physical_surface.find_entities_filtered({
+local function nearby_corpses(surface, position)
+    return surface.find_entities_filtered({
         position = position,
         radius = 33,
         type = 'corpse'
     })
-    local i = 0
-    if #entities == 0 then
-        return false
-    end
-    for _, entity in pairs(entities) do
-            entity.destroy()
-            i = i + 1
-    end
+end
 
-    i = i * 5
-    i = math.floor(i * COEFF_REG[q_idx])
-
-    local wlfs_cap = math.floor(2000 * COEFF_REG[q_idx])
-    if i >= wlfs_cap then
-        i = wlfs_cap
+-- 亡灵法师、力量、活力和鱼饵按实际遍历的尸体数结算，提炼和单体复活另有上限。
+local function consume_corpses(surface, position)
+    local corpses = nearby_corpses(surface, position)
+    if #corpses == 0 then return 0 end
+    local consumed = 0
+    for _, corpse in pairs(corpses) do
+        corpse.destroy()
+        consumed = consumed + 1
     end
+    return consumed
+end
 
+-- 亡灵法师直接落点，黑魔导师寻找空位。无论能否放下，每次购买都消耗虫价，
+-- 每路过一种虫子还额外扣 1 点，包括余额不足时。
+local function summon_army(player, budget, require_space)
     local forces = {}
     local position = player.physical_position
-    local times = 0
     local group = player.physical_surface.create_unit_group({
         position = player.physical_position,
         force = player.force
     })
-    local attempts = 0
-    local max_attempts = 1000
-    -- 检查t表是否为空
-    local t_empty = true
-    for name, worth in pairs(t) do
-        t_empty = false
-        break
-    end
-    if not t_empty then
-        while i > 0 and attempts < max_attempts do
-            local i_reduced = false
-            for name, worth in pairs(t) do
-                if i >= worth then
-                    i = i - worth
-                    local e = player.physical_surface.create_entity {
+    local rounds = 0
+    while budget > 0 and rounds < 1000 do
+        for name, cost in pairs(Effects.biter_costs) do
+            if budget >= cost then
+                budget = budget - cost
+                local pos = {
+                    x = position.x + math.random(-18, 18),
+                    y = position.y + math.random(-18, 18)
+                }
+                if require_space then
+                    pos = player.physical_surface.find_non_colliding_position(name, pos, 20, 1, true)
+                end
+                if pos then
+                    local unit = player.physical_surface.create_entity {
                         name = name,
-                        position = {
-                            x = position.x + math.random(-18, 18),
-                            y = position.y + math.random(-18, 18)
-                        },
+                        position = pos,
                         force = game.forces.player
                     }
-                    forces[#forces + 1] = e
-                    tame_unit_effects(player, e)
-                    if e and e.valid and (e.type == 'unit' or e.type == 'spider-unit') then
-                        group.add_member(e)
+                    forces[#forces + 1] = unit
+                    tame_unit_effects(player, unit)
+                    if unit and unit.valid and (unit.type == 'unit' or unit.type == 'spider-unit') then
+                        group.add_member(unit)
                     end
-                    i_reduced = true
                 end
-                i = i - 1
             end
-            -- 如果没有减少i且for循环结束后i仍然很大，跳出循环
-            if not i_reduced and i > 100 then
-                break
-            end
-            attempts = attempts + 1
+            budget = budget - 1
         end
+        rounds = rounds + 1
     end
-    if attack(position, group, player) then
-        Task.set_timeout_in_ticks(60 * 10, kill_forces, forces)
-    else
-       Task.set_timeout_in_ticks(60 * 10, kill_forces, forces)
-    end
+    schedule_group_cleanup(player, position, forces, 60 * 10)
+end
 
+function Public.wlfs(player, q_idx)
+    local main_table = WPT.get()
+    if player.physical_surface ~= game.surfaces[main_table.active_surface_index] then
+        return false
+    end
+    local corpses = consume_corpses(player.physical_surface, player.physical_position)
+    if corpses == 0 then return false end
+    local coefficient = COEFF_REG[q_idx]
+    local budget = math.min(math.floor(corpses * 5 * coefficient), math.floor(2000 * coefficient))
+    summon_army(player, budget, false)
     new_print(player, { 'tianfu.wlfs_over' })
     return true
 end
@@ -2565,20 +2244,9 @@ function Public.juemuren(player, q_idx)
     if player.physical_surface ~= game.surfaces[main_table.active_surface_index] then
         return false
     end
-    local position = player.physical_position
-    local entities = player.physical_surface.find_entities_filtered({
-        position = position,
-        radius = 33,
-        type = 'corpse'
-    })
-    local valid_corpses = {}
-    for _, entity in pairs(entities) do
-            table.insert(valid_corpses, entity)
-    end
-    if #valid_corpses == 0 then
-        return false
-    end
-    local selected_corpse = valid_corpses[math.random(1, #valid_corpses)]
+    local corpses = nearby_corpses(player.physical_surface, player.physical_position)
+    if #corpses == 0 then return false end
+    local selected_corpse = corpses[math.random(1, #corpses)]
     local corpse_position = selected_corpse.position
     selected_corpse.destroy()
     local rpg_t = rpgtable.get('rpg_t')
@@ -2605,58 +2273,21 @@ function Public.juemuren(player, q_idx)
 end
 
 
-function Public.lg(player, q_idx)
-    local position = player.physical_position
-    local entities = player.physical_surface.find_entities_filtered({
-        position = position,
-        radius = 33,
-        type = 'corpse'
-    })
-    local i = 0
-    if #entities == 0 then
-        return false
+local function corpse_bonus(attribute, message)
+    return function(player, q_idx)
+        local consumed = consume_corpses(player.physical_surface, player.physical_position)
+        if consumed == 0 then return false end
+        local rpg_t = rpgtable.get('rpg_t')
+        local gain = math.floor(consumed / 100) * small_count(q_idx)
+        local stats = rpg_t[player.index]
+        stats[attribute] = stats[attribute] + gain
+        new_print(player, {message, gain})
+        return true
     end
-    for _, entity in pairs(entities) do
-
-            entity.destroy()
-            i = i + 1
-
-    end
-
-    local rpg_t = rpgtable.get('rpg_t')
-    local lg_gain = math.floor(i / 100) * small_count(q_idx)
-    rpg_t[player.index].strength = rpg_t[player.index].strength + lg_gain
-
-    new_print(player, { 'tianfu.lg_over', lg_gain })
-    return true
 end
 
-function Public.xxg(player, q_idx)
-    local position = player.physical_position
-    local entities = player.physical_surface.find_entities_filtered({
-        position = position,
-        radius = 33,
-        type = 'corpse'
-    })
-    local i = 0
-    if #entities == 0 then
-        return false
-    end
-    for _, entity in pairs(entities) do
-
-            entity.destroy()
-            i = i + 1
-
-    end
-
-    local rpg_t = rpgtable.get('rpg_t')
-    -- 每100具尸体按品质获得活力（天赋描述：附近每有100个尸体就提升活力）
-    local xxg_gain = math.floor(i / 100) * small_count(q_idx)
-    rpg_t[player.index].vitality = rpg_t[player.index].vitality + xxg_gain
-
-    new_print(player, { 'tianfu.xxg_over', xxg_gain })
-    return true
-end
+Public.lg = corpse_bonus('strength', 'tianfu.lg_over')
+Public.xxg = corpse_bonus('vitality', 'tianfu.xxg_over')
 
 function Public.dgwd(player, q_idx)
     if not player.character or not player.character.valid then
@@ -2855,16 +2486,6 @@ end
 
  
 function Public.hmds(player, q_idx)
-    local t = {
-        ['behemoth-biter'] = 128,
-        ['behemoth-spitter'] = 128,
-        ['big-biter'] = 64,
-        ['big-spitter'] = 64,
-        ['medium-biter'] = 16,
-        ['medium-spitter'] = 16,
-        ['small-biter'] = 4,
-        ['small-spitter'] = 4,
-    }
     local value = RPG_spee.spells.upgrade_spell(player, "ch", true)
     local main_table = WPT.get()
     if player.physical_surface ~= game.surfaces[main_table.active_surface_index] then
@@ -2873,61 +2494,7 @@ function Public.hmds(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     local mana_max = math.floor(rpg_t[player.index].mana_max * 0.8 * COEFF_REG[q_idx]) + value
     if mana_max > 10 then
-        local forces = {}
-        local position = player.physical_position
-
-        local group = player.physical_surface.create_unit_group({
-            position = player.physical_position,
-            force = player.force
-        })
-        local attempts = 0
-        local max_attempts = 1000
-        -- 检查t表是否为空
-        local t_empty = true
-        for name, worth in pairs(t) do
-            t_empty = false
-            break
-        end
-        if not t_empty then
-            while mana_max > 0 and attempts < max_attempts do
-                local mana_reduced = false
-                for name, worth in pairs(t) do
-                    if worth <= mana_max then
-                        mana_max = mana_max - worth
-                        local position = player.physical_surface.find_non_colliding_position(name, {
-                            x = position.x + math.random(-18, 18),
-                            y = position.y + math.random(-18, 18)
-                        }, 20, 1, true)
-                        if position then
-                            local e = player.physical_surface.create_entity {
-                                name = name,
-                                position = position,
-                                force = game.forces.player
-                            }
-                            forces[#forces + 1] = e
-                            tame_unit_effects(player, e)
-                            if e and e.valid and (e.type == 'unit' or e.type == 'spider-unit') then
-                                group.add_member(e)
-                            end
-                        end
-                        mana_reduced = true
-                    end
-                    mana_max = mana_max - 1
-                end
-                -- 如果没有减少mana且for循环结束后mana_max仍然很大，跳出循环
-                if not mana_reduced and mana_max > 100 then
-                    break
-                end
-                attempts = attempts + 1
-            end
-        end
-        if attack(position, group, player) then
-            Task.set_timeout_in_ticks(60 * 10, kill_forces, forces)
-        else
-           Task.set_timeout_in_ticks(60 * 10, kill_forces, forces)
-        end
-
-      --  unstuck_player(player.index)
+        summon_army(player, mana_max, true)
         new_print(player, { 'tianfu.hmds_over' })
     end
     return true
@@ -3844,35 +3411,15 @@ end
 function Public.yuer(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     local position = player.physical_position
-    --每有200点法力就额外给一条鱼
     local extra_fish = math.floor(rpg_t[player.index].magicka / 300) + 1
-
-    local entities = player.physical_surface.find_entities_filtered({
-        position = position,
-        radius = 33,
-        type = 'corpse'
-    })
-    local i = 0
-    if #entities == 0 then
-        return false
-    end
-    for _, entity in pairs(entities) do
-
-            entity.destroy()
-            i = i + 1
-    end
-
-    -- 计算鱼的数量，使用变量代替固定值
-    --每有30个尸体就给一条鱼
-    local k = math.floor(i / 35)
-    local total_fish = extra_fish * k
+    local consumed = consume_corpses(player.physical_surface, position)
+    if consumed == 0 then return false end
+    local total_fish = extra_fish * math.floor(consumed / 35)
     if total_fish ~= 0 then
-        insert_item_to_player(player, 'raw-fish', math.floor(total_fish * COEFF_REG[q_idx]))
-
-        new_print(player, { 'tianfu.yuer_over', math.floor(total_fish * COEFF_REG[q_idx]) })
+        local amount = math.floor(total_fish * COEFF_REG[q_idx])
+        insert_item_to_player(player, 'raw-fish', amount)
+        new_print(player, {'tianfu.yuer_over', amount})
     end
-    -- 给玩家添加鱼
-
     return true
 end
 
@@ -5437,68 +4984,24 @@ function Public.jidiche(player, q_idx)
     end
     local buffer = this.build_buffer[player.index]
 
-    local surface = car.surface
-    
-    -- 3. 寻找附近的幽灵
-    local ghost_count = surface.count_entities_filtered({
-        position = car.position,
-        name = 'entity-ghost',
-        radius = 24, -- 建造范围
-        force = game.forces.player
-    })
-
-    if ghost_count == 0 then
-        return
-    end
-
-    local ghosts = surface.find_entities_filtered({
-        position = car.position,
-        name = 'entity-ghost',
-        radius = 24, -- 建造范围
-        force = game.forces.player
-    })
-
-    local built_count = 0
+    local ghosts = find_ghosts(car.surface, car.position, 24)
+    if not ghosts then return end
     for _, ghost in pairs(ghosts) do
-        -- 如果积累的时间用完了，就停止
         if buffer <= 0 then break end
-
         if ghost.valid then
-            -- 获取该幽灵对应的物品原型
             local items = ghost.ghost_prototype.items_to_place_this
-            local item_name = nil
-            
+            local item_name
             if items and items[1] then
                 item_name = items[1].name
             else
-                -- 如果没有对应物品（极少数情况），直接赋值物品名为幽灵名尝试
                 item_name = ghost.ghost_name
             end
-
-            -- 执行防作弊检查
-            local is_valid = validate_ghost(ghost, item_name)
-            -- 计算这个建筑的总制作时间
-            if  is_valid then
-             
-            
-            local cost_time = get_total_crafting_time(item_name)
-
-            -- 如果计算结果为0（异常），给一个最小低保值 1秒
-            if cost_time <= 0 then cost_time = 1 end
-   
-            -- 检查预算是否足够
-            if buffer >= cost_time then
-                -- 尝试复活
-                local success, _ = ghost.revive({raise_revive = true})
-                
-                if success then
-                    -- 扣除预算
-                    buffer = buffer - cost_time
-                    built_count = built_count + 1
-                    -- 建造成功提示
-                    new_print(player, { 'tianfu.jidiche_build', item_name })
-                    
-                end
+            local valid, cost = validate_ghost(ghost, item_name)
+            if valid then
+                if cost <= 0 then cost = 1 end
+                if buffer >= cost and ghost.revive({raise_revive = true}) then
+                    buffer = buffer - cost
+                    new_print(player, {'tianfu.jidiche_build', item_name})
                 end
             end
         end
@@ -6351,11 +5854,7 @@ end
 
 -- 每10秒提炼33米内尸体（会被消耗）：每100具产出 200铁板+100铜板+50石砖 ×{1,1.25,1.5,1.75,2.2} 倍
 Public.shifutilian = function(player, q_idx)
-    local corpses = player.physical_surface.find_entities_filtered({
-        position = player.physical_position,
-        radius = 33,
-        type = 'corpse'
-    })
+    local corpses = nearby_corpses(player.physical_surface, player.physical_position)
     local consumed = 0
     for _, corpse in pairs(corpses) do
         if consumed >= 100 then
@@ -6538,11 +6037,7 @@ Public.qiling = function(player, q_idx)
     if game.tick < (this.qiling_next[player.index] or 0) then
         return true
     end
-    local corpses = player.physical_surface.find_entities_filtered({
-        position = player.physical_position,
-        radius = 33,
-        type = 'corpse'
-    })
+    local corpses = nearby_corpses(player.physical_surface, player.physical_position)
     if #corpses == 0 then
         return true
     end
@@ -6569,17 +6064,7 @@ Public.qiling = function(player, q_idx)
         blast_pct = 0.1,
         blast_radius = 3
     }
-    rendering.draw_text {
-        text = { 'amap.pet_label', player.name },
-        surface = player.physical_surface,
-        target = e,
-        target_offset = { 0, -2.6 },
-        color = { r = 0.5, g = 0.5, b = 0.9, a = 1 },
-        scale = 1.05,
-        font = 'default-large-semibold',
-        alignment = 'center',
-        scale_with_zoom = false
-    }
+    tame_unit_effects(player, e, {r = 0.5, g = 0.5, b = 0.9, a = 1})
     Task.set_timeout_in_ticks(60 * 15, qiling_expire, e)
     new_print(player, { 'tianfu.qiling_over' })
     return true

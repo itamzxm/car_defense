@@ -265,145 +265,53 @@ function Public.jika(player, q_idx)
 end
 
 -- 被动召唤
+local biter_costs = Effects.biter_costs
+local function higher_cost(a, b)
+    return biter_costs[a] > biter_costs[b]
+end
+
 function Public.bei_dong_zhao_huan(player, q_idx)
-    -- 检查冷却时间
-    if not check_tick(player, 'bei_dong_zhao_huan') then
-        return
-    end
-
-    -- 获取玩家等级（作为总价值）
+    if not check_tick(player, 'bei_dong_zhao_huan') then return end
     local rpg_t = rpgtable.get('rpg_t')
-    local remaining_value = rpg_t[player.index].level or 1
-    --如果价值小于4，则等于4
-
-remaining_value=remaining_value*2+12
-    -- 最多召唤3只虫子
+    local budget = (rpg_t[player.index].level or 1) * 2 + 12
     local max_bugs = math.max(1, math.floor(3 * COEFF_LOW[q_idx or 1]))
-
-    -- 虫子类型和价值映射表
-    local bug_value_map = {
-        ['behemoth-biter'] = 128,
-        ['behemoth-spitter'] = 128,
-        ['big-biter'] = 64,
-        ['big-spitter'] = 64,
-        ['medium-biter'] = 16,
-        ['medium-spitter'] = 16,
-        ['small-biter'] = 4,
-        ['small-spitter'] = 4,
-    }
-
-    -- 找到价值不超过剩余价值的虫子类型
-    local available_bugs = {}
-    for bug_type, value in pairs(bug_value_map) do
-        if value <= remaining_value then
-            table.insert(available_bugs, { type = bug_type, value = value })
+    local choices = {}
+    for name, cost in pairs(biter_costs) do
+        if cost <= budget then
+            choices[#choices + 1] = name
         end
     end
-
-    -- 如果没有可用的虫子，使用最低价值的虫子
-    if #available_bugs == 0 then
-        available_bugs = { { type = 'small-biter', value = 1 } }
-        remaining_value = 1 -- 确保至少可以召唤一只小虫子
+    local fallback = #choices == 0
+    if fallback then
+        choices[1] = 'small-biter'
+        budget = 1
     end
-
-    -- 按价值从高到低排序
-    table.sort(available_bugs, function(a, b) return a.value > b.value end)
-
+    -- 先按起始预算筛选再排序。等价虫种的次序取决于本次参与排序的完整集合。
+    table.sort(choices, higher_cost)
     local surface = player.physical_surface
-    local actual_bug_count = 0
-    -- 用于存储召唤的虫子实体ID
-    local summoned_bugs = {}
-
-    -- 在玩家上方2米的位置召唤虫子，直到达到3只或剩余价值不足
-    while actual_bug_count < max_bugs and #available_bugs > 0 do
-        -- 计算生成位置（玩家上方2米）
-        local pos = {
-            x = player.physical_position.x,
-            y = player.physical_position.y - 2
-        }
-
-        -- 选择虫子类型（优先选择高价值的）
-        local bug_to_spawn = available_bugs[math.random(1, #available_bugs)]
-
-        -- 检查是否有足够的剩余价值召唤这种虫子
-        if bug_to_spawn.value <= remaining_value then
-            -- 确保位置有效
-            local valid_position = surface.find_non_colliding_position(
-                bug_to_spawn.type,
-                pos,
-                16,
-                0.5
-            )
-            if not valid_position then
-                return true
-            end
-
-            if valid_position then
-                -- 创建虫子实体并保存引用
-                local bug_entity = surface.create_entity({
-                    name = bug_to_spawn.type,
-                    position = valid_position,
-                    force = player.force
-                })
-
-                -- 如果虫子创建成功，添加到列表中
-                if bug_entity and bug_entity.valid then
-                    
-                      rendering.draw_text {
-        text = {'amap.pet_label', player.name},
-        surface = player.physical_surface,
-        target = bug_entity,
-        target_offset = { 0, -2.6 },
-        color = {
-            r = player.color.r * 0.6 + 0.25,
-            g = player.color.g * 0.6 + 0.25,
-            b = player.color.b * 0.6 + 0.25,
-            a = 1
-        },
-        scale = 1.05,
-        font = 'default-large-semibold',
-        alignment = 'center',
-        scale_with_zoom = false
-    }
-                    table.insert(summoned_bugs, bug_entity)
-                    actual_bug_count = actual_bug_count + 1
-                    remaining_value = remaining_value - bug_to_spawn.value
-
-                    -- 更新可用虫子列表，移除价值超过剩余价值的虫子
-                    local new_available_bugs = {}
-                    for _, bug in pairs(available_bugs) do
-                        if bug.value <= remaining_value then
-                            table.insert(new_available_bugs, bug)
-                        end
-                    end
-                    available_bugs = new_available_bugs
-                end
-                else
-                return true
-            end
-        else
-            -- 如果当前选择的虫子价值太高，重新选择
-            -- 更新可用虫子列表，移除价值超过剩余价值的虫子
-            local new_available_bugs = {}
-            for _, bug in pairs(available_bugs) do
-                if bug.value <= remaining_value then
-                    table.insert(new_available_bugs, bug)
-                end
-            end
-            available_bugs = new_available_bugs
-
-            -- 如果没有可用的虫子了，跳出循环
-            if #available_bugs == 0 then
-                break
+    local summoned = {}
+    local first = 1
+    while #summoned < max_bugs and first <= #choices do
+        local origin = player.physical_position
+        local pos = {x = origin.x, y = origin.y - 2}
+        local choice = first - 1 + math.random(1, #choices - first + 1)
+        local name = choices[choice]
+        local placement = surface.find_non_colliding_position(name, pos, 16, 0.5)
+        if not placement then return true end
+        local unit = surface.create_entity({name = name, position = placement, force = player.force})
+        if unit and unit.valid then
+            Effects.pet_label(player, unit)
+            summoned[#summoned + 1] = unit
+            budget = budget - (fallback and 1 or biter_costs[name])
+            -- 预算递减，超出余额的虫种必在列表前端，不再复制剩余候选。
+            while first <= #choices and biter_costs[choices[first]] > budget do
+                first = first + 1
             end
         end
     end
-
-    if actual_bug_count > 0 then
-        new_print(player, { 'tianfu.bei_dong_zhao_huan_over', actual_bug_count })
-
-        -- 设置6秒后删除召唤的虫子（60tick=1秒）
-        Task.set_timeout_in_ticks(60 * 12, kill_forces, summoned_bugs)
+    if #summoned > 0 then
+        new_print(player, {'tianfu.bei_dong_zhao_huan_over', #summoned})
+        Task.set_timeout_in_ticks(60 * 12, kill_forces, summoned)
     end
     return true
 end
@@ -581,28 +489,17 @@ function Public.youxia(player, entity, q_idx)
     end
     local pet_count = small_count(q_idx or 1)
     for _ = 1, pet_count do
-        local offset = {x = math.random(-2, 2), y = math.random(-2, 2)}
-    local e = player.physical_surface.create_entity({
-        name = entity.name,
-        position = {x = entity.position.x + offset.x, y = entity.position.y + offset.y},
-        force = 'player'
-    })
-    rendering.draw_text {
-        text = {'amap.pet_label', player.name},
-        surface = player.physical_surface,
-        target = e,
-        target_offset = { 0, -2.6 },
-        color = {
-            r = player.color.r * 0.6 + 0.25,
-            g = player.color.g * 0.6 + 0.25,
-            b = player.color.b * 0.6 + 0.25,
-            a = 1
-        },
-        scale = 1.05,
-        font = 'default-large-semibold',
-        alignment = 'center',
-        scale_with_zoom = false
-    }
+        local x = math.random(-2, 2)
+        local y = math.random(-2, 2)
+        local surface = player.physical_surface
+        local name = entity.name
+        local position = entity.position
+        local e = surface.create_entity({
+            name = name,
+            position = {x = position.x + x, y = position.y + y},
+            force = 'player'
+        })
+        Effects.pet_label(player, e)
     end
     new_print(player, { 'tianfu.youxia_over' })
 end
@@ -970,24 +867,13 @@ function Public.mijingzhang(player, q_idx)
     local damage = (10 + mana_cost + level + math.floor(magic * 0.1)) * COEFF_REG[q_idx or 1]
     
     local surface = player.physical_surface
-    local count =surface.count_entities_filtered({
+    local enemies = Effects.find_if_any(surface, {
         position = player.physical_position,
         radius = 20,
         force = game.forces.enemy,
         type = goal
     })
-    if count == 0 then
-        return
-    end
-    local enemies = surface.find_entities_filtered({
-        position = player.physical_position,
-        radius = 20,
-        force = game.forces.enemy,
-        type = goal
-    })
-    
-    
-    if #enemies > 0 then
+    if enemies and #enemies > 0 then
         Effects.sort_nearest(enemies, player)
         
         local target = enemies[1]
@@ -1439,46 +1325,41 @@ function Public.shui_hu_fu(player, event_data, q_idx)
     return false
 end
 
-  -- 创建延迟发射的回调函数
-        local fire_missile_token = Token.register(function(data)
-            -- 在区域内随机选择轰炸点
-            local bomb_x = math.random(data.area.left_top.x, data.area.right_bottom.x)
-            local bomb_y = math.random(data.area.left_top.y, data.area.right_bottom.y)
-            local bomb_position = {x = bomb_x, y = bomb_y}
-            
-            -- 添加随机速度变化（0.8-1.2倍）
-            local speed = math.random(8, 12) / 10
-            
-            data.surface.create_entity({
-                name = 'explosive-rocket',
-                position = data.player_position,
-                force = data.player.force,
-                source = data.player.character,
-                target = bomb_position,
-                speed = speed
-            })
-        end)
+-- 每个延迟事件保留独立载荷，目标坐标和速度到执行时才抽取。
+local function airstrike(name, min_speed, max_speed, assign_user)
+    return function(data)
+        local area = data.area
+        local x = math.random(area.left_top.x, area.right_bottom.x)
+        local y = math.random(area.left_top.y, area.right_bottom.y)
+        local speed = math.random(min_speed, max_speed) / 10
+        local create = data.surface.create_entity
+        local player = data.player
+        local spec = {
+            name = name,
+            position = data.player_position,
+            force = player.force,
+            source = player.character,
+            target = {x = x, y = y},
+            speed = speed
+        }
+        if assign_user then
+            spec.player = player
+            spec.last_user = player
+        end
+        create(spec)
+    end
+end
 
-        local fire_drone_token = Token.register(function(data)
-            -- 在区域内随机选择无人机目标点
-            local drone_x = math.random(data.area.left_top.x, data.area.right_bottom.x)
-            local drone_y = math.random(data.area.left_top.y, data.area.right_bottom.y)
-            local drone_position = {x = drone_x, y = drone_y}
-            
-            -- 添加随机速度变化（0.6-1.0倍）
-            local speed = math.random(6, 8) / 10
-            
-            data.surface.create_entity({
-                name = 'distractor-capsule',
-                position = data.player_position,
-                force = data.player.force,
-                speed = speed,
-                source = data.player.character,
-                target = drone_position,
-                player = data.player,
-                last_user = data.player
-            })
-        end)
+local fire_missile_token = Token.register(airstrike('explosive-rocket', 8, 12, false))
+local fire_drone_token = Token.register(airstrike('distractor-capsule', 6, 8, true))
+
+-- 原地修改拆除区域，后续技能和已排队的任务都能看到裁剪结果。
+local function limit_area(area)
+    local left = area.left_top
+    local right = area.right_bottom
+    if math.abs(right.x - left.x) > 50 then right.x = left.x + 50 end
+    if math.abs(right.y - left.y) > 50 then right.y = left.y + 50 end
+end
 
 -- 检查属性是否是4个属性中最高的
 local is_highest_attribute = functions.is_highest_attribute
@@ -1493,25 +1374,11 @@ function Public.zhaohuan_kongxi(player, event, q_idx)
     if strength < 1200 or not is_highest_attribute(player, 'strength') then
         return false
     end
-    
-    -- 检查冷却时间
-   
-    
-    -- 获取玩家位置和红图区域信息
+
     local player_position = player.physical_position
     local area = event.area
     local surface = player.physical_surface
-    
-    -- 限制区域大小为50x50
-    local width = math.abs(area.right_bottom.x - area.left_top.x)
-    local height = math.abs(area.right_bottom.y - area.left_top.y)
-    
-    if width > 50 then
-        area.right_bottom.x = area.left_top.x + 50
-    end
-    if height > 50 then
-        area.right_bottom.y = area.left_top.y + 50
-    end
+    limit_area(area)
     
     -- 检查空袭地点是否超过玩家80米
     local center_x = (area.left_top.x + area.right_bottom.x) / 2
@@ -1534,32 +1401,16 @@ function Public.zhaohuan_kongxi(player, event, q_idx)
     missile_count = math.min(missile_count, 100)
     drone_count = math.min(drone_count, 20)
     
-    -- 召唤红导弹随机轰炸区域（乱射效果）
-    for i = 1, missile_count do
-        -- 为每次发射添加随机延迟（5-30 ticks = 0.25-1.5秒）
+    -- 先排导弹，再排无人机。每次单独抽取延迟。
+    for i = 1, missile_count + drone_count do
+        local token = i <= missile_count and fire_missile_token or fire_drone_token
         local delay = math.random(5, 30)
-        -- 设置延迟执行
-        Task.set_timeout_in_ticks(delay, fire_missile_token, {
+        Task.set_timeout_in_ticks(delay, token, {
             surface = surface,
             area = area,
             player = player,
             player_position = player_position
         })
-    end
-    
-    -- 召唤掩护无人机随机出现在区域内
-    for i = 1, drone_count do
-        -- 在区域内随机选择无人机生成点
-        -- 创建延迟发射无人机的回调函数
-        local delay = math.random(5, 30)
-        -- 设置延迟执行
-        Task.set_timeout_in_ticks(delay, fire_drone_token, {
-            surface = surface,
-            area = area,
-            player = player,
-            player_position = player_position
-        })
-        
     end
     
     -- 显示效果信息
@@ -1742,16 +1593,7 @@ function Public.htms(player,event, q_idx)
     local area = event.area
     local surface = event.surface
     
-    -- 限制区域大小为50x50
-    local width = math.abs(area.right_bottom.x - area.left_top.x)
-    local height = math.abs(area.right_bottom.y - area.left_top.y)
-    
-    if width > 50 then
-        area.right_bottom.x = area.left_top.x + 50
-    end
-    if height > 50 then
-        area.right_bottom.y = area.left_top.y + 50
-    end
+    limit_area(area)
     
     -- 查找区域内的敌人
     local entities = surface.find_entities_filtered({
@@ -3242,17 +3084,7 @@ Public.wangzhezhengmu = function(player, entity, q_idx)
         return false
     end
     this.wangzhezhengmu_units[e.unit_number] = { entity = e, player_index = player.index, q_idx = q_idx or 1 }
-    rendering.draw_text {
-        text = { 'amap.pet_label', player.name },
-        surface = player.physical_surface,
-        target = e,
-        target_offset = { 0, -2.6 },
-        color = { r = 0.6, g = 0.3, b = 0.8, a = 1 },
-        scale = 1.05,
-        font = 'default-large-semibold',
-        alignment = 'center',
-        scale_with_zoom = false
-    }
+    Effects.pet_label(player, e, {r = 0.6, g = 0.3, b = 0.8, a = 1})
     Task.set_timeout_in_ticks(60 * 25, wangzhezhengmu_expire, e)
     new_print(player, { 'tianfu.wangzhezhengmu_over' })
     return true
@@ -3331,30 +3163,32 @@ Public.yinglingwange = function(player1, dead_player, dead_max_health, q_idx)
     return true
 end
 
--- ===================================================================
--- ===================================================================
-
+-- 连战连捷在击杀和读倍率时都结算完整秒，保留未满一秒的余数。
+local function decay_streak(state, tick)
+    local elapsed = tick - state.last_kill - 300
+    if elapsed >= 60 then
+        local lost = math.floor(elapsed / 60) * 20
+        state.n = math.max(0, state.n - lost)
+        state.last_kill = tick - 300 - (elapsed % 60)
+    end
+end
 -- 每次击杀 +{2%×LOW} 击杀金币产出（上限+100%）；5秒未击杀后每秒消退20%
 Public.lianzhanlianjie = function(player, q_idx)
     local this = TPT.get()
     if not this.lianzhanlianjie_state then
         this.lianzhanlianjie_state = {}
     end
-    local state = this.lianzhanlianjie_state[player.index]
+    local tick = game.tick
+    local index = player.index
+    local state = this.lianzhanlianjie_state[index]
     if not state then
-        state = { n = 0, last_kill = game.tick }
-        this.lianzhanlianjie_state[player.index] = state
-    end
-    local idle = game.tick - state.last_kill
-    if idle > 300 then
-        local lost = math.floor((idle - 300) / 60) * 20
-        if lost > 0 then
-            state.n = math.max(0, state.n - lost)
-            state.last_kill = game.tick - 300 - ((idle - 300) % 60)
-        end
+        state = {n = 0, last_kill = tick}
+        this.lianzhanlianjie_state[index] = state
+    else
+        decay_streak(state, tick)
     end
     state.n = math.min(100, state.n + 2 * COEFF_LOW[q_idx or 1])
-    state.last_kill = game.tick
+    state.last_kill = tick
 end
 
 -- 连战连捷当前倍率（供击杀金币出口调用，读取时懒结算消退）
@@ -3364,14 +3198,7 @@ local function get_lianzhanlianjie_mult(player)
     if not state then
         return 1
     end
-    local idle = game.tick - state.last_kill
-    if idle > 300 then
-        local lost = math.floor((idle - 300) / 60) * 20
-        if lost > 0 then
-            state.n = math.max(0, state.n - lost)
-            state.last_kill = game.tick - 300 - ((idle - 300) % 60)
-        end
-    end
+    decay_streak(state, game.tick)
     return 1 + (state.n or 0) / 100
 end
 Public.get_lianzhanlianjie_mult = get_lianzhanlianjie_mult
