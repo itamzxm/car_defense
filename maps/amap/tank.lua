@@ -391,6 +391,7 @@ local function on_player_build_entity(event)
 
     if entity.type == 'entity-ghost' and entity.ghost_name == 'linked-chest' then
         entity.destroy()
+        return
     end
 
     if entity.name == 'linked-chest' then
@@ -631,72 +632,23 @@ local function on_player_build_entity(event)
     if this.silo and this.silo.valid then
         return
     end
-    if entity.name == "spidertron" and this.tank[index].name == "tank" then
-        local surface = entity.surface
-        local entities = surface.find_entities_filtered {
-            position = player.physical_position,
-            radius = 7,
-            name = "tank",
-            force = game.forces.player
-        }
-        local old_car_is_hear = false
-        for i, car in ipairs(entities) do
-            if car == this.tank[index] then
-                old_car_is_hear = true
-            end
-        end
-        if old_car_is_hear then
+    -- 仅允许 car → tank、car → spidertron 和 tank → spidertron。
+    local next_vehicle = entity.name
+    if next_vehicle ~= "tank" and next_vehicle ~= "spidertron" then return end
+    local current = this.tank[index]
+    if current.name ~= "car" and not (next_vehicle == "spidertron" and current.name == "tank") then return end
+    local nearby = entity.surface.find_entities_filtered{
+        position = player.physical_position, radius = 7, name = current.name, force = game.forces.player
+    }
+    for _, car in ipairs(nearby) do
+        if car == current then
             this.player_position[index] = player.physical_position
-            this.tank[index].minable_flag = true
+            current.minable_flag = true
             player.print({'amap.try_to_put_zhizhu'})
-        else
-            player.print({'amap.old_car_is_hear'})
+            return
         end
     end
-    if entity.name == "tank" and this.tank[index].name == "car" then
-        local surface = entity.surface
-        local entities = surface.find_entities_filtered {
-            position = player.physical_position,
-            radius = 7,
-            name = "car",
-            force = game.forces.player
-        }
-        local old_car_is_hear = false
-        for i, car in ipairs(entities) do
-            if car == this.tank[index] then
-                old_car_is_hear = true
-            end
-        end
-        if old_car_is_hear then
-            this.player_position[index] = player.physical_position
-            this.tank[index].minable_flag = true
-            player.print({'amap.try_to_put_zhizhu'})
-        else
-            player.print({'amap.old_car_is_hear'})
-        end
-    end
-    if entity.name == "spidertron" and this.tank[index].name == "car" then
-        local surface = entity.surface
-        local entities = surface.find_entities_filtered {
-            position = player.physical_position,
-            radius = 7,
-            name = "car",
-            force = game.forces.player
-        }
-        local old_car_is_hear = false
-        for i, car in ipairs(entities) do
-            if car == this.tank[index] then
-                old_car_is_hear = true
-            end
-        end
-        if old_car_is_hear then
-            this.player_position[index] = player.physical_position
-            this.tank[index].minable_flag = true
-            player.print({'amap.try_to_put_zhizhu'})
-        else
-            player.print({'amap.old_car_is_hear'})
-        end
-    end
+    player.print({'amap.old_car_is_hear'})
 
 end
 

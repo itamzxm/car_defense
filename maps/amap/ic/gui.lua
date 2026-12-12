@@ -80,15 +80,11 @@ local function crate_water(surface, position)
             end
         end
     end
-    local entities = surface.find_entities_filtered {
-        position = {
-            x = position.x,
-            y = position.y + 4
-        },
-        name = "crude-oil",
-        radius = 25
+    local oil = surface.count_entities_filtered{
+        position = {x = position.x, y = position.y + 4},
+        name = "crude-oil", radius = 25, limit = 1
     }
-    if #entities == 0 then
+    if oil == 0 then
         surface.create_entity({
             name = "crude-oil",
             position = {
@@ -99,63 +95,35 @@ local function crate_water(surface, position)
     end
 end
 
+local ore_patches = {
+    {name = 'iron-ore', x = 1, y = 1},
+    {name = 'copper-ore', x = -1, y = 1},
+    {name = 'stone', x = 1, y = -1},
+    {name = 'coal', x = -1, y = -1}
+}
+
 local function crate_ore(surface, position)
-    local ores = {'iron-ore', 'copper-ore', 'stone', 'coal'}
-    local dist = 3
-    local this = WPT.get()
-    local abc = 1
-    if this.world_number == 7 then
-        abc = 6
-    end
-    local amount = 125
-    
-    -- 创建方向配置数组，每个配置包含x方向因子、y方向因子和对应的矿石索引
-    local directions = {
-        {x_dir = 1, y_dir = 1, ore_index = 1},  -- 右上
-        {x_dir = -1, y_dir = 1, ore_index = 2}, -- 左上
-        {x_dir = 1, y_dir = -1, ore_index = 3}, -- 右下
-        {x_dir = -1, y_dir = -1, ore_index = 4} -- 左下
-    }
-    
-    -- 使用单个循环处理所有方向
-    for _, dir in pairs(directions) do
-        for a = 1, 20 do
-            for b = 1, 20 do
-                -- 根据方向因子计算位置
-                local p = {
-                    x = position.x + (dir.x_dir * a) + (dir.x_dir * dist),
-                    y = position.y + (dir.y_dir * b) + (dir.y_dir * dist)
-                }
-                -- 首先检测位置是否已有矿物
-                local existing_entities = surface.find_entities_filtered{
-                    position = p,
-                    radius = 0.5,
-                    type = 'resource'
-                }
-                
-                if #existing_entities > 0 then
-                    -- 已有矿物存在
-                    local existing_entity = existing_entities[1]
-                    if existing_entity.name == ores[dir.ore_index] then
-                        -- 同名矿物，直接添加资源量
-                        existing_entity.amount = existing_entity.amount + (amount * abc)
-                    end
-                    -- 不同矿物，跳过（不执行任何操作）
-                else
-                    -- 无矿物存在，检查位置是否可以放置矿物后创建新矿
-                    if surface.can_place_entity{name=ores[dir.ore_index], position=p} then
-                        surface.create_entity({
-                            name = ores[dir.ore_index],
-                            position = p,
-                            amount = amount * abc
-                        })
-                    end
+    local amount = WPT.get().world_number == 7 and 750 or 125
+    -- 保留同格第一个资源的优先级。查询和放置参数只在当次点击同步复用。
+    local point = {}
+    local query = {position = point, radius = 0.5, type = 'resource', limit = 1}
+    for _, patch in ipairs(ore_patches) do
+        local placement = {name = patch.name, position = point}
+        local resource = {name = patch.name, position = point, amount = amount}
+        for a = 4, 23 do
+            point.x = position.x + patch.x * a
+            for b = 4, 23 do
+                point.y = position.y + patch.y * b
+                local existing = surface.find_entities_filtered(query)[1]
+                if existing then
+                    if existing.name == patch.name then existing.amount = existing.amount + amount end
+                elseif surface.can_place_entity(placement) then
+                    surface.create_entity(resource)
                 end
             end
         end
     end
 end
-
 local function create_player_table(player)
     local trust_system = ICT.get('trust_system')
     if not trust_system[player.index] then
@@ -170,27 +138,16 @@ local function create_player_table(player)
 end
 
 local function does_player_table_exist(player)
-    local trust_system = ICT.get('trust_system')
-    if not trust_system[player.index] then
-        return false
-    else
-        return true
-    end
+    return not not ICT.get('trust_system')[player.index]
 end
 
 local function get_players(player, frame, all)
     local tbl = {}
     local players = game.connected_players
-    local trust_system = create_player_table(player)
-
+    local trusted = create_player_table(player).players
+    local show_all = all or not next(trusted)
     for _, p in pairs(players) do
-        if next(trust_system.players) and not all then
-            if not trust_system.players[p.name] then
-                insert(tbl, tostring(p.name))
-            end
-        else
-            insert(tbl, tostring(p.name))
-        end
+        if show_all or not trusted[p.name] then insert(tbl, tostring(p.name)) end
     end
     insert(tbl, {'amap.ic_select_player'})
 
@@ -280,11 +237,21 @@ local function remove_main_frame(main_frame)
     main_frame.destroy()
 end
 
-local function draw_add_player(player, frame)
+-- 两个入口共用名单、开关和按钮布局。转让包括已信任的玩家，并额外显示风险提示。
+local add_access = {
+    name = draw_add_player_frame_name, caption = 'amap.ic_add_player',
+    discard = discard_add_player_button_name, save = save_add_player_button_name
+}
+local transfer_access = {
+    name = draw_transfer_car_frame_name, caption = 'amap.ic_transfer_car', transfer = true,
+    discard = discard_transfer_car_button_name, save = save_transfer_car_button_name
+}
+
+local function draw_access_dialog(player, frame, dialog)
     local main_frame = frame.add({
         type = 'frame',
-        name = draw_add_player_frame_name,
-        caption = {'amap.ic_add_player'},
+        name = dialog.name,
+        caption = {dialog.caption},
         direction = 'vertical'
     })
     local main_frame_style = main_frame.style
@@ -309,8 +276,11 @@ local function draw_add_player(player, frame)
     inside_table_style.bottom_padding = 10
     inside_table_style.width = 325
 
-    local add_player_frame = get_players(player, main_frame)
-
+    if dialog.transfer then
+        local warning = main_frame.add{type = 'label', caption = {'ic.warning'}}
+        warning.style.font_color = {r = 255, g = 0, b = 0}
+    end
+    local selection = get_players(player, main_frame, dialog.transfer)
     local bottom_flow = main_frame.add({
         type = 'flow',
         direction = 'horizontal'
@@ -324,7 +294,7 @@ local function draw_add_player(player, frame)
 
     local close_button = left_flow.add({
         type = 'button',
-        name = discard_add_player_button_name,
+        name = dialog.discard,
         caption = {'amap.ic_discard'}
     })
     close_button.style = 'back_button'
@@ -337,90 +307,50 @@ local function draw_add_player(player, frame)
 
     local save_button = right_flow.add({
         type = 'button',
-        name = save_add_player_button_name,
+        name = dialog.save,
         caption = {'amap.ic_save'}
     })
     save_button.style = 'confirm_button'
     save_button.style.maximal_width = 100
 
-    Gui.set_data(save_button, add_player_frame)
+    Gui.set_data(save_button, selection)
 end
 
-local function draw_transfer_car(player, frame)
-    local main_frame = frame.add({
-        type = 'frame',
-        name = draw_transfer_car_frame_name,
-        caption = {'amap.ic_transfer_car'},
-        direction = 'vertical'
-    })
-    local main_frame_style = main_frame.style
-    main_frame_style.width = 370
-    main_frame_style.use_header_filler = true
-
-    local inside_frame = main_frame.add {
-        type = 'frame',
-        style = 'inside_shallow_frame'
-    }
-    local inside_frame_style = inside_frame.style
-    inside_frame_style.padding = 0
-    local inside_table = inside_frame.add {
-        type = 'table',
-        column_count = 1
-    }
-    local inside_table_style = inside_table.style
-    inside_table_style.vertical_spacing = 5
-    inside_table_style.top_padding = 10
-    inside_table_style.left_padding = 10
-    inside_table_style.right_padding = 0
-    inside_table_style.bottom_padding = 10
-    inside_table_style.width = 325
-
-    local transfer_car_alert_frame = main_frame.add({
-        type = 'label',
-        caption = {'ic.warning'}
-    })
-    transfer_car_alert_frame.style.font_color = {
-        r = 255,
-        g = 0,
-        b = 0
-    }
-    local transfer_car_frame = get_players(player, main_frame, true)
-
-    local bottom_flow = main_frame.add({
-        type = 'flow',
-        direction = 'horizontal'
-    })
-
-    local left_flow = bottom_flow.add({
-        type = 'flow'
-    })
-    left_flow.style.horizontal_align = 'left'
-    left_flow.style.horizontally_stretchable = true
-
-    local close_button = left_flow.add({
-        type = 'button',
-        name = discard_transfer_car_button_name,
-        caption = {'amap.ic_discard'}
-    })
-    close_button.style = 'back_button'
-    close_button.style.maximal_width = 100
-
-    local right_flow = bottom_flow.add({
-        type = 'flow'
-    })
-    right_flow.style.horizontal_align = 'right'
-
-    local save_button = right_flow.add({
-        type = 'button',
-        name = save_transfer_car_button_name,
-        caption = {'amap.ic_save'}
-    })
-    save_button.style = 'confirm_button'
-    save_button.style.maximal_width = 100
-
-    Gui.set_data(save_button, transfer_car_frame)
+local function access_dialog(dialog, close_only)
+    return function(event)
+        local player = event.player
+        if not (player and player.valid and player.character) then return end
+        local frame = player.gui.screen[main_frame_name]
+        if not (frame and frame.valid) then return end
+        local current = frame[dialog.name]
+        if current and current.valid then
+            current.destroy()
+        elseif not close_only then
+            draw_access_dialog(player, frame, dialog)
+        end
+    end
 end
 
+local free_chest_after, shop_limit = 10, 10000
+local function pause_price(count)
+    return count * 3000 + 1
+end
+
+local function action_button(flow, name, sprite, tooltip, width)
+    local button = flow.add{type = 'sprite-button', sprite = sprite, name = name, tooltip = tooltip}
+    button.style.minimal_width = width or 40
+    return button
+end
+
+local function close_button(parent, name)
+    local flow = parent.add{type = 'flow', direction = 'horizontal'}
+    flow.style.horizontal_align = 'center'
+    flow.style.horizontally_stretchable = true
+    flow.style.top_padding = 10
+    local button = flow.add{type = 'button', caption = {'ic.close'}, name = name, tooltip = {'ic.close'}}
+    button.style.minimal_width = 80
+    button.style.font = 'default-bold'
+end
 local function draw_integration_frame(player)
     local main_frame = player.gui.screen.add({
         type = 'frame',
@@ -467,94 +397,27 @@ local function draw_integration_frame(player)
         direction = 'horizontal'
     }
     main_functions_flow.style.horizontal_spacing = 10
+    local settings = action_button(main_functions_flow, 'integration_car_settings',
+        'item/spidertron', {'ic.car_settings_tooltip'}, 100)
+    settings.style.font = 'default-bold'
+    action_button(main_functions_flow, 'integration_chest', 'item/storage-chest', {'ic.chest_tooltip'})
+    action_button(main_functions_flow, 'integration_chest_quality', 'item/steel-chest', {'ic.chest_quality_tooltip'})
 
-    -- 汽车设置按钮
-    local car_settings_btn = main_functions_flow.add({
-        type = 'sprite-button',
-        sprite = 'item/spidertron',
-        name = 'integration_car_settings',
-        tooltip = {'ic.car_settings_tooltip'}
-    })
-    car_settings_btn.style.minimal_width = 100
-    car_settings_btn.style.font = 'default-bold'
-
-    -- 存储箱按钮
-    local chest_btn = main_functions_flow.add({
-        type = 'sprite-button',
-        sprite = 'item/storage-chest',
-        name = 'integration_chest',
-        tooltip = {'ic.chest_tooltip'}
-    })
-    chest_btn.style.minimal_width = 40
-
-    -- 品质开箱按钮
-    local quality_chest_btn = main_functions_flow.add({
-        type = 'sprite-button',
-        sprite = 'item/steel-chest',
-        name = 'integration_chest_quality',
-        tooltip = {'ic.chest_quality_tooltip'}
-    })
-    quality_chest_btn.style.minimal_width = 40
-
-    -- 超时空商店按钮
-    local tianfu_this = TPT.get()
-    local index = player.index
-    local has_chaoshikongshangdian = false
-    local shop_items = nil
-    
-    if tianfu_this.chaoshikongshangdian_items and tianfu_this.chaoshikongshangdian_items[index] then
-        has_chaoshikongshangdian = true
-        shop_items = tianfu_this.chaoshikongshangdian_items[index]
-    end
-    
-    if has_chaoshikongshangdian and shop_items and #shop_items > 0 then
-        local spent = tianfu_this.chaoshikongshangdian_spent[index] or 0
-        local remaining = 10000 - spent
-        local chaoshikongshangdian_btn = main_functions_flow.add({
-            type = 'sprite-button',
-            sprite = 'entity/market',
-            name = 'integration_chaoshikongshangdian',
-            tooltip = {'tianfu.chaoshikongshangdian_open_tooltip', #shop_items, remaining}
-        })
-        chaoshikongshangdian_btn.style.minimal_width = 40
+    local talents, index = TPT.get(), player.index
+    local items = talents.chaoshikongshangdian_items and talents.chaoshikongshangdian_items[index]
+    if items and #items > 0 then
+        local spent = talents.chaoshikongshangdian_spent[index] or 0
+        action_button(main_functions_flow, 'integration_chaoshikongshangdian', 'entity/market',
+            {'tianfu.chaoshikongshangdian_open_tooltip', #items, shop_limit - spent})
     end
 
-    -- 第二组按钮（右侧）直接加到同一个父容器中
-    local upgrade_flow = all_buttons_flow.add {
-        type = 'flow',
-        direction = 'horizontal'
-    }
+    local upgrade_flow = all_buttons_flow.add{type = 'flow', direction = 'horizontal'}
     upgrade_flow.style.horizontal_spacing = 10
-
-    -- 购买经验按钮
-    local buy_xp_btn = upgrade_flow.add({
-        type = 'sprite-button',
-        sprite = 'item/rocket-part',
-        name = 'integration_buy_xp',
-        tooltip = {'ic.buy_xp_tooltip'}
-    })
-    buy_xp_btn.style.minimal_width = 40
-
-    -- 购买资源按钮
-    local buy_resources_btn = upgrade_flow.add({
-        type = 'sprite-button',
-        sprite = 'item/iron-ore',
-        name = 'integration_buy_resources',
-        tooltip = {'ic.buy_resources_tooltip'}
-    })
-    buy_resources_btn.style.minimal_width = 40
-
-    -- 暂停波次按钮
+    action_button(upgrade_flow, 'integration_buy_xp', 'item/rocket-part', {'ic.buy_xp_tooltip'})
+    action_button(upgrade_flow, 'integration_buy_resources', 'item/iron-ore', {'ic.buy_resources_tooltip'})
     local this = WPT.get()
-    local current_stop_wave = this.stop_wave or 0
-    local price = current_stop_wave * 3000 + 1
-    local stop_wave_btn = upgrade_flow.add({
-        type = 'sprite-button',
-        sprite = 'entity/behemoth-biter',
-        name = 'integration_stop_wave',
-        tooltip = {'amap.ic_pause_wave_price', price}
-    })
-    stop_wave_btn.style.minimal_width = 40
+    action_button(upgrade_flow, 'integration_stop_wave', 'entity/behemoth-biter',
+        {'amap.ic_pause_wave_price', pause_price(this.stop_wave or 0)})
 
     -- 信息显示区域 (现在它在第2行，因为 column_count=1)
     local info_flow = inside_table.add {
@@ -563,8 +426,7 @@ local function draw_integration_frame(player)
     }
     info_flow.style.vertical_spacing = 1
     
-    local this = WPT.get()
-    local index = player.index
+
     
     -- 显示当前等级信息
     if this.qcdj[index] then
@@ -577,82 +439,26 @@ local function draw_integration_frame(player)
         level_label.style.font = 'default-bold'
     end
 
-    -- 品质宝箱免费进度
-    local quality_chest_purchases = this.quality_chest_purchases[index] or 0
-    if quality_chest_purchases >= 0 then
-        local remaining_quality = 10 - quality_chest_purchases
-
-        if remaining_quality == 0 then
-                local quality_progress_label = info_flow.add({
-            type = 'label',
-            caption = {'ic.quality_chest_free'}
-        })
-        
-         quality_progress_label.style.font = 'default-bold'
-        quality_progress_label.style.font_color = {r = 1, g = 0.8, b = 0.2}
-
-            else
-                    local quality_progress_label = info_flow.add({
-            type = 'label',
-            caption = {'ic.quality_chest_progress', quality_chest_purchases, remaining_quality}
-        })
-         quality_progress_label.style.font = 'default-bold'
-        quality_progress_label.style.font_color = {r = 1, g = 0.8, b = 0.2}
-        end
-    
-       
+    local purchased = this.quality_chest_purchases[index] or 0
+    if purchased >= 0 then
+        local left = free_chest_after - purchased
+        local caption = left == 0 and {'ic.quality_chest_free'} or {'ic.quality_chest_progress', purchased, left}
+        local progress = info_flow.add{type = 'label', caption = caption}
+        progress.style.font = 'default-bold'
+        progress.style.font_color = {r = 1, g = 0.8, b = 0.2}
     end
-
-    -- 显示资源信息
-    local ore_record = this.ore_record[index] or 0
-    if ore_record >= 0 then
-        info_flow.add({
-            type = 'label',
-            caption = {'amap.ic_ore_purchase_count', ore_record}
-        })
-    end
-
-    -- 显示暂停波次信息
-    local stop_wave = this.stop_wave or 0
-    if stop_wave >= 0 then
-        info_flow.add({
-            type = 'label',
-            caption = {'amap.ic_pause_wave_count', stop_wave}
-        })
-    end
-
-    -- 底部关闭按钮区域
-    local close_flow = inside_table.add {
-        type = 'flow',
-        direction = 'horizontal'
-    }
-    close_flow.style.horizontal_align = 'center'
-    close_flow.style.horizontally_stretchable = true
-    close_flow.style.top_padding = 10
-
-    -- 关闭按钮
-    local clear_btn = close_flow.add({
-        type = 'button',
-        caption = {'ic.close'},
-        name = 'integration_close',
-        tooltip = {'ic.close'}
-    })
-    clear_btn.style.minimal_width = 80
-    clear_btn.style.font = 'default-bold'
-
+    local ores, pauses = this.ore_record[index] or 0, this.stop_wave or 0
+    if ores >= 0 then info_flow.add{type = 'label', caption = {'amap.ic_ore_purchase_count', ores}} end
+    if pauses >= 0 then info_flow.add{type = 'label', caption = {'amap.ic_pause_wave_count', pauses}} end
+    close_button(inside_table, 'integration_close')
     player.opened = main_frame
 end
 
-local function draw_chaoshikongshangdian_frame(player)
-    local tianfu_this = TPT.get()
-    local index = player.index
-    
-    if not tianfu_this.chaoshikongshangdian_items or not tianfu_this.chaoshikongshangdian_items[index] then
-        return
-    end
-    
-    local shop_items = tianfu_this.chaoshikongshangdian_items[index]
-    if #shop_items == 0 then
+local function draw_chaoshikongshangdian_frame(player, notify_empty)
+    local items = TPT.get().chaoshikongshangdian_items
+    local shop_items = items and items[player.index]
+    if not shop_items or #shop_items == 0 then
+        if notify_empty then player.print({'tianfu.chaoshikongshangdian_no_item'}) end
         return
     end
 
@@ -728,23 +534,7 @@ local function draw_chaoshikongshangdian_frame(player)
         end
     end
 
-    local close_flow = main_frame.add {
-        type = 'flow',
-        direction = 'horizontal'
-    }
-    close_flow.style.horizontal_align = 'center'
-    close_flow.style.horizontally_stretchable = true
-    close_flow.style.top_padding = 10
-
-    local close_btn = close_flow.add({
-        type = 'button',
-        caption = {'ic.close'},
-        name = 'chaoshikongshangdian_close',
-        tooltip = {'ic.close'}
-    })
-    close_btn.style.minimal_width = 80
-    close_btn.style.font = 'default-bold'
-
+    close_button(main_frame, 'chaoshikongshangdian_close')
     player.opened = main_frame
 end
 
@@ -889,24 +679,12 @@ local function draw_main_frame(player)
 end
 
 local function add_stop_botton(player)
-    local this = WPT.get()
-    local pirce_wave = this.stop_wave * 3000 + 1
-    local stop_function = true
-    if this.stop_wave >= 12 then
-        stop_function = false
-    end
-
-    if pirce_wave >= 100000 then
-        pirce_wave = 100000
-    end
-    if stop_function then
-        Gui.add_top_element(player, {
-            type = 'sprite-button',
-            sprite = 'entity/behemoth-biter',
-            name = stop_wave,
-            tooltip = {'ic.pause_wave_price', pirce_wave}
-        })
-    end
+    local count = WPT.get().stop_wave
+    if count >= 12 then return end
+    Gui.add_top_element(player, {
+        type = 'sprite-button', sprite = 'entity/behemoth-biter', name = stop_wave,
+        tooltip = {'ic.pause_wave_price', math.min(100000, pause_price(count))}
+    })
 end
 
 local function toggle(player, recreate)
@@ -929,54 +707,28 @@ local function toggle(player, recreate)
 end
 
 add_toolbar = function(player, remove)
-    if remove then
-        if Gui.get_button_flow(player)[integration_button_name] then
-            Gui.get_button_flow(player)[integration_button_name].destroy()
-            return
-        end
-    end
-    if Gui.get_button_flow(player)[integration_button_name] then
+    local button = Gui.get_button_flow(player)[integration_button_name]
+    if button then
+        if remove then button.destroy() end
         return
     end
-    
     Gui.add_top_element(player, {
-        type = 'sprite-button',
-        sprite = 'item/rocket-silo',
-        name = integration_button_name,
-        tooltip = {'ic.integration_tooltip'}
+        type = 'sprite-button', sprite = 'item/rocket-silo',
+        name = integration_button_name, tooltip = {'ic.integration_tooltip'}
     })
 end
 
 remove_toolbar = function(player)
     local screen = player.gui.screen
-    local main_frame = screen[main_frame_name]
-
-    if main_frame and main_frame.valid then
-        remove_main_frame(main_frame)
-    end
-
-    if Gui.get_button_flow(player)[integration_button_name] then
-        Gui.get_button_flow(player)[integration_button_name].destroy()
-        
-
-         
-    local chaoshikongshangdian_frame = screen['chaoshikongshangdian_frame']
-    if chaoshikongshangdian_frame and chaoshikongshangdian_frame.valid then
-        chaoshikongshangdian_frame.destroy()
-    end
-    
-    local integration_frame = screen[integration_frame_name]
-    if integration_frame and integration_frame.valid then
-        integration_frame.destroy()
-    end
-        -- 销毁整合面板
-        local frame = screen[integration_frame_name]
-        if frame and frame.valid then
-            frame.destroy()
-        end
-        
-        return
-    end
+    local main = screen[main_frame_name]
+    if main and main.valid then remove_main_frame(main) end
+    local button = Gui.get_button_flow(player)[integration_button_name]
+    if not button then return end
+    button.destroy()
+    local shop = screen['chaoshikongshangdian_frame']
+    if shop and shop.valid then shop.destroy() end
+    local panel = screen[integration_frame_name]
+    if panel and panel.valid then panel.destroy() end
 end
 
 local function trigger_on_used_car_door(data)
@@ -990,91 +742,66 @@ local function trigger_on_used_car_door(data)
     end
 end
 
-Gui.on_click(cool, function(event)
-
-    local player = event.player
-    local can_buy = false
-    local need_coin = 3000
-
-    if player.character.get_item_count('coin') >= need_coin then
-        local luck = math.floor(math.random(1, 150))
-        player.print({'amap.lucknb', luck})
-
-        local magic = luck * 5 + 100
-        local msg = {'amap.whatopen'}
-        Loot.cool(player.physical_surface, player.physical_surface
-  .find_non_colliding_position("steel-chest", player.physical_position, 20, 1, true) or player.physical_position, 'steel-chest',
-            magic)
-        Alert.alert_player(player, 5, msg)
-        player.remove_item {
-            name = 'coin',
-            count = need_coin
-        }
-    else
-        player.print({'amap.noenough'})
+-- 整合面板与老工具栏保留各自注册位置。老工具栏普通箱在开箱后扣费。
+local function open_chest(player, quality, pay_after)
+    local index, purchases, free = player.index
+    local cost = quality and 5000 or 3000
+    if quality then
+        local this = WPT.get()
+        purchases = this.quality_chest_purchases
+        if not purchases then
+            purchases = {}
+            this.quality_chest_purchases = purchases
+        end
+        if not purchases[index] then purchases[index] = 0 end
+        free = purchases[index] >= free_chest_after
+        if free then cost = 0 end
     end
+    if player.character.get_item_count('coin') < cost then
+        player.print({'amap.noenough'})
+        return
+    end
+    local luck = math.floor(math.random(1, 150))
+    player.print({'amap.lucknb', luck})
+    if free then
+        player.print({'amap.quality_chest_free'})
+        purchases[index] = 0
+    elseif not pay_after then
+        if quality then purchases[index] = purchases[index] + 1 end
+        player.remove_item{name = 'coin', count = cost}
+    end
+    if quality then
+        local left = free_chest_after - purchases[index]
+        if left > 0 then player.print({'amap.quality_chest_purchases_left', left}) end
+    end
+    local surface = player.physical_surface
+    local pos = surface.find_non_colliding_position("steel-chest", player.physical_position, 20, 1, true)
+    local generate = quality and Loot.cool_with_quality or Loot.cool
+    generate(surface, pos or player.physical_position, 'steel-chest', luck * 5 + 100)
+    Alert.alert_player(player, 5, {'amap.whatopen'})
+    if pay_after then player.remove_item{name = 'coin', count = cost} end
+end
+
+local function buy_experience(player)
+    if player.character.get_item_count('coin') < 5000 then
+        player.print({'amap.noenough'})
+        return
+    end
+    local rpg_t = rpgtable.get('rpg_t')
+    Alert.alert_player(player, 5, {'amap.buyover'})
+    local data = rpg_t[player.index]
+    data.xp = data.xp + 1000
+    player.remove_item{name = 'coin', count = 5000}
+end
+
+Gui.on_click(cool, function(event)
+    open_chest(event.player, false, true)
 end)
 
--- 品质开箱按钮点击处理
 Gui.on_click('integration_chest_quality', function(event)
     local player = event.player
-    if not player or not player.valid then return end
-    
-    local need_coin = 5000
-    local this = WPT.get()
-    
-    -- 初始化玩家购买计数器
-    if not this.quality_chest_purchases then
-        this.quality_chest_purchases = {}
-    end
-    if not this.quality_chest_purchases[player.index] then
-        this.quality_chest_purchases[player.index] = 0
-    end
-    
-    local purchase_count = this.quality_chest_purchases[player.index]
-    local is_free = (purchase_count >= 10)
-    local actual_cost = is_free and 0 or need_coin
-    
-    -- 检查玩家是否有足够的硬币（如果不是免费的）
-    if player.character.get_item_count('coin') >= actual_cost then
-        local luck = math.floor(math.random(1, 150))
-        player.print({'amap.lucknb', luck})
-        
-        local magic = luck * 5 + 100
-        local msg = {'amap.whatopen'}
-        
-        -- 如果是免费的，显示特殊消息
-        if is_free then
-            player.print({'amap.quality_chest_free'})
-            this.quality_chest_purchases[player.index] = 0  -- 重置计数器
-        else
-            this.quality_chest_purchases[player.index] = purchase_count + 1  -- 增加计数器
-            player.remove_item {
-                name = 'coin',
-                count = need_coin
-            }
-        end
-        
-        -- 显示购买进度
-        local remaining_for_free = 10 - this.quality_chest_purchases[player.index]
-        if remaining_for_free > 0 then
-            player.print({'amap.quality_chest_purchases_left', remaining_for_free})
-        end
-        
-        -- 调用品质开箱函数
-        Loot.cool_with_quality(
-            player.physical_surface, 
-            player.physical_surface.find_non_colliding_position("steel-chest", player.physical_position, 20, 1, true) or player.physical_position, 
-            'steel-chest',
-            magic
-        )
-        
-        Alert.alert_player(player, 5, msg)
-    else
-        player.print({'amap.noenough'})
-    end
+    if player and player.valid then open_chest(player, true) end
 end)
-
 -- 整合面板内的按钮处理
 Gui.on_click('integration_car_settings', function(event)
     local player = event.player
@@ -1093,54 +820,13 @@ end)
 
 Gui.on_click('integration_chest', function(event)
     local player = event.player
-    if not player or not player.valid then return end
-    
-    -- 执行存储箱功能
-    local can_buy = false
-    local need_coin = 3000
-    
-    if player.character.get_item_count('coin') >= need_coin then
-        local luck = math.floor(math.random(1, 150))
-        player.print({'amap.lucknb', luck})
-
-        local magic = luck * 5 + 100
-        local msg = {'amap.whatopen'}
-        
-        player.remove_item {
-            name = 'coin',
-            count = need_coin
-        }
-        
-        Loot.cool(player.physical_surface, player.physical_surface
-            .find_non_colliding_position("steel-chest", player.physical_position, 20, 1, true) or player.physical_position, 'steel-chest',
-            magic)
-        Alert.alert_player(player, 5, msg)
-    else
-        player.print({'amap.noenough'})
-    end
+    if player and player.valid then open_chest(player, false) end
 end)
 
 Gui.on_click('integration_buy_xp', function(event)
     local player = event.player
-    if not player or not player.valid then return end
-    
-    -- 执行购买经验功能
-    local can_buy = false
-    local need_coin = 5000
-    if player.character.get_item_count('coin') >= need_coin then
-        local rpg_t = rpgtable.get('rpg_t')
-        local msg = {'amap.buyover'}
-        Alert.alert_player(player, 5, msg)
-        rpg_t[player.index].xp = rpg_t[player.index].xp + 1000
-        player.remove_item {
-            name = 'coin',
-            count = need_coin
-        }
-    else
-        player.print({'amap.noenough'})
-    end
+    if player and player.valid then buy_experience(player) end
 end)
-
 Gui.on_click('integration_buy_resources', function(event)
     local player = event.player
     if not player or not player.valid then return end
@@ -1152,143 +838,85 @@ Gui.on_click('integration_buy_resources', function(event)
         return
     end
 
-    -- 执行购买资源功能
-    local index = player.index
-    local can_buy = false
-    local this = WPT.get()
-
-    if not this.ore_record[index] then
-        this.ore_record[index] = 0
-    end
-
-       if this.ore_record[index] == 0 then
-        player.insert {
-            name = 'coin',
-            count = 10000
-        }
-    end
-    local need_coin = math.floor(this.ore_record[index] / 2) * 10000 + 10000
-
- 
-
-    if player.character.get_item_count('coin') >= need_coin then
-        player.print({'amap.over_ore'})
-        player.remove_item {
-            name = 'coin',
-            count = need_coin
-        }
-        local entity = this.tank[player.index]
-        local position = entity.position
-        local surface = entity.surface
-        
-        crate_ore(surface, position)
-        crate_water(surface, position)
-        this.ore_record[index] = this.ore_record[index] + 1
-    else
+    local this, index = WPT.get(), player.index
+    local record = this.ore_record
+    local purchases = record[index] or 0
+    -- 首次免费。先塞一万再扣回会受背包容量影响，可能倒扣已有余额。
+    local cost = purchases == 0 and 0 or (math.floor(purchases / 2) + 1) * 10000
+    if cost > 0 and player.character.get_item_count('coin') < cost then
         player.print({'amap.noenough'})
+        return
     end
+    player.print({'amap.over_ore'})
+    if cost > 0 then player.remove_item{name = 'coin', count = cost} end
+    local vehicle = this.tank[index]
+    local surface, position = vehicle.surface, vehicle.position
+    crate_ore(surface, position)
+    crate_water(surface, position)
+    record[index] = purchases + 1
 end)
 
-Gui.on_click('integration_stop_wave', function(event)
-    local player = event.player
-    if not player or not player.valid then return end
-    
-    -- 执行暂停波次功能
-    local this = WPT.get()
-
-    -- 当前世界禁用暂停波防
+local function pause_waves(player, integrated)
     local map = diff.get()
     if World.get_field(map.world, 'disable_stop_wave') then
         player.print("塔防世界无法暂停波防！", {r=1, g=0.3, b=0.3})
         return false
     end
-
+    local this = WPT.get()
     if this.stop_wave >= 12 then
         player.print({'amap.stop_wave_max_reached'})
         return false
     end
-
-    local wave_number = WD.get('wave_number')
-    if wave_number <=0 then
+    local wave = WD.get('wave_number')
+    if wave <= 0 or (wave >= 2600 and wave <= 3005) then
         player.print({'amap.stop_wave_wave_too_low'})
         return false
     end
-    if wave_number >= 2600 and wave_number <= 3005  then
-        player.print({'amap.stop_wave_wave_too_low'})
-        return false
-    end
-    local pirce_stop_wave = this.stop_wave * 3000 + 1
-    local can_buy = false
-    if this.last_stop_time + 60 * 60 * 30 >= game.tick and this.last_stop_time>0 then
+    if this.last_stop_time > 0 and this.last_stop_time + 60 * 60 * 30 >= game.tick then
         player.print({'amap.stop_wave_cooldown'})
         return
     end
-    if player.character.get_item_count('coin') >= pirce_stop_wave then
-        wave_defense_table = WD.get_table()
-        wave_defense_table.game_lost = true
-        this.stop_time = this.stop_time + 60 * 60 * 15
-        this.stop_wave = this.stop_wave + 1
-        game.print({'amap.buy_stop_wave' .. (this.world_number == 10 and '_world10' or ''), player.name, this.stop_time / 3600})
-        player.remove_item {
-            name = 'coin',
-            count = pirce_stop_wave
-        }
-        this.last_stop_time = game.tick
-        Collapse.start_now(false)
-        if Gui.get_button_flow(player)[stop_wave] then
-            Gui.get_button_flow(player)[stop_wave].destroy()
-            add_stop_botton(player)
-        end
-    else
+    local cost = pause_price(this.stop_wave)
+    if player.character.get_item_count('coin') < cost then
         player.print({'amap.noenough'})
+        return
     end
+    WD.get_table().game_lost = true
+    this.stop_time = this.stop_time + 60 * 60 * 15
+    this.stop_wave = this.stop_wave + 1
+    local key = integrated and this.world_number == 10 and 'amap.buy_stop_wave_world10' or 'amap.buy_stop_wave'
+    game.print({key, player.name, this.stop_time / 3600})
+    player.remove_item{name = 'coin', count = cost}
+    this.last_stop_time = game.tick
+    Collapse.start_now(false)
+    local button = Gui.get_button_flow(player)[stop_wave]
+    if button then
+        button.destroy()
+        add_stop_botton(player)
+    end
+end
+
+Gui.on_click('integration_stop_wave', function(event)
+    local player = event.player
+    if player and player.valid then return pause_waves(player, true) end
 end)
 
 Gui.on_click('integration_chaoshikongshangdian', function(event)
     local player = event.player
-    if not player or not player.valid then return end
-    
-    local tianfu_this = TPT.get()
-    local index = player.index
-    
-    if not tianfu_this.chaoshikongshangdian_items or not tianfu_this.chaoshikongshangdian_items[index] then
-        player.print({'tianfu.chaoshikongshangdian_no_item'})
-        return
-    end
-    
-    local shop_items = tianfu_this.chaoshikongshangdian_items[index]
-    if #shop_items == 0 then
-        player.print({'tianfu.chaoshikongshangdian_no_item'})
-        return
-    end
-    
-    draw_chaoshikongshangdian_frame(player)
+    if player and player.valid then draw_chaoshikongshangdian_frame(player, true) end
 end)
 
-Gui.on_click('integration_close', function(event)
-    local player = event.player
-    if not player or not player.valid then return end
-    
-    -- 关闭整合面板
-    local screen = player.gui.screen
-    local frame = screen[integration_frame_name]
-    if frame and frame.valid then
-        frame.destroy()
+local function close_panel(name)
+    return function(event)
+        local player = event.player
+        if not player or not player.valid then return end
+        local frame = player.gui.screen[name]
+        if frame and frame.valid then frame.destroy() end
     end
-end)
+end
 
-Gui.on_click('chaoshikongshangdian_close', function(event)
-    local player = event.player
-    if not player or not player.valid then return end
-    
-    -- 关闭超时空商店面板
-    local screen = player.gui.screen
-    local frame = screen['chaoshikongshangdian_frame']
-    if frame and frame.valid then
-        frame.destroy()
-    end
-end)
-
+Gui.on_click('integration_close', close_panel(integration_frame_name))
+Gui.on_click('chaoshikongshangdian_close', close_panel('chaoshikongshangdian_frame'))
 Gui.on_click('chaoshikongshangdian_purchase_btn', function(event)
     local player = event.player
     if not player or not player.valid then return end
@@ -1308,22 +936,17 @@ Gui.on_click('chaoshikongshangdian_purchase_btn', function(event)
     
     local shop_items = tianfu_this.chaoshikongshangdian_items[index]
     
-    local item_index = nil
-    for i, item in ipairs(shop_items) do
-        if item.item_name == item_name then
-            item_index = i
+    local item
+    for _, offer in ipairs(shop_items) do
+        if offer.item_name == item_name then
+            item = offer
             break
         end
     end
-    
-    if not item_index then return end
-    
-    local item = shop_items[item_index]
-    local price = item.price
-    local item_count = item.item_count
-    
+    if not item then return end
+    local price, item_count = item.price, item.item_count
     local spent = tianfu_this.chaoshikongshangdian_spent[index] or 0
-    local max_spent = 10000
+    local max_spent = shop_limit
     
     if spent + price > max_spent then
         player.print({'tianfu.chaoshikongshangdian_limit_reached', max_spent})
@@ -1331,16 +954,20 @@ Gui.on_click('chaoshikongshangdian_purchase_btn', function(event)
     end
     
     if player.character.get_item_count('coin') >= price then
-        player.remove_item {
-            name = 'coin',
-            count = price
-        }
-
-        player.insert {
-            name = item_name,
-            count = item_count
-        }
-
+        -- 商品每单一件。先扣币允许用腾出的格子收货，失败原额退回且不记消费。
+        player.remove_item{name = 'coin', count = price}
+        local received = player.insert{name = item_name, count = item_count}
+        if received == 0 then
+            local refunded = player.insert{name = 'coin', count = price}
+            if refunded < price then
+                player.physical_surface.spill_item_stack{
+                    position = player.physical_position, stack = {name = 'coin', count = price - refunded},
+                    allow_belts = false, drop_full_stack = true
+                }
+            end
+            player.print({'amap.mkt_inventory_full'})
+            return
+        end
         local item_prototype = prototypes.item[item_name]
         local item_localised_name = item_prototype and item_prototype.localised_name or item_name
         player.print({'tianfu.chaoshikongshangdian_purchase_success', item_localised_name, price})
@@ -1374,210 +1001,44 @@ Gui.on_click(integration_button_name, function(event)
         draw_integration_frame(player)
     end
 end)
+
 Gui.on_click(buyxp, function(event)
-    local player = event.player
-    local can_buy = false
-    local need_coin = 5000
-    if player.character.get_item_count('coin') >= need_coin then
-        local rpg_t = rpgtable.get('rpg_t')
-        local msg = {'amap.buyover'}
-        Alert.alert_player(player, 5, msg)
-        rpg_t[player.index].xp = rpg_t[player.index].xp + 1000
-        player.remove_item {
-            name = 'coin',
-            count = need_coin
-        }
-    else
-        player.print({'amap.noenough'})
-    end
-
+    buy_experience(event.player)
 end)
-Gui.on_click(up_coin, function(event)
-    local player = event.player
-    local can_buy = false
-    local this = WPT.get()
-    local index = player.index
-    local need_coin = this.up_coin[index] * 360 + 360
 
-    if player.character.get_item_count('coin') + this.up_jijing[index] >= need_coin then
-
-        this.up_coin[index] = this.up_coin[index] + 1
-
-        player.play_sound({
-            path = 'utility/new_objective',
-            volume_modifier = 0.75
-        })
-
-        if this.up_jijing[index] < need_coin then
-            player.remove_item {
-                name = 'coin',
-                count = need_coin - this.up_jijing[index]
-            }
-            player.print({'amap.buy_up', this.up_jijing[index]})
-            this.up_jijing[index] = 0
-
-        else
-            this.up_jijing[index] = this.up_jijing[index] - need_coin
-            player.print({'amap.buy_up', need_coin})
+-- 三类升级先抵扣基金，余额不足时只从背包扣差额。
+local function buy_upgrade(field, unit_cost)
+    return function(event)
+        local player = event.player
+        local this, index = WPT.get(), player.index
+        local levels, fund = this[field], this.up_jijing
+        local cost = levels[index] * unit_cost + unit_cost
+        if player.character.get_item_count('coin') + fund[index] < cost then
+            player.print({'amap.noenough'})
+            return
         end
-    else
-        player.print({'amap.noenough'})
-    end
-
-end)
-Gui.on_click(up_xp, function(event)
-    local player = event.player
-    local can_buy = false
-    local index = player.index
-    local this = WPT.get()
-    local need_coin = this.up_xp[index] * 720 + 720
-
-    if player.character.get_item_count('coin') + this.up_jijing[index] >= need_coin then
-        this.up_xp[index] = this.up_xp[index] + 1
-
-        player.play_sound({
-            path = 'utility/new_objective',
-            volume_modifier = 0.75
-        })
-        if this.up_jijing[index] < need_coin then
-            player.remove_item {
-                name = 'coin',
-                count = need_coin - this.up_jijing[index]
-            }
-            player.print({'amap.buy_up', this.up_jijing[index]})
-            this.up_jijing[index] = 0
+        levels[index] = levels[index] + 1
+        player.play_sound{path = 'utility/new_objective', volume_modifier = 0.75}
+        if fund[index] < cost then
+            player.remove_item{name = 'coin', count = cost - fund[index]}
+            player.print({'amap.buy_up', fund[index]})
+            fund[index] = 0
         else
-            this.up_jijing[index] = this.up_jijing[index] - need_coin
-            player.print({'amap.buy_up', need_coin})
-
+            fund[index] = fund[index] - cost
+            player.print({'amap.buy_up', cost})
         end
-    else
-        player.print({'amap.noenough'})
     end
+end
 
-end)
-Gui.on_click(up_jijing, function(event)
-    local player = event.player
-    local can_buy = false
-    local index = player.index
-    local this = WPT.get()
-    local need_coin = this.jijing_k[index] * 240 + 240
-
-    if player.character.get_item_count('coin') + this.up_jijing[index] >= need_coin then
-        this.jijing_k[index] = this.jijing_k[index] + 1
-        player.play_sound({
-            path = 'utility/new_objective',
-            volume_modifier = 0.75
-        })
-        if this.up_jijing[index] < need_coin then
-            player.remove_item {
-                name = 'coin',
-                count = need_coin - this.up_jijing[index]
-            }
-            player.print({'amap.buy_up', this.up_jijing[index]})
-            this.up_jijing[index] = 0
-        else
-            this.up_jijing[index] = this.up_jijing[index] - need_coin
-            player.print({'amap.buy_up', need_coin})
-
-        end
-    else
-        player.print({'amap.noenough'})
-    end
-
-end)
-
+Gui.on_click(up_coin, buy_upgrade('up_coin', 360))
+Gui.on_click(up_xp, buy_upgrade('up_xp', 720))
+Gui.on_click(up_jijing, buy_upgrade('jijing_k', 240))
 Gui.on_click(stop_wave, function(event)
-    local player = event.player
-
-    -- 当前世界禁用暂停波防
-    local map = diff.get()
-    if World.get_field(map.world, 'disable_stop_wave') then
-        player.print("塔防世界无法暂停波防！", {r=1, g=0.3, b=0.3})
-        return false
-    end
-
-    local this = WPT.get()
-
-    if this.stop_wave >= 12 then
-        player.print({'amap.stop_wave_max_reached'})
-        return false
-    end
-
-    local wave_number = WD.get('wave_number')
-    if wave_number <=0 then
-        player.print({'amap.stop_wave_wave_too_low'})
-        return false
-    end
-    if wave_number >= 2600 and wave_number <= 3005  then
-        player.print({'amap.stop_wave_wave_too_low'})
-        return false
-    end
-    local pirce_stop_wave = this.stop_wave * 3000 + 1
-    local can_buy = false
-    if this.last_stop_time + 60 * 60 * 30 >= game.tick and this.last_stop_time>0 then
-        player.print({'amap.stop_wave_cooldown'})
-        return
-    end
-    if player.character.get_item_count('coin') >= pirce_stop_wave then
-        wave_defense_table = WD.get_table()
-        wave_defense_table.game_lost = true
-        this.stop_time = this.stop_time + 60 * 60 * 15
-        this.stop_wave = this.stop_wave + 1
-        game.print({'amap.buy_stop_wave', player.name, this.stop_time / 3600})
-        player.remove_item {
-            name = 'coin',
-            count = pirce_stop_wave
-        }
-        this.last_stop_time = game.tick
-        Collapse.start_now(false)
-        if Gui.get_button_flow(player)[stop_wave] then
-            Gui.get_button_flow(player)[stop_wave].destroy()
-            add_stop_botton(player)
-        end
-    else
-        player.print({'amap.noenough'})
-    end
+    return pause_waves(event.player, false)
 end)
 
-Gui.on_click(add_player_name, function(event)
-    local player = event.player
-    if not player or not player.valid or not player.character then
-        return
-    end
-
-    local screen = player.gui.screen
-    local frame = screen[main_frame_name]
-    if not frame or not frame.valid then
-        return
-    end
-    local player_frame = frame[draw_add_player_frame_name]
-    if not player_frame or not player_frame.valid then
-        draw_add_player(player, frame)
-    else
-        player_frame.destroy()
-    end
-end)
-
-Gui.on_click(transfer_car_name, function(event)
-    local player = event.player
-    if not player or not player.valid or not player.character then
-        return
-    end
-
-    local screen = player.gui.screen
-    local frame = screen[main_frame_name]
-    if not frame or not frame.valid then
-        return
-    end
-    local player_frame = frame[draw_transfer_car_frame_name]
-    if not player_frame or not player_frame.valid then
-        draw_transfer_car(player, frame)
-    else
-        player_frame.destroy()
-    end
-end)
-
+Gui.on_click(add_player_name, access_dialog(add_access))
+Gui.on_click(transfer_car_name, access_dialog(transfer_access))
 Gui.on_click(allow_anyone_to_enter_name, function(event)
     local player = event.player
 
@@ -1737,42 +1198,8 @@ Gui.on_click(kick_player_name, function(event)
     end
 end)
 
-Gui.on_click(discard_add_player_button_name, function(event)
-    local player = event.player
-    if not player or not player.valid or not player.character then
-        return
-    end
-
-    local screen = player.gui.screen
-    local frame = screen[main_frame_name]
-    if not frame or not frame.valid then
-        return
-    end
-    local player_frame = frame[draw_add_player_frame_name]
-
-    if player_frame and player_frame.valid then
-        player_frame.destroy()
-    end
-end)
-
-Gui.on_click(discard_transfer_car_button_name, function(event)
-    local player = event.player
-    if not player or not player.valid or not player.character then
-        return
-    end
-
-    local screen = player.gui.screen
-    local frame = screen[main_frame_name]
-    if not frame or not frame.valid then
-        return
-    end
-    local player_frame = frame[draw_transfer_car_frame_name]
-
-    if player_frame and player_frame.valid then
-        player_frame.destroy()
-    end
-end)
-
+Gui.on_click(discard_add_player_button_name, access_dialog(add_access, true))
+Gui.on_click(discard_transfer_car_button_name, access_dialog(transfer_access, true))
 Gui.on_click(main_toolbar_name, function(event)
     local player = event.player
     if not player or not player.valid or not player.character then
