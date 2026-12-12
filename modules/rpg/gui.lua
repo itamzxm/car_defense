@@ -180,7 +180,7 @@ end
 local function add_group_title(flow, locale_key)
     local e = flow.add({type = 'label', caption = Public.group_title_caption(locale_key)})
     e.style.font = 'default-bold'
-    e.style.font_color = {255, 255, 255}
+    e.style.font_color = Panel.heading
     e.style.minimal_height = 22
     return e
 end
@@ -188,16 +188,17 @@ end
 -- C/B 区组表（2 列：标签 / 主值）
 local function add_stat_table(flow)
     local t = flow.add({type = 'table', column_count = 2})
-    t.style.cell_padding = 1
+    t.style.cell_padding = 0
+    t.style.vertical_spacing = 1
     return t
 end
 
 local function add_gui_row_label(table, caption, tooltip, width)
     local e = table.add({type = 'label', caption = caption})
     e.tooltip = tooltip or ''
-    e.style.minimal_width = width or 96
-    e.style.maximal_width = width or 96
-    e.style.minimal_height = 26
+    e.style.minimal_width = width or 95
+    e.style.maximal_width = width or 95
+    e.style.minimal_height = 24
     e.style.font = 'default-bold'
     e.style.font_color = {190, 190, 190}
     e.style.horizontal_align = 'left'
@@ -208,9 +209,9 @@ end
 local function add_gui_row_value(table, caption, tooltip, width)
     local e = table.add({type = 'label', caption = caption})
     e.tooltip = tooltip or ''
-    e.style.minimal_width = width or 104
-    e.style.maximal_width = width or 104
-    e.style.minimal_height = 26
+    e.style.minimal_width = width or 95
+    e.style.maximal_width = width or 95
+    e.style.minimal_height = 24
     e.style.font = 'default-bold'
     e.style.font_color = {245, 245, 245}
     e.style.horizontal_align = 'right'
@@ -219,8 +220,8 @@ local function add_gui_row_value(table, caption, tooltip, width)
 end
 
 -- has_value=false（无护甲护盾）：当前/上限显示占位、"/" 隐去。
-local function add_vital_row(table, label, label_tip, cur_caption, cur_tip, has_value, max_caption, max_tip)
-    add_gui_row_label(table, label, label_tip, 60)
+local function add_vital_row(table, label, label_tip, cur_caption, cur_tip, has_value, max_caption, max_tip, tint)
+    local field = add_gui_row_label(table, label, label_tip, 60)
     local cur = table.add({type = 'label', caption = cur_caption})
     cur.tooltip = cur_tip or ''
     cur.style.minimal_width = 64
@@ -247,7 +248,13 @@ local function add_vital_row(table, label, label_tip, cur_caption, cur_tip, has_
     max_e.style.font_color = {195, 195, 195}
     max_e.style.horizontal_align = 'left'
     max_e.style.vertical_align = 'center'
-    return cur, max_e
+    local meter = table.add{type='progressbar',value=0}
+    meter.style.width = 136
+    meter.style.height = 9
+    meter.style.color = tint
+    meter.tooltip = label_tip
+    if has_value then Panel.fill(meter, cur_caption, max_caption) end
+    return cur, max_e, meter, slash, field
 end
 
 -- C 区一行：标签 | 主值
@@ -281,7 +288,7 @@ local function draw_main_frame(player, location)
     local rpg_t = Public.get_value_from_player(player.index)
     local scale, screen = player.display_scale, player.display_resolution
     local width = math.min(914, floor(screen.width/scale)-16)
-    local height = math.min(556, floor(screen.height/scale)-24)
+    local height = math.min(562, floor(screen.height/scale)-24)
     location = location or {
         x=floor((screen.width-width*scale)/2), y=floor((screen.height-height*scale)/2)
     }
@@ -289,48 +296,46 @@ local function draw_main_frame(player, location)
     Panel.separate(player,main_frame,player.gui.screen[spell_gui_frame_name])
     local data = {}
     Gui.set_data(main_frame,data)
-    local bar = Panel.title(main_frame,{'rpg_gui.ui_title'},width-262)
+    local bar = Panel.title(main_frame,{'rpg_gui.ui_title'},width-244)
     Panel.button(bar,settings_button_name,{'rpg_gui.settings_name'},88,{'rpg_gui.settings_frame'})
     Panel.button(bar,transfer_button_name,{'rpg_gui.transfer_name'},88,{'rpg_gui.transfer_frame'})
     Panel.button(bar,draw_main_frame_name,'×',30)
 
     local scroll = main_frame.add{type='scroll-pane',style='naked_scroll_pane',
         horizontal_scroll_policy='auto',vertical_scroll_policy='auto'}
-    scroll.style.size = {width-8,height-48}
-    scroll.style.padding = {0,10,4,14}
+    scroll.style.size = {width-16,height-52}
+    scroll.style.padding = 0
     local body = scroll.add{type='flow',direction='vertical'}
-    body.style.vertical_spacing = 6
-    local function divider()
-        body.add{type='line'}.style.width = 878
-    end
-    divider()
-    local header = body.add{type='flow',direction='horizontal'}
+    body.style.vertical_spacing = 7
+    local header = Panel.section(body,896,94,true).add{type='flow',direction='horizontal'}
     header.style.horizontal_spacing = 22
+    header.style.vertical_align = 'center'
     local identity = header.add{type='flow',direction='vertical'}
-    identity.style.width = 308
-    local name = Panel.label(identity,player.name,304,true,{'rpg_gui.player_name',player.name})
+    identity.style.width = 260
+    local name = Panel.label(identity,player.name,260,true,{'rpg_gui.player_name',player.name})
     name.style.font = 'default-large-bold'
     local rank = get_class(player)
     local job = WPT.get('zhiye')[player.name]
     local roles = {['法师']='fashi',['战士']='zhanshi',['建造者']='builder'}
     local role = roles[job] and {'tianfu.zhiye_'..roles[job]} or job or '—'
-    Panel.label(identity,{'rpg_gui.ui_role',role,rank},304,false,{'rpg_gui.class_info',rank})
+    Panel.label(identity,{'rpg_gui.ui_role',role,rank},260,false,{'rpg_gui.class_info',rank})
     local exp_next = experience_levels[rpg_t.level+1] or experience_levels[#experience_levels]
     local xp = header.add{type='flow',direction='vertical'}
-    xp.style.width = 254
+    xp.style.width = 206
     local level_tip = rpg_extra.level_limit_enabled and {'rpg_gui.level_limit',Public.level_limit_exceeded(player,true)} or ''
     data.level = Panel.label(xp,{'',{'rpg_gui.level_name'},'   ',rpg_t.level},nil,true,level_tip)
     local row = xp.add{type='flow',direction='horizontal'}
+    Panel.label(row,{'rpg_gui.experience_name'})
     data.exp_gui = Panel.label(row,floor(rpg_t.xp),nil,true,{'rpg_gui.gain_info_tooltip'})
     data.exp_goal = Panel.label(row,'/ '..exp_next,nil,false,{'rpg_gui.exp_progress_tooltip',floor(rpg_t.xp),exp_next})
     local exp = xp.add{type='progressbar',value=exp_progress_ratio(rpg_t.xp,exp_next)}
-    exp.style.width = 240
-    exp.style.color = {0.85,0.85,0.85}
+    exp.style.width = 200
+    exp.style.color = Panel.heading
     data.exp_bar = exp
-    local status_table = header.add{type='table',column_count=4}
+    local status_table = header.add{type='table',column_count=5}
     status_table.style.vertical_spacing = 0
 
-    local health_gui =
+    data.health, data.health_max, data.health_meter =
         add_vital_row(
         status_table,
         ({'rpg_gui.life_name'}),
@@ -339,43 +344,18 @@ local function draw_main_frame(player, location)
         ({'rpg_gui.life_increase'}),
         true,
         floor(player.character.max_health),
-        ({'rpg_gui.life_maximum'})
+        ({'rpg_gui.life_maximum'}), Panel.health
     )
-    data.health = health_gui
 
     -- B2 护盾
-    local shield = 0
-    local shield_max = 0
-    local has_shield_grid = false
-    local shield_desc_tip = ({'rpg_gui.shield_no_shield'})
-    local shield_tip = ({'rpg_gui.shield_no_armor'})
-    local shield_max_tip = shield_tip
-    local armor_inventory = player.character.get_inventory(defines.inventory.character_armor)
-    if not armor_inventory.is_empty() and armor_inventory[1].grid then
-        has_shield_grid = true
-        shield = floor(armor_inventory[1].grid.shield)
-        shield_max = floor(armor_inventory[1].grid.max_shield)
-        shield_desc_tip = ({'rpg_gui.shield_tooltip'})
-        shield_tip = ({'rpg_gui.shield_current'})
-        shield_max_tip = ({'rpg_gui.shield_max'})
-    end
-    local shield_gui, shield_max_gui =
-        add_vital_row(
-        status_table,
-        ({'rpg_gui.shield_name'}),
-        shield_desc_tip,
-        has_shield_grid and shield or '—',
-        shield_tip,
-        has_shield_grid,
-        has_shield_grid and shield_max or '—',
-        shield_max_tip
-    )
-    data.shield = shield_gui
-    data.shield_max = shield_max_gui
+    local armor = player.character.get_inventory(defines.inventory.character_armor)
+    data.shield, data.shield_max, data.shield_meter, data.shield_separator, data.shield_label =
+        add_vital_row(status_table, {'rpg_gui.shield_name'}, '', '—', '', false, '—', '', Panel.neutral)
+    Panel.shield(data, not armor.is_empty() and armor[1].grid)
 
     -- B3 法力（enable_mana 条件行）
     if rpg_extra.enable_mana then
-        local mana_gui, mana_max_gui =
+        data.mana, data.mana_max, data.mana_meter =
             add_vital_row(
             status_table,
             ({'rpg_gui.mana_name'}),
@@ -384,25 +364,23 @@ local function draw_main_frame(player, location)
             ({'rpg_gui.mana_regen_current'}),
             true,
             rpg_t.mana_max,
-            ({'rpg_gui.mana_max'})
+            ({'rpg_gui.mana_max'}), Panel.mana
         )
-        data.mana = mana_gui
-        data.mana_max = mana_max_gui
     end
 
-    divider()
     local middle = body.add{type='flow',direction='horizontal'}
-    middle.style.horizontal_spacing = 24
-    local alloc = middle.add{type='flow',direction='vertical'}
-    alloc.style.width = 414
+    middle.style.horizontal_spacing = 8
+    local alloc = Panel.section(middle,430,242)
     local heading = alloc.add{type='flow',direction='horizontal'}
     heading.style.vertical_align = 'center'
     heading.style.height = 32
     add_group_title(heading, 'alloc_group_title').style.width = 250
-    Panel.label(heading,{'rpg_gui.ui_points',rpg_t.points_left},154,true,{'rpg_gui.alloc_rate_per_level'})
+    local points = Panel.label(heading,{'rpg_gui.ui_points',rpg_t.points_left},154,true,{'rpg_gui.alloc_rate_per_level'})
+    points.style.horizontal_align = 'right'
+    if rpg_t.points_left>0 then points.style.font_color = Panel.active end
     local grid = alloc.add{type='table',column_count=4}
     grid.style.horizontal_spacing = 8
-    grid.style.vertical_spacing = 4
+    grid.style.vertical_spacing = 5
     for _,key in ipairs({'strength','magicka','dexterity','vitality'}) do
         local prefix = key=='magicka' and 'magic' or key
         local tip = Public.alloc_desc_caption(key)
@@ -415,7 +393,7 @@ local function draw_main_frame(player, location)
         text.style.font_color = {205,205,205}
         local add = Panel.button(grid,alloc_button_names[key],'+',38,{'rpg_gui.allocate_info',tostring(Public.points_per_level)})
         add.style.font = 'default-large-bold'
-        add.style.height = 36
+        add.style.height = 32
         if rpg_t.points_left <= 0 then add.style.font_color = {125,125,125} end
     end
     Panel.label(alloc,{'rpg_gui.ui_keys',Public.points_per_level},410,false).style.font = 'default-small'
@@ -423,7 +401,7 @@ local function draw_main_frame(player, location)
     if rpg_extra.enable_mana then
         local spells,names = Public.rebuild_spells()
         local active = Public.resolve_spell_slot(spells,rpg_t.dropdown_select_index)
-        local panel = middle.add{type='flow',direction='vertical'}
+        local panel = Panel.section(middle,458,242)
         local controls = panel.add{type='flow',direction='horizontal'}
         controls.style.vertical_align = 'center'
         controls.style.height = 32
@@ -434,14 +412,15 @@ local function draw_main_frame(player, location)
         Panel.button(controls,panel_spell_gui_button_name,{'rpg_gui.spell_panel_btn'},118,{'rpg_gui.spell_panel_btn_tooltip'})
         local slots = panel.add{type='flow',direction='horizontal'}
         slots.style.horizontal_spacing = 8
+        local active_slot = Panel.active_slot(rpg_t)
         data.slot_costs = {}
         for n=1,3 do
             local idx = Public.panel_spell_target_index(rpg_t,n)
             local spell = Public.resolve_spell_slot(spells,idx)
-            local current = spell and idx==rpg_t.dropdown_select_index
+            local current = spell and n==active_slot
             local col = slots.add{type='flow',direction='vertical'}
             col.style.horizontal_align = 'center'
-            col.style.vertical_spacing = 2
+            col.style.vertical_spacing = 5
             local b = col.add{type='sprite-button',name=panel_spell_button_names[n],
                 sprite=spell and spell.sprite,caption=not spell and '+' or nil,
                 tooltip=spell and {'rpg_gui.spell_zone_tooltip',spell.name,spell.mana_cost} or {'rpg_gui.spell_zone_unset_tooltip'}}
@@ -458,16 +437,16 @@ local function draw_main_frame(player, location)
         end
         Panel.slot_status(data.slot_costs,rpg_t)
         local status = active and {'rpg_gui.spell_zone_active',active.name,active.mana_cost} or {'rpg_gui.spell_zone_unset'}
-        Panel.label(panel,status,432,true,status)
-        data.resources = Panel.resource_line(panel,active)
+        local footer = Panel.section(panel,436,65,true)
+        footer.parent.style.top_margin = 4
+        Panel.label(footer,status,410,true,status)
+        data.resources = Panel.resource_line(footer,active)
         Panel.resources(data.resources,rpg_t,player.get_item_count('raw-fish'))
     end
-    divider()
     local stats = body.add{type='flow',direction='horizontal'}
-    stats.style.horizontal_spacing = 10
+    stats.style.horizontal_spacing = 8
     local function group(key)
-        local col = stats.add{type='flow',direction='vertical'}
-        col.style.width = 210
+        local col = Panel.section(stats,218,154,true)
         add_group_title(col,key)
         return add_stat_table(col)
     end

@@ -35,6 +35,7 @@ end
 local function refresh_indicator(spell_table, rpg_t)
     local indicator = spell_table.indicator
     if indicator.type == 'label' then
+        indicator.style.font_color = rpg_t.auto_cast_enabled and Panel.health or Panel.neutral
         indicator.caption = {rpg_t.auto_cast_enabled and 'rpg_gui.spell_cast_toggle_badge_on' or 'rpg_gui.spell_cast_toggle_badge_off'}
         return
     end
@@ -60,6 +61,7 @@ local function refresh_slots(spell_table, rpg_t, spell_index, spells, names)
     if slot_keys[spell_index] then
         rpg_t.dropdown_select_index = rpg_t[slot_keys[spell_index]]
     end
+    local active_slot = Panel.active_slot(rpg_t)
     for n, key in ipairs(slot_keys) do
         local index = rpg_t[key]
         local button = spell_table[spell_buttons[n]]
@@ -75,7 +77,12 @@ local function refresh_slots(spell_table, rpg_t, spell_index, spells, names)
         local button = spell_table[spell_buttons[n]]
         local selected = rpg_t[key] == rpg_t.dropdown_select_index
         button.enabled = spells[rpg_t[key]] ~= nil and not selected
-        button.number = selected and 1 or nil
+        button.number = nil
+        local title = spell_table['slot'..n]
+        if title then
+            title.style.font_color = n==active_slot and Panel.active or Panel.neutral
+            if n==active_slot then title.caption = {'','▸ ',button.tooltip} end
+        end
     end
     local active = spells[rpg_t.dropdown_select_index]
     local frame = spell_table.parent
@@ -104,7 +111,7 @@ function Public.spell_gui_settings(player)
     if frame then frame.destroy() return end
     local spells, names = shortcut_spells(Pool.read(Public), rpg_t)
     local scale, screen = player.display_scale, player.display_resolution
-    local width, height = 340, 202
+    local width, height = 340, 216
     frame = Panel.frame(player,spell_gui_frame_name,width,height,{
         x=math.max(0,screen.width-math.ceil((width+14)*scale)),
         y=math.max(0,screen.height-math.ceil((height+120)*scale))
@@ -113,7 +120,7 @@ function Public.spell_gui_settings(player)
     Panel.title(frame,{'rpg_settings.spell_name'},278,'rpg_close_spell_strip')
     -- Keep spell_table and its children addressable by the existing sync hooks.
     local grid = frame.add{type='table',column_count=4,name='spell_table'}
-    grid.style.left_margin = 12
+    grid.style.left_margin = 4
     grid.style.horizontal_spacing = 4
     grid.style.vertical_spacing = 2
     local toggle = grid.add{type='sprite-button',sprite='item/raw-fish',name=enable_spawning_frame_name,
@@ -138,10 +145,13 @@ function Public.spell_gui_settings(player)
         local number = Panel.label(grid,'',76,true,nil,key)
         number.style.horizontal_align = 'center'
     end
+    grid.mana.style.font_color = Panel.mana
+    local line = frame.add{type='line'}
+    line.style.width = 320
     local active = Panel.label(frame,'',314,true,nil,'active_name')
-    active.style.left_margin = 12
+    active.style.left_margin = 4
     local info = Panel.resource_line(frame,spells[rpg_t.dropdown_select_index])
-    info.style.left_margin = 12
+    info.style.left_margin = 4
     refresh_slots(grid,rpg_t,nil,spells,names)
     Panel.resources(info,rpg_t,player.get_item_count('raw-fish'))
 end

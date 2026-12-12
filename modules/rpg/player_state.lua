@@ -69,6 +69,8 @@ local function update_panel_mana(player, rpg_t)
     local data = Gui.get_data(frame)
     if data.mana and data.mana.valid then
       data.mana.caption = rpg_t.mana
+      Panel.fill(data.mana_meter,rpg_t.mana,rpg_t.mana_max)
+      if data.mana_max then data.mana_max.caption = rpg_t.mana_max end
     end
     return data
   end
@@ -131,14 +133,13 @@ local function sync_health(player, state, extra)
     end
     if data and data.health and data.health.valid then
       data.health.caption = round(player.character.health * 10) / 10
+      Panel.fill(data.health_meter, player.character.health, player.character.max_health)
+      if data.health_max then data.health_max.caption = floor(player.character.max_health) end
     end
     local armor = player.character.get_inventory(defines.inventory.character_armor)
     local grid = not armor.is_empty() and armor[1].grid
-    if grid then
-      local shield = floor(grid.shield)
-      local maximum = floor(grid.max_shield)
-      if data and data.shield and data.shield.valid then data.shield.caption = shield end
-      if data and data.shield_max and data.shield_max.valid then data.shield_max.caption = maximum end
+    if data and data.shield and data.shield.valid and data.shield_max and data.shield_max.valid then
+      Panel.shield(data,grid)
     end
   end
 
