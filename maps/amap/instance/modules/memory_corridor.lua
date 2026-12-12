@@ -365,38 +365,7 @@ end
 function M.on_surface_init(surface, player, data, difficulty_key)
     local diff = M.difficulty_settings[difficulty_key] or M.difficulty_settings.easy
     local ah = 8
-    local tiles = {}
-    for x = -ah - 1, ah + 1 do
-        for y = -ah - 1, ah + 1 do
-            tiles[#tiles + 1] = {name = 'grass-1', position = {x, y}}
-        end
-    end
-    surface.set_tiles(tiles)
-
-    for x = -ah, ah do
-        for _, y_offs in ipairs({-ah - 1, ah + 1}) do
-            local wall = surface.create_entity({
-                name = 'stone-wall', position = {x, y_offs},
-                force = player.force, move_stuck_players = true
-            })
-            if wall then wall.destructible = false; wall.minable_flag = false end
-        end
-    end
-    for y = -ah - 1, ah + 1 do
-        for _, x_offs in ipairs({-ah - 1, ah + 1}) do
-            local wall = surface.create_entity({
-                name = 'stone-wall', position = {x_offs, y},
-                force = player.force, move_stuck_players = true
-            })
-            if wall then wall.destructible = false; wall.minable_flag = false end
-        end
-    end
-
-    for x = -1, 1 do
-        for y = -1, 1 do
-            surface.set_tiles({{name = 'hazard-concrete-left', position = {x, y}}})
-        end
-    end
+    Instance.build_arena(surface, player, ah, false)
 
     -- 生成随机拐弯路径：起点 (1,1)，不要求遍历所有格子，但拐弯次数 >= min_turns
     local path = generate_random_turn_path(diff.grid_size, 1, 1, diff.min_turns)

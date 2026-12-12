@@ -145,13 +145,6 @@ local POWERUP_DEFS = {
     }
 }
 
--- 障碍物候选（来自本地 world_function.lua 已验证的实体名）
-local OBSTACLE_TYPES = {
-    'big-rock', 'big-rock', 'huge-rock', 'huge-rock',
-    'big-sand-rock', 'big-sand-rock',
-    'tree-05', 'tree-05'
-}
-
 -- 顶栏 GUI
 local GUI_WAVE = 'dungeon_as_wave'
 local GUI_BITER_COUNT = 'dungeon_as_biter_count'
@@ -167,22 +160,6 @@ local COMBO_MILESTONES = {5, 10, 20}  -- 触发额外奖励的连击数
 -- 辅助函数
 --==============================================================================
 
--- 从 4 个方向中随机抽取 N 个不同方向（修复 v2.0 顺序固定 bug）
-local function pick_random_sides(n)
-    n = math.max(1, math.min(4, n))
-    local sides = {1, 2, 3, 4}
-    -- Fisher-Yates shuffle
-    for i = #sides, 2, -1 do
-        local j = math.random(i)
-        sides[i], sides[j] = sides[j], sides[i]
-    end
-    local picked = {}
-    for i = 1, n do
-        picked[#picked + 1] = sides[i]
-    end
-    return picked
-end
-
 -- 计算 side_count：波次越高方向越多
 local function calc_side_count(current_wave)
     -- wave 0: 1 / wave 1: 1-2 / wave 2: 2 / wave 3: 2-3 / wave 4+: 3 / wave 6+: 4
@@ -192,51 +169,6 @@ local function calc_side_count(current_wave)
     if current_wave <= 3 then return math.random(2, 3) end
     if current_wave <= 5 then return 3 end
     return 4
-end
-
-local function get_edge_spawn(arena_half, side)
-    local max_r = arena_half - 1
-    if side == 1 then return {x = math.random(-max_r, max_r), y = -max_r}
-    elseif side == 2 then return {x = math.random(-max_r, max_r), y = max_r}
-    elseif side == 3 then return {x = -max_r, y = math.random(-max_r, max_r)}
-    else return {x = max_r, y = math.random(-max_r, max_r)}
-    end
-end
-
--- 创建一只虫子并加入攻击组
--- revives: 复活次数（精英=1 / Boss=3），死亡时原地复活继续战斗，等效血量翻倍/四倍
-local function create_biter(surface, biter_type, pos, target, force_name, active_biters, biter_revives, revives)
-    local pos_final = surface.find_non_colliding_position(biter_type, pos, 8, 1) or pos
-    local biter = surface.create_entity({
-        name = biter_type,
-        position = pos_final,
-        force = force_name
-    })
-    if not biter then return nil end
-
-    local group = surface.create_unit_group({
-        position = pos_final,
-        force = force_name
-    })
-    if group then
-        group.add_member(biter)
-        group.set_command({
-            type = defines.command.attack,
-            target = target,
-            distraction = defines.distraction.by_anything
-        })
-    end
-    active_biters[#active_biters + 1] = biter
-
-    -- 记录复活次数（用 unit_number 索引）
-    if revives and revives > 0 and biter_revives then
-        biter_revives[biter.unit_number] = {
-            revives = revives,
-            biter_type = biter_type,
-            force_name = force_name
-        }
-    end
-    return biter
 end
 
 -- 计算当前波次类型
@@ -288,22 +220,8 @@ local function spawn_wave(surface, player, md)
         revives = 0
     end
 
-    local ah = md.arena_half
     local side_count = calc_side_count(md.current_wave)
-    local sides = pick_random_sides(side_count)
-    local per_side = math.max(1, math.floor(count / #sides))
-    local rest = count - per_side * #sides
-
-    for idx, side in ipairs(sides) do
-        local n = per_side + (idx <= rest and 1 or 0)
-        for _ = 1, n do
-            local biter_type = biter_pool[math.random(#biter_pool)]
-            local spawn_base = get_edge_spawn(ah, side)
-            create_biter(surface, biter_type, spawn_base, target,
-                md.dungeon_enemy_force, md.active_biters,
-                md.biter_revives, revives)
-        end
-    end
+    Instance.spawn_survival_units(surface, target, md, side_count, biter_pool, count, revives)
 
     md.current_wave = md.current_wave + 1
 
@@ -314,44 +232,6 @@ local function spawn_wave(surface, player, md)
     else
         md.next_wave_type = nil
     end
-end
-
--- 生成障碍物
-local function place_obstacles(surface, arena_half, count)
-    local obstacles = {}
-    local exclude_min, exclude_max = -2, 2
-    local placed = 0
-    local max_attempts = count * 15
-
-    for _ = 1, max_attempts do
-        if placed >= count then break end
-        local x = math.random(-arena_half + 2, arena_half - 2)
-        local y = math.random(-arena_half + 2, arena_half - 2)
-        if x >= exclude_min and x <= exclude_max and y >= exclude_min and y <= exclude_max then
-            goto continue_obstacle
-        end
-        local too_close = false
-        for _, existing in ipairs(obstacles) do
-            if (x - existing.x) ^ 2 + (y - existing.y) ^ 2 < 9 then
-                too_close = true
-                break
-            end
-        end
-        if too_close then goto continue_obstacle end
-
-        local ent = surface.create_entity({
-            name = OBSTACLE_TYPES[math.random(#OBSTACLE_TYPES)],
-            position = {x, y},
-            force = 'neutral'
-        })
-        if ent then
-            ent.destructible = false
-            placed = placed + 1
-            obstacles[#obstacles + 1] = {x = x, y = y}
-        end
-        ::continue_obstacle::
-    end
-    return obstacles
 end
 
 -- 清理道具渲染对象
@@ -605,44 +485,8 @@ function M.on_surface_init(surface, player, data, difficulty_key)
     local diff = M.difficulty_settings[difficulty_key] or M.difficulty_settings.easy
     local ah = diff.arena_half
 
-    -- 全图草地
-    local tiles = {}
-    for x = -ah - 1, ah + 1 do
-        for y = -ah - 1, ah + 1 do
-            tiles[#tiles + 1] = {name = 'grass-1', position = {x, y}}
-        end
-    end
-    surface.set_tiles(tiles)
-
-    -- 外围不可破坏石墙
-    for x = -ah, ah do
-        for _, y_offs in ipairs({-ah - 1, ah + 1}) do
-            local wall = surface.create_entity({
-                name = 'stone-wall', position = {x, y_offs},
-                force = player.force, move_stuck_players = true
-            })
-            if wall then wall.destructible = false end
-        end
-    end
-    for y = -ah - 1, ah + 1 do
-        for _, x_offs in ipairs({-ah - 1, ah + 1}) do
-            local wall = surface.create_entity({
-                name = 'stone-wall', position = {x_offs, y},
-                force = player.force, move_stuck_players = true
-            })
-            if wall then wall.destructible = false end
-        end
-    end
-
-    -- 中央出生区
-    for x = -2, 2 do
-        for y = -2, 2 do
-            surface.set_tiles({{name = 'hazard-concrete-left', position = {x, y}}})
-        end
-    end
-
-    -- 随机障碍物
-    place_obstacles(surface, ah, diff.obstacle_count)
+    Instance.build_arena(surface, player, ah, true)
+    Instance.place_survival_obstacles(surface, ah, diff.obstacle_count)
 
     surface.always_day = true
 end
@@ -874,85 +718,8 @@ end
 
 -- on_entity_died：清理死虫 + 击杀计数 + 连击 + 复活处理
 function M.on_entity_died(player, event)
-    local entity = event.entity
-    if not entity or not entity.valid then return end
-    if entity.type ~= 'unit' then return end
-    if not entity.force or entity.force.name ~= 'dungeon_enemy' then return end
-
-    local data = Instance.get_data(player.index)
-    if not data then return end
-    local md = data.module_data
+    local md, entity = Instance.resolve_survival_kill(player, event)
     if not md then return end
-
-    -- 复活处理：精英/Boss 虫死亡时原地复活继续战斗（参考 wave_defense 复活机制）
-    -- 不计击杀、不计连击，仅替换 active_biters 中的引用
-    local revives_entry = md.biter_revives and md.biter_revives[entity.unit_number]
-    if revives_entry and revives_entry.revives > 0 then
-        local surface = entity.surface
-        local pos = entity.position
-        local target = player.character
-
-        -- 原地复活（同类型、同 force）
-        local revived = surface.create_entity({
-            name = revives_entry.biter_type,
-            position = pos,
-            force = revives_entry.force_name
-        })
-        if revived and revived.valid then
-            -- 重新设攻击命令
-            if target and target.valid then
-                local group = surface.create_unit_group({
-                    position = pos,
-                    force = revives_entry.force_name
-                })
-                if group then
-                    group.add_member(revived)
-                    group.set_command({
-                        type = defines.command.attack,
-                        target = target,
-                        distraction = defines.distraction.by_anything
-                    })
-                end
-            end
-
-            -- 替换 active_biters 引用：移除死虫，加入新虫
-            for i, b in ipairs(md.active_biters) do
-                if b == entity then
-                    md.active_biters[i] = revived
-                    break
-                end
-            end
-
-            -- 复活次数 -1，新虫记入表
-            md.biter_revives[entity.unit_number] = nil
-            if revives_entry.revives - 1 > 0 then
-                md.biter_revives[revived.unit_number] = {
-                    revives = revives_entry.revives - 1,
-                    biter_type = revives_entry.biter_type,
-                    force_name = revives_entry.force_name
-                }
-            end
-
-            player.create_local_flying_text({
-                text = {'amap.arena_survival_revive'},
-                position = pos,
-                color = {1, 0.5, 0.5}
-            })
-            return  -- 复活不计击杀
-        end
-        -- 复活失败（位置被占等），fallthrough 正常处理死亡
-        md.biter_revives[entity.unit_number] = nil
-    end
-
-    -- 正常死亡：从 active_biters 移除 + 击杀计数 + 连击
-    for i, biter in ipairs(md.active_biters) do
-        if biter == entity then
-            table.remove(md.active_biters, i)
-            break
-        end
-    end
-
-    md.kills = (md.kills or 0) + 1
     register_kill(player, md)
 
     player.create_local_flying_text({

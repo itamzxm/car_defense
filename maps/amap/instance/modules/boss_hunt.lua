@@ -369,41 +369,7 @@ function M.on_surface_init(surface, player, data, difficulty_key)
     local diff = M.difficulty_settings[difficulty_key] or M.difficulty_settings.easy
     local ah = diff.arena_half
 
-    -- 全图草地
-    local tiles = {}
-    for x = -ah - 1, ah + 1 do
-        for y = -ah - 1, ah + 1 do
-            tiles[#tiles + 1] = {name = 'grass-1', position = {x, y}}
-        end
-    end
-    surface.set_tiles(tiles)
-
-    -- 外围不可破坏石墙
-    for x = -ah, ah do
-        for _, y_offs in ipairs({-ah - 1, ah + 1}) do
-            local wall = surface.create_entity({
-                name = 'stone-wall', position = {x, y_offs},
-                force = player.force, move_stuck_players = true
-            })
-            if wall then wall.destructible = false; wall.minable_flag = false end
-        end
-    end
-    for y = -ah - 1, ah + 1 do
-        for _, x_offs in ipairs({-ah - 1, ah + 1}) do
-            local wall = surface.create_entity({
-                name = 'stone-wall', position = {x_offs, y},
-                force = player.force, move_stuck_players = true
-            })
-            if wall then wall.destructible = false; wall.minable_flag = false end
-        end
-    end
-
-    -- 中心出生区
-    for x = -1, 1 do
-        for y = -1, 1 do
-            surface.set_tiles({{name = 'hazard-concrete-left', position = {x, y}}})
-        end
-    end
+    Instance.build_arena(surface, player, ah, false)
 
     -- 障碍物
     place_obstacles(surface, ah, diff.obstacle_count)

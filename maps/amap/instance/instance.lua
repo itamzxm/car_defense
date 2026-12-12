@@ -323,6 +323,240 @@ function Public.build_puzzle_room(surface, player)
     player.force.chart(surface, {{-edge - 1, -edge - 1}, {edge + 1, edge + 1}})
 end
 
+-- 竞技场统一批量铺地。生存模式只锁墙体耐久，其他场地还禁止采挖。
+function Public.build_arena(surface, player, half, survival)
+    local edge = half + 1
+    local tiles = {}
+    for x = -edge, edge do
+        for y = -edge, edge do
+            tiles[#tiles + 1] = {name = 'grass-1', position = {x, y}}
+        end
+    end
+    surface.set_tiles(tiles)
+
+    local function add_wall(x, y)
+        local wall = surface.create_entity({
+            name = 'stone-wall', position = {x, y},
+            force = player.force, move_stuck_players = true
+        })
+        if wall then
+            wall.destructible = false
+            if not survival then wall.minable_flag = false end
+        end
+    end
+    for x = -half, half do
+        add_wall(x, -edge)
+        add_wall(x, edge)
+    end
+    for y = -edge, edge do
+        add_wall(-edge, y)
+        add_wall(edge, y)
+    end
+
+    local center = survival and 2 or 1
+    for x = -center, center do
+        for y = -center, center do
+            surface.set_tiles({{name = 'hazard-concrete-left', position = {x, y}}})
+        end
+    end
+end
+
+-- 两个生存副本共享障碍、刷怪、复活。波次从 0 还是 1 开始及击杀奖励由玩法决定。
+local OBSTACLE_TYPES = {
+    'big-rock', 'big-rock', 'huge-rock', 'huge-rock',
+    'big-sand-rock', 'big-sand-rock',
+    'tree-05', 'tree-05'
+}
+
+function Public.place_survival_obstacles(surface, arena_half, count)
+    local obstacles = {}
+    local exclude_min, exclude_max = -2, 2
+    local placed = 0
+    local max_attempts = count * 15
+
+    for _ = 1, max_attempts do
+        if placed >= count then break end
+        local x = math.random(-arena_half + 2, arena_half - 2)
+        local y = math.random(-arena_half + 2, arena_half - 2)
+        if x >= exclude_min and x <= exclude_max and y >= exclude_min and y <= exclude_max then
+            goto continue_obstacle
+        end
+        local too_close = false
+        for _, existing in ipairs(obstacles) do
+            if (x - existing.x) ^ 2 + (y - existing.y) ^ 2 < 9 then
+                too_close = true
+                break
+            end
+        end
+        if too_close then goto continue_obstacle end
+
+        local ent = surface.create_entity({
+            name = OBSTACLE_TYPES[math.random(#OBSTACLE_TYPES)],
+            position = {x, y},
+            force = 'neutral'
+        })
+        if ent then
+            ent.destructible = false
+            placed = placed + 1
+            obstacles[#obstacles + 1] = {x = x, y = y}
+        end
+        ::continue_obstacle::
+    end
+    return obstacles
+end
+
+local function pick_random_sides(n)
+    n = math.max(1, math.min(4, n))
+    local sides = {1, 2, 3, 4}
+    -- Fisher-Yates shuffle
+    for i = #sides, 2, -1 do
+        local j = math.random(i)
+        sides[i], sides[j] = sides[j], sides[i]
+    end
+    local picked = {}
+    for i = 1, n do
+        picked[#picked + 1] = sides[i]
+    end
+    return picked
+end
+
+local function get_edge_spawn(arena_half, side)
+    local max_r = arena_half - 1
+    if side == 1 then return {x = math.random(-max_r, max_r), y = -max_r}
+    elseif side == 2 then return {x = math.random(-max_r, max_r), y = max_r}
+    elseif side == 3 then return {x = -max_r, y = math.random(-max_r, max_r)}
+    else return {x = max_r, y = math.random(-max_r, max_r)}
+    end
+end
+
+local function send_to_target(surface, biter, position, force_name, target)
+    local group = surface.create_unit_group({position = position, force = force_name})
+    if group then
+        group.add_member(biter)
+        group.set_command({
+            type = defines.command.attack,
+            target = target,
+            distraction = defines.distraction.by_anything
+        })
+    end
+end
+
+-- 创建一只虫子并加入攻击组
+-- revives: 复活次数（精英=1 / Boss=3），死亡时原地复活继续战斗，等效血量翻倍/四倍
+local function create_biter(surface, biter_type, pos, target, force_name, active_biters, biter_revives, revives)
+    local pos_final = surface.find_non_colliding_position(biter_type, pos, 8, 1) or pos
+    local biter = surface.create_entity({
+        name = biter_type,
+        position = pos_final,
+        force = force_name
+    })
+    if not biter then return nil end
+
+    send_to_target(surface, biter, pos_final, force_name, target)
+    active_biters[#active_biters + 1] = biter
+
+    -- 记录复活次数（用 unit_number 索引）
+    if revives and revives > 0 and biter_revives then
+        biter_revives[biter.unit_number] = {
+            revives = revives,
+            biter_type = biter_type,
+            force_name = force_name
+        }
+    end
+    return biter
+end
+
+function Public.spawn_survival_units(surface, target, md, side_count, biter_pool, count, revives)
+    local ah = md.arena_half
+    local sides = pick_random_sides(side_count)
+    local per_side = math.max(1, math.floor(count / #sides))
+    local rest = count - per_side * #sides
+
+    for idx, side in ipairs(sides) do
+        local n = per_side + (idx <= rest and 1 or 0)
+        for _ = 1, n do
+            local biter_type = biter_pool[math.random(#biter_pool)]
+            local spawn_base = get_edge_spawn(ah, side)
+            create_biter(surface, biter_type, spawn_base, target,
+                md.dungeon_enemy_force, md.active_biters,
+                md.biter_revives, revives)
+        end
+    end
+end
+
+-- 仅当本次死亡计作击杀时把玩法数据和死亡实体交给奖励逻辑。
+function Public.resolve_survival_kill(player, event)
+    local entity = event.entity
+    if not entity or not entity.valid then return end
+    if entity.type ~= 'unit' then return end
+    if not entity.force or entity.force.name ~= 'dungeon_enemy' then return end
+
+    local data = get_data(player.index)
+    if not data then return end
+    local md = data.module_data
+    if not md then return end
+
+    -- 复活处理：精英/Boss 虫死亡时原地复活继续战斗（参考 wave_defense 复活机制）
+    -- 不计击杀、不计连击，仅替换 active_biters 中的引用
+    local revives_entry = md.biter_revives and md.biter_revives[entity.unit_number]
+    if revives_entry and revives_entry.revives > 0 then
+        local surface = entity.surface
+        local pos = entity.position
+        local target = player.character
+
+        -- 原地复活（同类型、同 force）
+        local revived = surface.create_entity({
+            name = revives_entry.biter_type,
+            position = pos,
+            force = revives_entry.force_name
+        })
+        if revived and revived.valid then
+            -- 重新设攻击命令
+            if target and target.valid then
+                send_to_target(surface, revived, pos, revives_entry.force_name, target)
+            end
+
+            -- 替换 active_biters 引用：移除死虫，加入新虫
+            for i, b in ipairs(md.active_biters) do
+                if b == entity then
+                    md.active_biters[i] = revived
+                    break
+                end
+            end
+
+            -- 复活次数 -1，新虫记入表
+            md.biter_revives[entity.unit_number] = nil
+            if revives_entry.revives - 1 > 0 then
+                md.biter_revives[revived.unit_number] = {
+                    revives = revives_entry.revives - 1,
+                    biter_type = revives_entry.biter_type,
+                    force_name = revives_entry.force_name
+                }
+            end
+
+            player.create_local_flying_text({
+                text = {'amap.arena_survival_revive'},
+                position = pos,
+                color = {1, 0.5, 0.5}
+            })
+            return  -- 复活不计击杀
+        end
+        -- 复活失败（位置被占等），fallthrough 正常处理死亡
+        md.biter_revives[entity.unit_number] = nil
+    end
+
+    -- 正常死亡：从 active_biters 移除 + 击杀计数 + 连击
+    for i, biter in ipairs(md.active_biters) do
+        if biter == entity then
+            table.remove(md.active_biters, i)
+            break
+        end
+    end
+
+    md.kills = (md.kills or 0) + 1
+    return md, entity
+end
+
 --==============================================================================
 -- GUI - 顶栏按钮
 --==============================================================================
