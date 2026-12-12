@@ -122,9 +122,7 @@ local lose_dexterity = Token.register(function(data)
 end)
 
 local un_wudi = Token.register(function(player)
-    if player and player.character.valid then
-        player.character.destructible = true
-    end
+    Effects.expire_protection(TPT.get(), player)
 end)
 
 local teleport_before = Token.register(function(data)
@@ -194,9 +192,8 @@ end
 -- 复活天赋
 function Public.relife(player, q_idx)
     if check_tick(player, 'relife') then
-        player.character.destructible = false
+        Effects.protect(TPT.get(), Task, un_wudi, player, math.floor(60 * GRADES.relife[q_idx or 1]))
         player.character.health = 100
-        Task.set_timeout_in_ticks(math.floor(60 * GRADES.relife[q_idx or 1]), un_wudi, player)
 
         local biter_name = { 'behemoth-biter', 'behemoth-spitter', 'big-biter', 'big-spitter', 'medium-biter', 'medium-spitter',
             'small-biter', 'small-spitter' }
@@ -1805,8 +1802,7 @@ function Public.tishenshu(player, event, q_idx)
     end
     
     -- 给玩家1秒无敌效果
-    player.character.destructible = false
-    Task.set_timeout_in_ticks(math.floor(60 * 1 * COEFF_REG[q_idx or 1]), un_wudi, player)
+    Effects.protect(TPT.get(), Task, un_wudi, player, math.floor(60 * 1 * COEFF_REG[q_idx or 1]))
     -- 显示提示信息
     new_print(player, { 'tianfu.tishenshu_over' })
 end
@@ -2121,8 +2117,7 @@ local function dark(player, entity, magicka, quality)
     if not worm or not worm.valid then return end
     Task.set_timeout_in_ticks(60 * duration, kill_forces, {worm})
     if player.character and player.character.valid then
-        player.character.destructible = false
-        Task.set_timeout_in_ticks(60, un_wudi, player)
+        Effects.protect(TPT.get(), Task, un_wudi, player, 60)
     end
     new_print(player, {'tianfu.wuxingjue_dark', duration, math.floor(magicka / 150) + 1})
 end
@@ -2611,8 +2606,7 @@ Public.bujiezhiqu = function(player, q_idx)
     local heal_amount = math.floor(player.character.max_health * GRADES.bujiezhiqu[q_idx or 1] / 100)
     heal_amount = math.floor(heal_amount * tianfu_time_skill.get_heal_mult(player))
     player.character.health = math.min(player.character.health + heal_amount, player.character.max_health)
-    player.character.destructible = false
-    Task.set_timeout_in_ticks(120, un_wudi, player)
+    Effects.protect(TPT.get(), Task, un_wudi, player, 120)
     new_print(player, { 'tianfu.bujiezhiqu_over', heal_amount, state.n })
     return true
 end
@@ -2937,9 +2931,7 @@ end
 -- 受到超过生命上限20%的单次伤害时：转嫁给20米内随机一只友方虫子（其受到同额伤害），
 -- 自己回复该伤害并获得1秒无敌。CD 逐档 {12,10,8,7,6} 秒。
 local huoshuidongyin_invul_timeout = Token.register(function(player)
-    if player and player.character and player.character.valid then
-        player.character.destructible = true
-    end
+    Effects.expire_protection(TPT.get(), player)
 end)
 
 Public.huoshuidongyin = function(player, event, q_idx)
@@ -2976,8 +2968,7 @@ Public.huoshuidongyin = function(player, event, q_idx)
     -- 转嫁：友方虫子承受同额伤害；自己回复该伤害并短暂无敌
     deal_damage_with_floating_text(victim, player, damage, 'physical')
     player.character.health = math.min(player.character.health + damage, player.character.max_health)
-    player.character.destructible = false
-    Task.set_timeout_in_ticks(60, huoshuidongyin_invul_timeout, player)
+    Effects.protect(TPT.get(), Task, huoshuidongyin_invul_timeout, player, 60)
     new_print(player, { 'tianfu.huoshuidongyin_cast' })
     return true
 end

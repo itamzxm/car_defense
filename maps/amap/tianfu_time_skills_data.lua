@@ -16,7 +16,7 @@ Data.time_skills = {
     mlzq = {time = 30},
     bujiwu = interval(60),
     mzqz = interval(30),
-    yjjn = interval(45),
+    yjjn = interval(1),  -- 持有充能时每秒查敌，每 45 次调度补充一层
     leitingwanjun = interval(3),
     gcd = interval(30 * 60),
     cjs = interval(3 * 60),

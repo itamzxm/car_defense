@@ -71,9 +71,7 @@ local ban_build_name = {
     ['car'] = true
 }-- 无敌状态结束回调
 local un_wudi = Token.register(function(player)
-    if player and player.character.valid then
-        player.character.destructible = true
-    end
+    Effects.expire_protection(TPT.get(), player)
 end)
 
 
@@ -876,7 +874,7 @@ function Public.yjjn(player, q_idx)
     local state, index = TPT.get(), player.index
     local charges, counts = state.yjjn_cn, state.yjjn_count
     if not charges[index] then charges[index], counts[index] = 0, 0 end
-    if advance_charge(counts, index, 60) then
+    if advance_charge(counts, index, 45) then
         charges[index] = charges[index] + 1
         local limit = RPG_spee.spells.upgrade_spell(player, 'yjjn', true)
         charges[index] = math.min(charges[index], limit)
@@ -1022,7 +1020,8 @@ local tesla_battery_bounce_token = Token.register(tesla_bounce(2, 4, 30, tesla_b
 function Public.tesla_battery(player, q_idx)
     local state, index = TPT.get(), player.index
     local charges, counts = state.tesla_battery_charges, state.tesla_battery_charge_counter
-    if not charges[index] then charges[index], counts[index] = 1, 0 end
+    -- 旧版多目标逐个扣费可能透支，首次执行即修正。
+    charges[index] = math.max(0, charges[index] or 1)
     if advance_charge(counts, index, 6) then
         if charges[index] < 12 then
             charges[index] = charges[index] + 1
@@ -1044,11 +1043,15 @@ function Public.tesla_battery(player, q_idx)
     local num_targets = math.min(#nearby_enemies, math.random(3, 5))
     local selected_targets = draw_tesla_targets(nearby_enemies, num_targets)
 
+    local spent = false
     for _, target_entity in ipairs(selected_targets) do
         if target_entity and target_entity.valid then
-            charges[index] = charges[index] - 1
-            new_print(player, { 'tianfu.tesla_battery_over', charges[index] })
-            
+            if not spent then
+                spent = true
+                charges[index] = charges[index] - 1
+                new_print(player, {'tianfu.tesla_battery_over', charges[index]})
+            end
+
             local attacked_enemies = {target_entity}
             
             player.physical_surface.create_entity({
@@ -2368,7 +2371,7 @@ end
 function Public.boom_player(player, q_idx)
     local state, index = TPT.get(), player.index
     local charges, counts = state.boom_player_charges, state.boom_player_count
-    if not counts[index] then counts[index], charges[index] = 0, 0 end
+    charges[index] = math.max(0, charges[index] or 0)
     if advance_charge(counts, index, 10) then
         local vitality = rpgtable.get('rpg_t')[index].vitality or 0
         local gain = 1 + math.floor(vitality / 200)
@@ -2389,7 +2392,8 @@ function Public.boom_player(player, q_idx)
     local quality = QUALITY_NAMES[q_idx or 1]
     throw_grenade(player, first, name, quality)
     throw_grenade(player, second, name, quality)
-    charges[index] = charges[index] - 2
+    -- 保留一层可触发双发、两层及以上扣两层的规则。
+    charges[index] = math.max(0, charges[index] - 2)
     new_print(player, {'tianfu.boom_player_over', charges[index]})
     return true
 end
@@ -2728,8 +2732,10 @@ function Public.falibiqu(player, q_idx)
 
     -- 伤害回调可能更换角色或属性记录。按施法时的法力上限给当前记录回蓝。
     local character = player.character
-    character.health = math.min(character.health + damage, character.max_health)
-    Effects.restore_mana(rpg_t[player.index], damage, max_mana)
+    if character and character.valid then
+        character.health = math.min(character.health + damage, character.max_health)
+    end
+    if rpg_t[player.index] then Effects.restore_mana(rpg_t[player.index], damage, max_mana) end
     return true
 end
 
@@ -3016,8 +3022,7 @@ function Public.wudi(player, q_idx)
     if math.random(1, 7) ~= 1 then
         return true
     end
-    player.character.destructible = false
-    Task.set_timeout_in_ticks(math.floor(60 * 3 * COEFF_REG[q_idx]), un_wudi, player)
+    Effects.protect(TPT.get(), Task, un_wudi, player, math.floor(60 * 3 * COEFF_REG[q_idx]))
     new_print(player, { 'tianfu.wudi_over' })
     return true
 end

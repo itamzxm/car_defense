@@ -570,6 +570,14 @@ end
 -- 空桶只查时钟。首次存量修复先修四维，再依据更新后的法力重建到期桶。
 local function on_tick()
     local this = TPT.get()
+    -- 旧档按 45 秒调度、60 次充能。按比例转换进度一次，保留原桶及已获得的层数。
+    local cooldowns = this.tianfu_cooldown
+    if cooldowns and cooldowns.yjjn == 45 * 60 then
+        for index, count in pairs(this.yjjn_count or {}) do
+            this.yjjn_count[index] = math.floor(count * 45 / 60)
+        end
+        cooldowns.yjjn = time_skills.yjjn.time
+    end
     local current_tick = game.tick
 
     if not this.fix_tianfu_1_done then

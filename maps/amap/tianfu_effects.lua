@@ -233,4 +233,37 @@ function Effects.restore_mana(stats, amount, limit)
     stats.mana = math.min(stats.mana + amount, limit or stats.mana_max)
 end
 
+-- 保护与角色绑定。同一角色只留最晚到期的记录，旧任务不能解除新保护。
+function Effects.protect(state, task, token, player, ticks)
+    local index, character = player.index, player.character
+    local active = state.talent_protection
+    if not active then
+        active = {}
+        state.talent_protection = active
+    end
+    character.destructible = false
+    local expires = game.tick + ticks
+    local current = active[index]
+    if current and current.character == character and current.expires >= expires then return end
+    local entry = {owner = player, index = index, character = character, expires = expires}
+    active[index] = entry
+    task.set_timeout_in_ticks(ticks, token, entry)
+end
+
+function Effects.expire_protection(state, data)
+    local active = state.talent_protection
+    -- 老存档的任务直接保存 LuaPlayer。只在普通载荷表中读取 owner。
+    if type(data) == 'table' and rawget(data, 'owner') then
+        if not active or active[data.index] ~= data then return end
+        active[data.index] = nil
+        local player = data.owner
+        if player.valid and data.character.valid and player.character == data.character then
+            data.character.destructible = true
+        end
+    elseif data and data.valid and not (active and active[data.index]) then
+        local character = data.character
+        if character and character.valid then character.destructible = true end
+    end
+end
+
 return Effects
