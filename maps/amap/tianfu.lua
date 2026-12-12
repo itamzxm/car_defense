@@ -634,67 +634,26 @@ local function on_tick_learn_skill()
     end
 end
 
-local function yinxuejian_shield(event)
-    local this = TPT.get()
-    -- 检查实体是否有效且是玩家角色
-    local entity = event.entity
-    if not entity or not entity.valid or entity.name ~= 'character' then
-        return
-    end
-
-    -- 获取玩家对象
-    local player = entity.player
-    if not player or not player.valid then
-        return
-    end
-
-    -- 获取伤害值
-    local damage = event.final_damage_amount
-    if not this.yinxuejian_shield[player.index] then 
-        this.yinxuejian_shield[player.index] = 0
-    end
-    -- 如果玩家受到了伤害且护盾量>0，直接给玩家加血。
-    if damage > 0 and this.yinxuejian_shield[player.index] > 0 then
-        if this.yinxuejian_shield[player.index] > damage then
-            this.yinxuejian_shield[player.index] = this.yinxuejian_shield[player.index] - damage
-        else
-            player.character.health = player.character.health + this.yinxuejian_shield[player.index]
-            this.yinxuejian_shield[player.index] = 0
-        end
-    end
+-- 两层盾分摊同一次伤害。即使前一层已吸收全部，也保留已启用层的初始记录。
+local function absorb(shields, index, remaining)
+    local shield = shields[index] or 0
+    local used = remaining > 0 and shield > 0 and math.min(remaining, shield) or 0
+    shields[index] = shield - used
+    return remaining - used
 end
 
-local function hushenfu_shield(event)
-    local this = TPT.get()
-    -- 检查实体是否有效且是玩家角色
-    local entity = event.entity
-    if not entity or not entity.valid or entity.name ~= 'character' then
-        return
+local function apply_shields(entity, player, learned, damage)
+    if not player.valid then return end
+    local state, index = TPT.get(), player.index
+    local remaining = damage
+    if learned.yinxuejian == true then
+        remaining = absorb(state.yinxuejian_shield, index, remaining)
     end
-
-    -- 获取玩家对象
-    local player = entity.player
-    if not player or not player.valid then
-        return
+    if learned.hushenfu == true then
+        remaining = absorb(state.hushenfu_shield, index, remaining)
     end
-
-    -- 获取伤害值
-    local damage = event.final_damage_amount
-    if not this.hushenfu_shield[player.index] then
-        this.hushenfu_shield[player.index] = 0
-    end
-
-    -- 如果玩家受到了伤害且护盾量>0，用护盾把这次伤害治回来。
-    -- 护盾按实际伤害扣减（不再用 +1 抵消），回血量＝min(本次伤害, 剩余护盾)：既不超治，也不会越挨打越硬。
-    if damage > 0 and this.hushenfu_shield[player.index] > 0 then
-        local shield = this.hushenfu_shield[player.index]
-        local heal = damage
-        if heal > shield then
-            heal = shield
-        end
-        this.hushenfu_shield[player.index] = shield - heal
-        player.character.health = player.character.health + heal
-    end
+    -- 事件发出后玩家可能切换角色，结算对象始终是原受击实体。
+    if remaining < damage then entity.health = entity.health + (damage - remaining) end
 end
 
 -- 事件只接受显式启用。空表只读，避免每次击杀或受击创建临时表。
@@ -1192,8 +1151,9 @@ local function on_entity_damaged(event)
     local player = entity.player
     if not player or player.force.name ~= 'player' then return end
     local learned, q_table = player_skills(WPT.get(), player)
-    if learned.yinxuejian == true then yinxuejian_shield(event) end
-    if learned.hushenfu == true then hushenfu_shield(event) end
+    if learned.yinxuejian == true or learned.hushenfu == true then
+        apply_shields(entity, player, learned, event.final_damage_amount)
+    end
     if learned.smmf == true then tianfu_trigger_skill.smmf(player, event, q_table.smmf or 1) end
     if learned.shui_hu_fu == true then tianfu_trigger_skill.shui_hu_fu(player, nil, q_table.shui_hu_fu or 1) end
     if learned.hkzy == true then tianfu_trigger_skill.hkzy(player, event, q_table.hkzy or 1) end
