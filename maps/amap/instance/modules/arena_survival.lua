@@ -23,18 +23,7 @@
 
 local Instance = require 'maps.amap.instance.instance'
 
-local M = {}
-
---==============================================================================
--- 元数据
---==============================================================================
-
-M.type = 'arena_survival'
-M.display_name_key = 'amap.instance_arena_survival_name'
-M.description_key = 'amap.instance_arena_survival_desc'
-M.gameplay_desc_key = 'amap.instance_arena_survival_gameplay'
-M.victory_condition_key = 'amap.instance_arena_survival_victory'
-M.icon = 'entity/small-biter'
+local M = Instance.new_module('arena_survival', 'entity/small-biter')
 local SURVIVAL_TIME = 2 * 60 * 60
 M.time_limit_default = SURVIVAL_TIME + 60
 
@@ -49,71 +38,52 @@ M.time_limit_default = SURVIVAL_TIME + 60
 -- wave_scaling: 每波额外增加的虫子数量（波1无加成，波2+N，波3+2N...）
 --==============================================================================
 
-M.difficulty_settings = {
+M.difficulty_settings = Instance.standard_difficulties({
     easy = {
-        name = 'easy',
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = 'dungeon_difficulty_easy',
         arena_half = 24,                       -- 最大场地，宽松走位
         wave_count = 5,
         biters_per_wave = 4,                   -- 每波 4 只 small-biter
         biter_types = {'small-biter'},
         elite_biter_types = {'small-biter'},   -- 精英波也只用 small-biter（血量翻倍）
         boss_biter_type = 'medium-biter',      -- Boss 波 1 只 medium-biter（威胁 4）
-        wave_interval = 13 * 60,               -- 统一 13 秒，节奏一致
-        weapon = 'shotgun',
-        weapon_ammo = 'shotgun-shell',
         ammo_count = 30,                       -- 30+10 = 40 发，弹药充足
         obstacle_count = 18,                   -- 多掩体
         powerup_interval = 9 * 60,             -- 道具刷新最快
         powerup_types = {'ammo', 'speed', 'shield', 'heal', 'rage', 'slow'},
         wave_types = {'normal', 'normal', 'swarm', 'normal', 'elite'},
-        wave_scaling = 1                       -- 每波 +1 只（波1:4, 波2:5, 波3:6...）
     },
     normal = {
-        name = 'normal',
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = 'dungeon_difficulty_normal',
         arena_half = 18,
         wave_count = 7,
         biters_per_wave = 5,
         biter_types = {'small-biter', 'small-spitter'},
         elite_biter_types = {'medium-biter', 'medium-spitter'},
         boss_biter_type = 'big-biter',
-        wave_interval = 13 * 60,
-        weapon = 'shotgun',
-        weapon_ammo = 'shotgun-shell',
         ammo_count = 20,                       -- 20+10 = 30 发
         obstacle_count = 12,
         powerup_interval = 12 * 60,
         powerup_types = {'ammo', 'speed', 'shield', 'heal', 'rage'},
         wave_types = {'normal', 'swarm', 'normal', 'elite', 'normal', 'boss', 'normal'},
-        wave_scaling = 1                       -- 每波 +1 只（波1:5, 波2:6, 波3:7...）
     },
     hard = {
-        name = 'hard',
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = 'dungeon_difficulty_hard',
         arena_half = 14,                       -- 基于普通模式，仅缩小场地
         wave_count = 10,
         biters_per_wave = 5,
         biter_types = {'small-biter', 'small-spitter'},
         elite_biter_types = {'medium-biter', 'medium-spitter'},
         boss_biter_type = 'big-biter',
-        wave_interval = 13 * 60,
-        weapon = 'shotgun',
-        weapon_ammo = 'shotgun-shell',
         ammo_count = 20,                       -- 20+10 = 30 发
         obstacle_count = 12,
         powerup_interval = 12 * 60,
         powerup_types = {'ammo', 'speed', 'shield', 'heal', 'rage'},
         wave_types = {'normal', 'swarm', 'elite', 'normal', 'swarm', 'elite', 'boss', 'swarm', 'elite', 'boss'},
-        wave_scaling = 1                       -- 每波 +1 只（波1:5, 波2:6...波10:14）
     }
-}
+}, {
+    wave_interval = 13 * 60,  -- 统一 13 秒，节奏一致
+    weapon = 'shotgun',
+    weapon_ammo = 'shotgun-shell',
+    wave_scaling = 1,  -- 每波 +1 只（波1:4, 波2:5, 波3:6...）
+})
 
 --==============================================================================
 -- 常量

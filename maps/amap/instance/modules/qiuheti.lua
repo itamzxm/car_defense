@@ -35,59 +35,33 @@ local Instance = require 'maps.amap.instance.instance'
 local Token = require 'utils.token'
 local Task = require 'utils.task'
 
-local M = {}
-
---==============================================================================
--- 元数据
---==============================================================================
-
-M.type = 'qiuheti'
-M.display_name_key = 'amap.instance_qiuheti_name'
-M.description_key = 'amap.instance_qiuheti_desc'
-M.gameplay_desc_key = 'amap.instance_qiuheti_gameplay'
-M.victory_condition_key = 'amap.instance_qiuheti_victory'
-M.icon = 'item/wood'  -- 木头图标（与草系合成起点呼应）
+local M = Instance.new_module('qiuheti', 'item/wood')
 M.time_limit_default = 18 * 60 * 60
 
 --==============================================================================
 -- 难度设置
 --==============================================================================
 
-M.difficulty_settings = {
+M.difficulty_settings = Instance.standard_difficulties({
     easy = {
-        name = "easy",
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = "dungeon_difficulty_easy",
-        size = 6,                        -- 6x6 棋盘
         target = 4,                      -- 草屋
         target_score_base = 800,         -- 表现缩放基准
         time_limit = 18 * 60 * 60,       -- 18 分钟
-        reward_multiplier = 1.0
     },
     normal = {
-        name = "normal",
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = "dungeon_difficulty_normal",
-        size = 6,
         target = 5,                      -- 房子
         target_score_base = 1800,
         time_limit = 15 * 60 * 60,
-        reward_multiplier = 1.0
     },
     hard = {
-        name = "hard",
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = "dungeon_difficulty_hard",
-        size = 6,                        -- 6x6 棋盘（全难度统一）
         target = 6,                      -- 马戏团
         target_score_base = 3600,
         time_limit = 12 * 60 * 60,
-        reward_multiplier = 1.0
     }
-}
+}, {
+    size = 6,  -- 6x6 棋盘
+    reward_multiplier = 1.0,
+})
 
 --==============================================================================
 -- GUI 元素名常量（前缀 dungeon_module_ 防冲突）

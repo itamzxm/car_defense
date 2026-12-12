@@ -31,30 +31,15 @@
 
 local Instance = require 'maps.amap.instance.instance'
 
-local M = {}
-
---==============================================================================
--- 元数据
---==============================================================================
-
-M.type = 'farm'
-M.display_name_key = 'amap.instance_farm_name'
-M.description_key = 'amap.instance_farm_desc'
-M.gameplay_desc_key = 'amap.instance_farm_gameplay'
-M.victory_condition_key = 'amap.instance_farm_victory'
-M.icon = 'item/raw-fish'
+local M = Instance.new_module('farm', 'item/raw-fish')
 M.time_limit_default = 6 * 60 * 60  -- 默认 6 分钟（各难度覆盖）
 
 --==============================================================================
 -- 难度
 --==============================================================================
 
-M.difficulty_settings = {
+M.difficulty_settings = Instance.standard_difficulties({
     easy = {
-        name = 'easy',
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = 'dungeon_difficulty_easy',
         target_income = 200,          -- 目标累计收入
         time_limit = 6 * 60 * 60,     -- 6 分钟
         start_coins = 50,             -- 起始金币
@@ -62,10 +47,6 @@ M.difficulty_settings = {
         reward_multiplier = 1.0,      -- 基础奖励系数
     },
     normal = {
-        name = 'normal',
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = 'dungeon_difficulty_normal',
         target_income = 500,
         time_limit = 6 * 60 * 60,     -- 6 分钟
         start_coins = 30,
@@ -73,17 +54,13 @@ M.difficulty_settings = {
         reward_multiplier = 1.5,
     },
     hard = {
-        name = 'hard',
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = 'dungeon_difficulty_hard',
         target_income = 1000,
         time_limit = 7 * 60 * 60,     -- 7 分钟
         start_coins = 20,
         initial_unlocked = 6,
         reward_multiplier = 2.0,
     },
-}
+})
 
 --==============================================================================
 -- 常量

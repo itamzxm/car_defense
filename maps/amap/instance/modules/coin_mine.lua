@@ -27,18 +27,7 @@ local Token = require 'utils.token'
 local Task = require 'utils.task'
 local Instance = require 'maps.amap.instance.instance'
 
-local M = {}
-
---==============================================================================
--- 元数据
---==============================================================================
-
-M.type = 'coin_mine'
-M.display_name_key = 'amap.instance_coin_mine_name'
-M.description_key = 'amap.instance_coin_mine_desc'
-M.gameplay_desc_key = 'amap.instance_coin_mine_gameplay'
-M.victory_condition_key = 'amap.instance_coin_mine_victory'
-M.icon = 'item/coin'
+local M = Instance.new_module('coin_mine', 'item/coin')
 M.time_limit_default = 30 * 60 * 60  -- 30 分钟（tick）
 
 -- 挖币工厂需要玩家在副本里建厂挖币，故进入时把主世界「已研发科技」单向同步进副本 force

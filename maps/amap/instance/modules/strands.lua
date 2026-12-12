@@ -34,18 +34,7 @@
 
 local Instance = require 'maps.amap.instance.instance'
 
-local M = {}
-
---==============================================================================
--- 元数据
---==============================================================================
-
-M.type = 'strands'
-M.display_name_key = 'amap.instance_strands_name'
-M.description_key = 'amap.instance_strands_desc'
-M.gameplay_desc_key = 'amap.instance_strands_gameplay'
-M.victory_condition_key = 'amap.instance_strands_victory'
-M.icon = 'item/blueprint'  -- 原生 sprite（按项目规则用原生图标）
+local M = Instance.new_module('strands', 'item/blueprint')
 M.time_limit_default = 10 * 60 * 60  -- 10 分钟（tick）
 
 --==============================================================================
@@ -53,32 +42,20 @@ M.time_limit_default = 10 * 60 * 60  -- 10 分钟（tick）
 --==============================================================================
 -- recycling_efficiency / max_coins 是框架必填字段（挖币遗留），对解谜无意义，填 1 / 0 占位
 
-M.difficulty_settings = {
+M.difficulty_settings = Instance.standard_difficulties({
     easy = {
-        name = "easy",
-        recycling_efficiency = 1, max_coins = 0,
-        display_name_key = "dungeon_difficulty_easy",
         grid_size = 5,
-        time_limit = 10 * 60 * 60,
-        reward_multiplier = 1.0
     },
     normal = {
-        name = "normal",
-        recycling_efficiency = 1, max_coins = 0,
-        display_name_key = "dungeon_difficulty_normal",
         grid_size = 6,
-        time_limit = 10 * 60 * 60,
-        reward_multiplier = 1.0
     },
     hard = {
-        name = "hard",
-        recycling_efficiency = 1, max_coins = 0,
-        display_name_key = "dungeon_difficulty_hard",
         grid_size = 7,
-        time_limit = 10 * 60 * 60,
-        reward_multiplier = 1.0
     }
-}
+}, {
+    time_limit = 10 * 60 * 60,
+    reward_multiplier = 1.0,
+})
 
 --==============================================================================
 -- GUI 元素名常量（前缀 dungeon_module_ 防冲突）

@@ -37,59 +37,29 @@ local Instance = require 'maps.amap.instance.instance'
 local Token = require 'utils.token'
 local Task = require 'utils.task'
 
-local M = {}
-
---==============================================================================
--- 元数据
---==============================================================================
-
-M.type = 'stack'
-M.display_name_key = 'amap.instance_stack_name'
-M.description_key = 'amap.instance_stack_desc'
-M.gameplay_desc_key = 'amap.instance_stack_gameplay'
-M.victory_condition_key = 'amap.instance_stack_victory'
-M.icon = 'item/stone-brick'  -- 砖块近似塔
+local M = Instance.new_module('stack', 'item/stone-brick')
 M.time_limit_default = 8 * 60 * 60
 
 --==============================================================================
 -- 难度设置
 --==============================================================================
 
-M.difficulty_settings = {
+M.difficulty_settings = Instance.standard_difficulties({
     easy = {
-        name = "easy",
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = "dungeon_difficulty_easy",
         target = 10,                     -- 10 层
-        speed = 1,                       -- 每 on_fast_tick 走 1 格（全难度统一）
-        tower_width = 10,                -- 塔初始满宽（全难度统一）
-        time_limit = 8 * 60 * 60,
-        reward_multiplier = 1.0
     },
     normal = {
-        name = "normal",
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = "dungeon_difficulty_normal",
         target = 15,
-        speed = 1,
-        tower_width = 10,
-        time_limit = 8 * 60 * 60,
-        reward_multiplier = 1.0
     },
     hard = {
-        name = "hard",
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = "dungeon_difficulty_hard",
         target = 25,
-        speed = 1,
-        tower_width = 10,
-        time_limit = 8 * 60 * 60,
-        reward_multiplier = 1.0
     }
-}
+}, {
+    speed = 1,  -- 每 on_fast_tick 走 1 格（全难度统一）
+    tower_width = 10,  -- 塔初始满宽（全难度统一）
+    time_limit = 8 * 60 * 60,
+    reward_multiplier = 1.0,
+})
 
 --==============================================================================
 -- GUI 元素名常量

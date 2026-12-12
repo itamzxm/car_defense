@@ -19,18 +19,7 @@
 
 local Instance = require 'maps.amap.instance.instance'
 
-local M = {}
-
---==============================================================================
--- 元数据
---==============================================================================
-
-M.type = 'boss_hunt'
-M.display_name_key = 'amap.instance_boss_hunt_name'
-M.description_key = 'amap.instance_boss_hunt_desc'
-M.gameplay_desc_key = 'amap.instance_boss_hunt_gameplay'
-M.victory_condition_key = 'amap.instance_boss_hunt_victory'
-M.icon = 'entity/behemoth-biter'
+local M = Instance.new_module('boss_hunt', 'entity/behemoth-biter')
 M.time_limit_default = 5 * 60 * 60  -- 5 分钟
 
 --==============================================================================
@@ -40,65 +29,38 @@ M.time_limit_default = 5 * 60 * 60  -- 5 分钟
 -- Boss 统一 big-biter，速度 0.3；弹药/道具/掩体全难度一致
 --==============================================================================
 
-M.difficulty_settings = {
+M.difficulty_settings = Instance.standard_difficulties({
     easy = {
-        name = 'easy',
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = 'dungeon_difficulty_easy',
         arena_half = 15,                -- 30×30 大场地，走位充裕
-        boss_type = 'big-biter',        -- 三难度统一
-        boss_speed = 0.30,              -- 适度速度
-        weapon = 'shotgun',
-        weapon_ammo = 'shotgun-shell',
-        ammo_count = 50,                -- 统一弹药
-        obstacle_count = 12,            -- 统一掩体
-        powerup_interval = 12 * 60,     -- 统一 12s
         powerup_types = {'ammo', 'speed', 'shield', 'heal', 'rage'},
         add_interval = 0,               -- 简单不召小虫
         add_count = 0,
         add_types = {},
-        time_limit = 5 * 60 * 60
     },
     normal = {
-        name = 'normal',
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = 'dungeon_difficulty_normal',
         arena_half = 12,                -- 24×24，场地缩小 ← 改动 1
-        boss_type = 'big-biter',
-        boss_speed = 0.30,
-        weapon = 'shotgun',
-        weapon_ammo = 'shotgun-shell',
-        ammo_count = 50,
-        obstacle_count = 12,
-        powerup_interval = 12 * 60,
         powerup_types = {'ammo', 'speed', 'shield', 'heal', 'rage'},
         add_interval = 30 * 60,         -- 30s 召小虫 ← 改动 2
         add_count = 2,
         add_types = {'small-biter', 'small-spitter'},
-        time_limit = 5 * 60 * 60
     },
     hard = {
-        name = 'hard',
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = 'dungeon_difficulty_hard',
         arena_half = 10,                -- 20×20，场地再缩小 ← 改动 1
-        boss_type = 'big-biter',
-        boss_speed = 0.30,
-        weapon = 'shotgun',
-        weapon_ammo = 'shotgun-shell',
-        ammo_count = 50,
-        obstacle_count = 12,
-        powerup_interval = 12 * 60,
         powerup_types = {'ammo', 'speed', 'shield', 'heal', 'rage'},
         add_interval = 20 * 60,         -- 20s 更密集的小虫 ← 改动 2
         add_count = 2,
         add_types = {'small-biter', 'small-spitter'},
-        time_limit = 5 * 60 * 60
     }
-}
+}, {
+    boss_type = 'big-biter',  -- 三难度统一
+    boss_speed = 0.30,  -- 适度速度
+    weapon = 'shotgun',
+    weapon_ammo = 'shotgun-shell',
+    ammo_count = 50,  -- 统一弹药
+    obstacle_count = 12,  -- 统一掩体
+    powerup_interval = 12 * 60,  -- 统一 12s
+    time_limit = 5 * 60 * 60,
+})
 
 --==============================================================================
 -- 常量

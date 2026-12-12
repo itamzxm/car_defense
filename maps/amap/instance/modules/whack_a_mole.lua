@@ -38,18 +38,7 @@
 
 local Instance = require 'maps.amap.instance.instance'
 
-local M = {}
-
---==============================================================================
--- 元数据
---==============================================================================
-
-M.type = 'whack_a_mole'
-M.display_name_key = 'amap.instance_whack_a_mole_name'
-M.description_key = 'amap.instance_whack_a_mole_desc'
-M.gameplay_desc_key = 'amap.instance_whack_a_mole_gameplay'
-M.victory_condition_key = 'amap.instance_whack_a_mole_victory'
-M.icon = 'item/pistol'  -- 打枪打地鼠；原 'item/steel-axe' 已随 2.0 移除（T3F-1 同款：真实客户端 Unknown sprite，难度卡片渲染到图标即抛错中断，卡面只剩名称与难度）
+local M = Instance.new_module('whack_a_mole', 'item/pistol')
 M.time_limit_default = 60 * 60
 
 --==============================================================================
@@ -58,11 +47,8 @@ M.time_limit_default = 60 * 60
 -- 私有字段（grid_size / target_score / spawn_interval / miss_limit）进入时从 data.difficulty 取
 -- spawn_interval 单位 tick（60 tick = 1 秒）
 
-M.difficulty_settings = {
+M.difficulty_settings = Instance.standard_difficulties({
     easy = {
-        name = "easy",
-        recycling_efficiency = 1, max_coins = 0,
-        display_name_key = "dungeon_difficulty_easy",
         grid_size = 4,
         spawn_interval = 72,       -- 1.2 秒
         target_score = 30,
@@ -71,9 +57,6 @@ M.difficulty_settings = {
         miss_limit = nil,          -- 不计数漏打
     },
     normal = {
-        name = "normal",
-        recycling_efficiency = 1, max_coins = 0,
-        display_name_key = "dungeon_difficulty_normal",
         grid_size = 4,
         spawn_interval = 48,       -- 0.8 秒
         target_score = 60,
@@ -82,9 +65,6 @@ M.difficulty_settings = {
         miss_limit = nil,          -- 不计数漏打
     },
     hard = {
-        name = "hard",
-        recycling_efficiency = 1, max_coins = 0,
-        display_name_key = "dungeon_difficulty_hard",
         grid_size = 5,
         spawn_interval = 36,       -- 0.6 秒
         target_score = 100,
@@ -92,7 +72,7 @@ M.difficulty_settings = {
         reward_multiplier = 2.0,
         miss_limit = 12,           -- 漏打上限：满 12 立即失败
     },
-}
+})
 
 --==============================================================================
 -- GUI 元素名常量（前缀 dungeon_module_wam_ 防冲突）

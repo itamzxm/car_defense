@@ -33,53 +33,27 @@
 
 local Instance = require 'maps.amap.instance.instance'
 
-local M = {}
-
---==============================================================================
--- 元数据
---==============================================================================
-
-M.type = 'watersort'
-M.display_name_key = 'amap.instance_watersort_name'
-M.description_key = 'amap.instance_watersort_desc'
-M.gameplay_desc_key = 'amap.instance_watersort_gameplay'
-M.victory_condition_key = 'amap.instance_watersort_victory'
-M.icon = 'item/water-barrel'
+local M = Instance.new_module('watersort', 'item/water-barrel')
 M.time_limit_default = 8 * 60 * 60
 
 --==============================================================================
 -- 难度设置
 --==============================================================================
 
-M.difficulty_settings = {
+M.difficulty_settings = Instance.standard_difficulties({
     easy = {
-        name = "easy",
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = "dungeon_difficulty_easy",
         colors = 3,                 -- 3 色 → 3 满管 + 2 空管 = 5 管
-        time_limit = 5 * 60 * 60,   -- 5 分钟（全难度统一）
-        reward_multiplier = 1.0
     },
     normal = {
-        name = "normal",
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = "dungeon_difficulty_normal",
         colors = 5,                 -- 5 色 → 5 满管 + 2 空管 = 7 管
-        time_limit = 5 * 60 * 60,
-        reward_multiplier = 1.0
     },
     hard = {
-        name = "hard",
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = "dungeon_difficulty_hard",
         colors = 7,                 -- 7 色 → 7 满管 + 2 空管 = 9 管
-        time_limit = 5 * 60 * 60,
-        reward_multiplier = 1.0
     }
-}
+}, {
+    time_limit = 5 * 60 * 60,
+    reward_multiplier = 1.0,
+})
 
 --==============================================================================
 -- GUI 元素名常量

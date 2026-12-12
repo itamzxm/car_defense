@@ -30,59 +30,33 @@
 
 local Instance = require 'maps.amap.instance.instance'
 
-local M = {}
-
---==============================================================================
--- 元数据
---==============================================================================
-
-M.type = 'memory_corridor'
-M.display_name_key = 'amap.instance_memory_corridor_name'
-M.description_key = 'amap.instance_memory_corridor_desc'
-M.gameplay_desc_key = 'amap.instance_memory_corridor_gameplay'
-M.victory_condition_key = 'amap.instance_memory_corridor_victory'
-M.icon = 'item/wooden-chest'
+local M = Instance.new_module('memory_corridor', 'item/wooden-chest')
 M.time_limit_default = 5 * 60 * 60  -- 5 分钟
 
 --==============================================================================
 -- 难度
 --==============================================================================
 
-M.difficulty_settings = {
+M.difficulty_settings = Instance.standard_difficulties({
     easy = {
-        name = 'easy',
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = 'dungeon_difficulty_easy',
         grid_size = 7,                -- 7×7
-        max_errors = 1,               -- 允许错 1 次
         demo_step_ticks = 30,         -- 演示每格 0.5 秒
         min_turns = 4,                -- 最少拐弯 4 次
-        time_limit = 5 * 60 * 60
     },
     normal = {
-        name = 'normal',
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = 'dungeon_difficulty_normal',
         grid_size = 8,                -- 8×8
-        max_errors = 1,               -- 允许错 1 次
         demo_step_ticks = 24,         -- 0.4 秒
         min_turns = 5,                -- 最少拐弯 5 次
-        time_limit = 5 * 60 * 60
     },
     hard = {
-        name = 'hard',
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = 'dungeon_difficulty_hard',
         grid_size = 9,                -- 9×9
-        max_errors = 1,               -- 允许错 1 次
         demo_step_ticks = 18,         -- 0.3 秒
         min_turns = 6,                -- 最少拐弯 6 次
-        time_limit = 5 * 60 * 60
     }
-}
+}, {
+    max_errors = 1,  -- 允许错 1 次
+    time_limit = 5 * 60 * 60,
+})
 
 --==============================================================================
 -- 常量

@@ -22,18 +22,7 @@
 
 local Instance = require 'maps.amap.instance.instance'
 
-local M = {}
-
---==============================================================================
--- 元数据
---==============================================================================
-
-M.type = 'potato_survival'
-M.display_name_key = 'amap.instance_potato_survival_name'
-M.description_key = 'amap.instance_potato_survival_desc'
-M.gameplay_desc_key = 'amap.instance_potato_survival_gameplay'
-M.victory_condition_key = 'amap.instance_potato_survival_victory'
-M.icon = 'item/raw-fish'
+local M = Instance.new_module('potato_survival', 'item/raw-fish')
 M.time_limit_default = 30 * 60 * 60  -- 30 分钟硬上限
 
 --==============================================================================
@@ -45,12 +34,8 @@ M.time_limit_default = 30 * 60 * 60  -- 30 分钟硬上限
 --   wave_duration: 每波持续时间（仅显示用, 不影响结算; 杀光即进商店）
 --==============================================================================
 
-M.difficulty_settings = {
+M.difficulty_settings = Instance.standard_difficulties({
     easy = {
-        name = 'easy',
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = 'dungeon_difficulty_easy',
         arena_half = 22,
         wave_count = 6,
         biters_per_wave = 4,
@@ -60,13 +45,8 @@ M.difficulty_settings = {
         boss_biter_type = 'medium-biter',
         obstacle_count = 20,
         start_ammo = 40,
-        coin_mult = 1.0,
     },
     normal = {
-        name = 'normal',
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = 'dungeon_difficulty_normal',
         arena_half = 18,
         wave_count = 10,
         biters_per_wave = 6,
@@ -76,13 +56,8 @@ M.difficulty_settings = {
         boss_biter_type = 'big-biter',
         obstacle_count = 14,
         start_ammo = 30,
-        coin_mult = 1.0,
     },
     hard = {
-        name = 'hard',
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = 'dungeon_difficulty_hard',
         arena_half = 14,
         wave_count = 15,
         biters_per_wave = 6,
@@ -92,9 +67,10 @@ M.difficulty_settings = {
         boss_biter_type = 'behemoth-biter',
         obstacle_count = 10,
         start_ammo = 25,
-        coin_mult = 1.0,
     }
-}
+}, {
+    coin_mult = 1.0,
+})
 
 --==============================================================================
 -- 常量

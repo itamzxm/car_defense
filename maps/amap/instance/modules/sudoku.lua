@@ -33,18 +33,7 @@
 
 local Instance = require 'maps.amap.instance.instance'
 
-local M = {}
-
---==============================================================================
--- 元数据
---==============================================================================
-
-M.type = 'sudoku'
-M.display_name_key = 'amap.instance_sudoku_name'
-M.description_key = 'amap.instance_sudoku_desc'
-M.gameplay_desc_key = 'amap.instance_sudoku_gameplay'
-M.victory_condition_key = 'amap.instance_sudoku_victory'
-M.icon = 'item/electronic-circuit'  -- 电路板图标（网格状，与数独网格呼应）
+local M = Instance.new_module('sudoku', 'item/electronic-circuit')
 M.time_limit_default = 15 * 60 * 60  -- 默认 15 分钟（tick），各难度可覆盖
 
 --==============================================================================
@@ -54,44 +43,31 @@ M.time_limit_default = 15 * 60 * 60  -- 默认 15 分钟（tick），各难度�
 -- 专属参数（grid_size / box_rows / box_cols / removal_rate / time_limit / reward_multiplier）
 -- 放在扩展字段中，由模块自行读取
 
-M.difficulty_settings = {
+M.difficulty_settings = Instance.standard_difficulties({
     easy = {
-        name = "easy",
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = "dungeon_difficulty_easy",
         grid_size = 4,             -- 4x4
         box_rows = 2,              -- 宫格 2 行
         box_cols = 2,              -- 宫格 2 列（2x2 宫）
         removal_rate = 0.35,       -- 35% 格子挖空
         time_limit = 10 * 60 * 60, -- 10 分钟
-        reward_multiplier = 1.0    -- 奖励系数
     },
     normal = {
-        name = "normal",
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = "dungeon_difficulty_normal",
         grid_size = 6,             -- 6x6
         box_rows = 2,              -- 宫格 2 行
         box_cols = 3,              -- 宫格 3 列（2x3 宫）
         removal_rate = 0.50,       -- 50% 格子挖空
         time_limit = 15 * 60 * 60, -- 15 分钟
-        reward_multiplier = 1.0
     },
     hard = {
-        name = "hard",
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = "dungeon_difficulty_hard",
         grid_size = 9,             -- 9x9 标准数独
         box_rows = 3,              -- 宫格 3 行
         box_cols = 3,              -- 宫格 3 列（3x3 宫）
         removal_rate = 0.60,       -- 60% 格子挖空
         time_limit = 20 * 60 * 60, -- 20 分钟
-        reward_multiplier = 1.0
     }
-}
+}, {
+    reward_multiplier = 1.0,
+})
 
 --==============================================================================
 -- GUI 元素名常量（前缀 dungeon_module_ 防冲突，符合框架约定）

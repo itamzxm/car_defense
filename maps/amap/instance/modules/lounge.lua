@@ -27,18 +27,7 @@ local WPT = require 'maps.amap.table'
 local Instance = require 'maps.amap.instance.instance'
 local Event = require 'utils.event'
 
-local M = {}
-
---==============================================================================
--- 元数据
---==============================================================================
-
-M.type = 'lounge'
-M.display_name_key = 'amap.instance_lounge_name'
-M.description_key = 'amap.instance_lounge_desc'
-M.gameplay_desc_key = 'amap.instance_lounge_gameplay'
-M.victory_condition_key = 'amap.instance_lounge_victory'
-M.icon = 'item/steel-chest'
+local M = Instance.new_module('lounge', 'item/steel-chest')
 M.time_limit_default = 10 ^ 12  -- 无限时长（用大数而非 math.huge，避免 UI 计时崩溃）
 -- 休息室不切换阵营（保持 player force，见 instance.lua enter 的 lounge_binding 分支）：
 -- 玩家天然拥有主世界全部科技（含机器人科技），无需 tech_sync / on_force_created 补开

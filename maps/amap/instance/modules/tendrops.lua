@@ -38,56 +38,32 @@ local Instance = require 'maps.amap.instance.instance'
 local Token = require 'utils.token'
 local Task = require 'utils.task'
 
-local M = {}
-
---==============================================================================
--- 元数据
---==============================================================================
-
-M.type = 'tendrops'
-M.display_name_key = 'amap.instance_tendrops_name'
-M.description_key = 'amap.instance_tendrops_desc'
-M.gameplay_desc_key = 'amap.instance_tendrops_gameplay'
-M.victory_condition_key = 'amap.instance_tendrops_victory'
-M.icon = 'item/water-barrel'  -- 水桶图标
+local M = Instance.new_module('tendrops', 'item/water-barrel')
 M.time_limit_default = 18 * 60 * 60
 
 --==============================================================================
 -- 难度设置
 --==============================================================================
 
-M.difficulty_settings = {
+M.difficulty_settings = Instance.standard_difficulties({
     easy = {
-        name = "easy",
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = "dungeon_difficulty_easy",
         size = 5,                        -- 5x5 网格
         drops = 14,                      -- 初始水滴额度
         time_limit = 18 * 60 * 60,
-        reward_multiplier = 1.0
     },
     normal = {
-        name = "normal",
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = "dungeon_difficulty_normal",
         size = 6,                        -- 6x6 网格
         drops = 10,
         time_limit = 15 * 60 * 60,
-        reward_multiplier = 1.0
     },
     hard = {
-        name = "hard",
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = "dungeon_difficulty_hard",
         size = 7,                        -- 7x7 网格
         drops = 8,
         time_limit = 12 * 60 * 60,
-        reward_multiplier = 1.0
     }
-}
+}, {
+    reward_multiplier = 1.0,
+})
 
 --==============================================================================
 -- GUI 元素名常量

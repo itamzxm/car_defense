@@ -30,71 +30,41 @@
 local Instance = require 'maps.amap.instance.instance'
 local Event = require 'utils.event'
 
-local M = {}
-
---==============================================================================
--- 元数据
---==============================================================================
-
-M.type = 'mini_td'
-M.display_name_key = 'amap.instance_mini_td_name'
-M.description_key = 'amap.instance_mini_td_desc'
-M.gameplay_desc_key = 'amap.instance_mini_td_gameplay'
-M.victory_condition_key = 'amap.instance_mini_td_victory'
-M.icon = 'item/stone-wall'
+local M = Instance.new_module('mini_td', 'item/stone-wall')
 M.time_limit_default = 30 * 60 * 60  -- 30 分钟上限（足够打完 30 波）
 
 --==============================================================================
 -- 难度
 --==============================================================================
 
-M.difficulty_settings = {
+M.difficulty_settings = Instance.standard_difficulties({
     easy = {
-        name = 'easy',
-        recycling_efficiency = 1,
-        max_coins = 0,                -- 0 表示不限，模块自己管理金币 GUI
-        display_name_key = 'dungeon_difficulty_easy',
-        arena_half = 24,              -- 48x48（达到 24 米作用范围上限，给玩家足够空间放塔）
         wave_count = 20,              -- 用户要求 easy = 20 波
-        wave_interval = 3 * 60,       -- 杀完一波后 3 秒休整即进下一波（tick）
         batch_size = 8,               -- 每批生成数
         batch_interval = 30,          -- 每批间隔 30 tick
         threat_multiplier = 5,        -- 每波威胁值 = 波数 × 此系数（控制总量与类型混合）
-        melee_ratio = 0.6,            -- 60% 近战(biter) + 40% 远程(spitter)
         initial_coins = 80,           -- 初始金币
-        initial_income = 2,           -- 初始每秒收益
     },
     normal = {
-        name = 'normal',
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = 'dungeon_difficulty_normal',
-        arena_half = 24,              -- 48x48（达到 24 米上限）
         wave_count = 25,
-        wave_interval = 3 * 60,
         batch_size = 10,
         batch_interval = 30,
         threat_multiplier = 8,
-        melee_ratio = 0.6,
         initial_coins = 80,
-        initial_income = 2,
     },
     hard = {
-        name = 'hard',
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = 'dungeon_difficulty_hard',
-        arena_half = 24,              -- 48x48（达到 24 米上限，不再扩大）
         wave_count = 30,
-        wave_interval = 3 * 60,
         batch_size = 12,
         batch_interval = 25,
         threat_multiplier = 12,
-        melee_ratio = 0.6,
         initial_coins = 60,
-        initial_income = 2,
     },
-}
+}, {
+    arena_half = 24,  -- 48x48（达到 24 米作用范围上限，给玩家足够空间放塔）
+    wave_interval = 3 * 60,  -- 杀完一波后 3 秒休整即进下一波（tick）
+    melee_ratio = 0.6,  -- 60% 近战(biter) + 40% 远程(spitter)
+    initial_income = 2,  -- 初始每秒收益
+})
 
 --==============================================================================
 -- 常量

@@ -23,53 +23,29 @@
 local Instance = require 'maps.amap.instance.instance'
 local Event = require 'utils.event'
 
-local M = {}
-
---==============================================================================
--- 元数据
---==============================================================================
-
-M.type = 'rhythm'
-M.display_name_key = 'amap.instance_rhythm_name'
-M.description_key = 'amap.instance_rhythm_desc'
-M.gameplay_desc_key = 'amap.instance_rhythm_gameplay'
-M.victory_condition_key = 'amap.instance_rhythm_victory'
-M.icon = 'item/iron-plate'
+local M = Instance.new_module('rhythm', 'item/iron-plate')
 M.time_limit_default = 5 * 60 * 60  -- 5 分钟
 
 --==============================================================================
 -- 难度
 --==============================================================================
 
-M.difficulty_settings = {
+M.difficulty_settings = Instance.standard_difficulties({
     easy = {
-        name = 'easy',
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = 'dungeon_difficulty_easy',
         note_interval = 180,          -- 每 3 秒生成一个音符（30 倍数，配合 30 tick 调度）
         target_score = 100,
-        time_limit = 5 * 60 * 60
     },
     normal = {
-        name = 'normal',
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = 'dungeon_difficulty_normal',
         note_interval = 120,          -- 每 2 秒
         target_score = 200,
-        time_limit = 5 * 60 * 60
     },
     hard = {
-        name = 'hard',
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = 'dungeon_difficulty_hard',
         note_interval = 90,           -- 每 1.5 秒（30 倍数）
         target_score = 300,
-        time_limit = 5 * 60 * 60
     }
-}
+}, {
+    time_limit = 5 * 60 * 60,
+})
 
 --==============================================================================
 -- 常量

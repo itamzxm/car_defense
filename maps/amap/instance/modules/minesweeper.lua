@@ -33,52 +33,28 @@ local Instance = require 'maps.amap.instance.instance'
 local Token = require 'utils.token'
 local Task = require 'utils.task'
 
-local M = {}
-
---==============================================================================
--- 元数据
---==============================================================================
-
-M.type = 'minesweeper'
-M.display_name_key = 'amap.instance_minesweeper_name'
-M.description_key = 'amap.instance_minesweeper_desc'
-M.gameplay_desc_key = 'amap.instance_minesweeper_gameplay'
-M.victory_condition_key = 'amap.instance_minesweeper_victory'
-M.icon = 'item/land-mine'
+local M = Instance.new_module('minesweeper', 'item/land-mine')
 M.time_limit_default = 10 * 60 * 60  -- 默认 10 分钟（tick），所有难度统一
 
 -- 难度设置
 -- 注意：recycling_efficiency / max_coins 是框架必填字段（挖币遗留），对扫雷无意义，填 1 / 0 占位
 -- 专属参数（grid_size / mine_count / time_limit）放在扩展字段中，由模块自行读取
-M.difficulty_settings = {
+M.difficulty_settings = Instance.standard_difficulties({
     easy = {
-        name = "easy",
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = "dungeon_difficulty_easy",
         grid_size = 7,
         mine_count = 10,
-        time_limit = 10 * 60 * 60  -- 10 分钟
     },
     normal = {
-        name = "normal",
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = "dungeon_difficulty_normal",
         grid_size = 9,
         mine_count = 15,
-        time_limit = 10 * 60 * 60  -- 10 分钟
     },
     hard = {
-        name = "hard",
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = "dungeon_difficulty_hard",
         grid_size = 11,
         mine_count = 24,
-        time_limit = 10 * 60 * 60  -- 10 分钟
     }
-}
+}, {
+    time_limit = 10 * 60 * 60,
+})
 
 --==============================================================================
 -- 顶栏 GUI 元素名常量

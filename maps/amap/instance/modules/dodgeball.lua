@@ -24,56 +24,32 @@
 
 local Instance = require 'maps.amap.instance.instance'
 
-local M = {}
-
---==============================================================================
--- 元数据
---==============================================================================
-
-M.type = 'dodgeball'
-M.display_name_key = 'amap.instance_dodgeball_name'
-M.description_key = 'amap.instance_dodgeball_desc'
-M.gameplay_desc_key = 'amap.instance_dodgeball_gameplay'
-M.victory_condition_key = 'amap.instance_dodgeball_victory'
-M.icon = 'item/explosive-rocket'
+local M = Instance.new_module('dodgeball', 'item/explosive-rocket')
 M.time_limit_default = 90 * 60  -- 90 秒
 
 --==============================================================================
 -- 难度
 --==============================================================================
 
-M.difficulty_settings = {
+M.difficulty_settings = Instance.standard_difficulties({
     easy = {
-        name = 'easy',
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = 'dungeon_difficulty_easy',
         arena_half = 15,                -- 30x30
         rocket_interval = 90,           -- 每 1.5 秒一发
         spawn_delay = 5 * 60,           -- 进入后 5 秒缓冲
-        time_limit = 90 * 60
     },
     normal = {
-        name = 'normal',
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = 'dungeon_difficulty_normal',
         arena_half = 12,                -- 25x25
         rocket_interval = 60,           -- 每秒一发
         spawn_delay = 4 * 60,
-        time_limit = 90 * 60
     },
     hard = {
-        name = 'hard',
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = 'dungeon_difficulty_hard',
         arena_half = 10,                -- 20x20 紧凑
         rocket_interval = 40,           -- 每 0.67 秒一发
         spawn_delay = 3 * 60,
-        time_limit = 90 * 60
     }
-}
+}, {
+    time_limit = 90 * 60,
+})
 
 --==============================================================================
 -- 常量

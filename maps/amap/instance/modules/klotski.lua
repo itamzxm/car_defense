@@ -35,53 +35,32 @@
 
 local Instance = require 'maps.amap.instance.instance'
 
-local M = {}
-
---==============================================================================
--- 元数据
---==============================================================================
-
-M.type = 'klotski'
-M.display_name_key = 'amap.instance_klotski_name'
-M.description_key = 'amap.instance_klotski_desc'
-M.gameplay_desc_key = 'amap.instance_klotski_gameplay'
-M.victory_condition_key = 'amap.instance_klotski_victory'
-M.icon = 'item/steel-plate'
+local M = Instance.new_module('klotski', 'item/steel-plate')
 M.time_limit_default = 15 * 60 * 60
 
 --==============================================================================
 -- 难度设置
 --==============================================================================
 
-M.difficulty_settings = {
+M.difficulty_settings = Instance.standard_difficulties({
     easy = {
-        name = "easy",
-        recycling_efficiency = 1, max_coins = 0,
-        display_name_key = "dungeon_difficulty_easy",
         max_moves = nil,
         time_limit = 10 * 60 * 60,
-        reward_multiplier = 1.0,
         puzzle_ids = {1, 2, 3, 4, 5}
     },
     normal = {
-        name = "normal",
-        recycling_efficiency = 1, max_coins = 0,
-        display_name_key = "dungeon_difficulty_normal",
         max_moves = nil,
         time_limit = 15 * 60 * 60,
-        reward_multiplier = 1.0,
         puzzle_ids = {6, 7, 8, 9, 10}
     },
     hard = {
-        name = "hard",
-        recycling_efficiency = 1, max_coins = 0,
-        display_name_key = "dungeon_difficulty_hard",
         max_moves = 150,
         time_limit = 20 * 60 * 60,
-        reward_multiplier = 1.0,
         puzzle_ids = {11, 12, 13, 14, 15}
     }
-}
+}, {
+    reward_multiplier = 1.0,
+})
 
 --==============================================================================
 -- GUI 元素名常量（前缀 dungeon_module_ 防冲突）

@@ -1258,6 +1258,38 @@ end
 -- 注册接口
 --==============================================================================
 
+-- 统一拼接四个本地化键。注册仍在各玩法文件末尾，顺序由 dungeon.lua 决定。
+function Public.new_module(id, icon)
+    local prefix = 'amap.instance_' .. id .. '_'
+    return {
+        type = id,
+        display_name_key = prefix .. 'name',
+        description_key = prefix .. 'desc',
+        gameplay_desc_key = prefix .. 'gameplay',
+        victory_condition_key = prefix .. 'victory',
+        icon = icon
+    }
+end
+
+-- 常规三档共用标量。数组和其他可变数据留在各自档内，避免难度间共享状态。
+-- 挖币的回收率和上限、休息室的永久档由各自玩法单独定义。
+function Public.standard_difficulties(levels, shared)
+    for _, name in ipairs({'easy', 'normal', 'hard'}) do
+        local row = levels[name]
+        row.name = name
+        row.recycling_efficiency = 1
+        row.max_coins = 0
+        row.display_name_key = 'dungeon_difficulty_' .. name
+        if shared then
+            for field, value in pairs(shared) do
+                assert(type(value) ~= 'table' and row[field] == nil, field)
+                row[field] = value
+            end
+        end
+    end
+    return levels
+end
+
 -- 注册玩法模块
 -- def 必须包含：
 --   type (string): 玩法类型唯一标识，如 'coin_mine'

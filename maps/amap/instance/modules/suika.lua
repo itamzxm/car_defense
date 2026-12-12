@@ -33,59 +33,29 @@ local Instance = require 'maps.amap.instance.instance'
 local Token = require 'utils.token'
 local Task = require 'utils.task'
 
-local M = {}
-
---==============================================================================
--- 元数据
---==============================================================================
-
-M.type = 'suika'
-M.display_name_key = 'amap.instance_suika_name'
-M.description_key = 'amap.instance_suika_desc'
-M.gameplay_desc_key = 'amap.instance_suika_gameplay'
-M.victory_condition_key = 'amap.instance_suika_victory'
-M.icon = 'item/water-barrel'  -- 水桶近似「水果」
+local M = Instance.new_module('suika', 'item/water-barrel')
 M.time_limit_default = 12 * 60 * 60
 
 --==============================================================================
 -- 难度设置
 --==============================================================================
 
-M.difficulty_settings = {
+M.difficulty_settings = Instance.standard_difficulties({
     easy = {
-        name = "easy",
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = "dungeon_difficulty_easy",
-        cols = 8,                        -- 8 列（全难度统一）
-        rows = 12,                       -- 12 行（全难度统一）
         target = 8,                      -- 哈密瓜
-        time_limit = 10 * 60 * 60,       -- 10 分钟（全难度统一）
-        reward_multiplier = 1.0          -- 奖励系数（全难度统一）
     },
     normal = {
-        name = "normal",
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = "dungeon_difficulty_normal",
-        cols = 8,
-        rows = 12,
         target = 10,                     -- 西瓜
-        time_limit = 10 * 60 * 60,
-        reward_multiplier = 1.0
     },
     hard = {
-        name = "hard",
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = "dungeon_difficulty_hard",
-        cols = 8,
-        rows = 12,
         target = 11,                     -- 双西瓜
-        time_limit = 10 * 60 * 60,
-        reward_multiplier = 1.0
     }
-}
+}, {
+    cols = 8,  -- 8 列（全难度统一）
+    rows = 12,  -- 12 行（全难度统一）
+    time_limit = 10 * 60 * 60,
+    reward_multiplier = 1.0,
+})
 
 --==============================================================================
 -- GUI 元素名常量

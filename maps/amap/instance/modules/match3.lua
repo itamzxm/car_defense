@@ -33,59 +33,29 @@ local Instance = require 'maps.amap.instance.instance'
 local Token = require 'utils.token'
 local Task = require 'utils.task'
 
-local M = {}
-
---==============================================================================
--- 元数据
---==============================================================================
-
-M.type = 'match3'
-M.display_name_key = 'amap.instance_match3_name'
-M.description_key = 'amap.instance_match3_desc'
-M.gameplay_desc_key = 'amap.instance_match3_gameplay'
-M.victory_condition_key = 'amap.instance_match3_victory'
-M.icon = 'item/electronic-circuit'  -- 网格状
+local M = Instance.new_module('match3', 'item/electronic-circuit')
 M.time_limit_default = 10 * 60 * 60
 
 --==============================================================================
 -- 难度设置
 --==============================================================================
 
-M.difficulty_settings = {
+M.difficulty_settings = Instance.standard_difficulties({
     easy = {
-        name = "easy",
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = "dungeon_difficulty_easy",
-        size = 8,
-        colors = 6,                      -- 6 色（全难度统一）
         target = 1000,                   -- 1000 分
-        time_limit = 10 * 60 * 60,       -- 10 分钟（全难度统一）
-        reward_multiplier = 1.0          -- 奖励系数（全难度统一）
     },
     normal = {
-        name = "normal",
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = "dungeon_difficulty_normal",
-        size = 8,
-        colors = 6,
         target = 2500,
-        time_limit = 10 * 60 * 60,
-        reward_multiplier = 1.0
     },
     hard = {
-        name = "hard",
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = "dungeon_difficulty_hard",
-        size = 8,
-        colors = 6,
         target = 5000,
-        time_limit = 10 * 60 * 60,
-        reward_multiplier = 1.0
     }
-}
+}, {
+    size = 8,
+    colors = 6,  -- 6 色（全难度统一）
+    time_limit = 10 * 60 * 60,
+    reward_multiplier = 1.0,
+})
 
 --==============================================================================
 -- GUI 元素名常量

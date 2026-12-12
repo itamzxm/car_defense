@@ -32,18 +32,7 @@ local Instance = require 'maps.amap.instance.instance'
 local Token = require 'utils.token'
 local Task = require 'utils.task'
 
-local M = {}
-
---==============================================================================
--- 元数据
---==============================================================================
-
-M.type = 'merge2048'
-M.display_name_key = 'amap.instance_merge2048_name'
-M.description_key = 'amap.instance_merge2048_desc'
-M.gameplay_desc_key = 'amap.instance_merge2048_gameplay'
-M.victory_condition_key = 'amap.instance_merge2048_victory'
-M.icon = 'item/electronic-circuit'  -- 电路板图标（网格状，与数字面板呼应）
+local M = Instance.new_module('merge2048', 'item/electronic-circuit')
 
 -- 三档统一时间：20 分钟（tick）
 local TIME_LIMIT = 20 * 60 * 60
@@ -54,35 +43,20 @@ M.time_limit_default = TIME_LIMIT
 -- 仅目标瓦片不同；时间统一 20 分钟；奖励系数固定 1.0（不再做其他难度区分）
 --==============================================================================
 
-M.difficulty_settings = {
+M.difficulty_settings = Instance.standard_difficulties({
     easy = {
-        name = "easy",
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = "dungeon_difficulty_easy",
         target = 512,
-        reward_multiplier = 1.0,
-        time_limit = TIME_LIMIT,
     },
     normal = {
-        name = "normal",
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = "dungeon_difficulty_normal",
         target = 1024,
-        reward_multiplier = 1.0,
-        time_limit = TIME_LIMIT,
     },
     hard = {
-        name = "hard",
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = "dungeon_difficulty_hard",
         target = 2048,
-        reward_multiplier = 1.0,
-        time_limit = TIME_LIMIT,
     },
-}
+}, {
+    reward_multiplier = 1.0,
+    time_limit = TIME_LIMIT,
+})
 
 --==============================================================================
 -- GUI 元素名常量（前缀 dungeon_module_ 防冲突，符合框架约定）

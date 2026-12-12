@@ -33,56 +33,32 @@
 
 local Instance = require 'maps.amap.instance.instance'
 
-local M = {}
-
---==============================================================================
--- 元数据
---==============================================================================
-
-M.type = 'gold_digger'
-M.display_name_key = 'amap.instance_gold_digger_name'
-M.description_key = 'amap.instance_gold_digger_desc'
-M.gameplay_desc_key = 'amap.instance_gold_digger_gameplay'
-M.victory_condition_key = 'amap.instance_gold_digger_victory'
-M.icon = 'item/coin'
+local M = Instance.new_module('gold_digger', 'item/coin')
 M.time_limit_default = 5 * 60 * 60  -- 5 分钟
 
 --==============================================================================
 -- 难度
 --==============================================================================
 
-M.difficulty_settings = {
+M.difficulty_settings = Instance.standard_difficulties({
     easy = {
-        name = 'easy',
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = 'dungeon_difficulty_easy',
         arena_half = 22,            -- 44x44（原 15 → 22，扩大 1.5x）
         rock_count = 300,           -- 大量密集岩石
         fake_count = 3,             -- 3 个假宝藏
-        time_limit = 5 * 60 * 60
     },
     normal = {
-        name = 'normal',
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = 'dungeon_difficulty_normal',
         arena_half = 24,            -- 48x48
         rock_count = 420,
         fake_count = 5,
-        time_limit = 5 * 60 * 60
     },
     hard = {
-        name = 'hard',
-        recycling_efficiency = 1,
-        max_coins = 0,
-        display_name_key = 'dungeon_difficulty_hard',
         arena_half = 26,            -- 52x52
         rock_count = 550,
         fake_count = 7,
-        time_limit = 5 * 60 * 60
     }
-}
+}, {
+    time_limit = 5 * 60 * 60,
+})
 
 --==============================================================================
 -- 常量
