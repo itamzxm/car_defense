@@ -33,8 +33,12 @@ local function attempt_regroup_and_restart(surface, search_position, target_posi
 
     local candidates = {}
     for _, unit in pairs(nearby) do
-        if unit.valid and (not unit.unit_group or not unit.unit_group.valid) then
-            candidates[#candidates + 1] = unit
+        local commandable = unit.valid and unit.commandable
+        if commandable and commandable.valid then
+            local parent = commandable.parent_group
+            if not parent or not parent.valid then
+                candidates[#candidates + 1] = unit
+            end
         end
     end
     if #candidates == 0 then return end
@@ -208,6 +212,12 @@ function Missions.on_ai_command_completed(event)
     local enemy = this.enemy_missions[unit_number]
     if not allied and not enemy then return end
     local group = event.unit_group
+    -- 原生完成事件只提供编号。仅明确成功且没有分心的主命令可以直接销账。
+    if group == nil and result == defines.behavior_result.success and event.was_distracted == false then
+        if allied then this.allied_missions[unit_number] = nil end
+        if enemy then this.enemy_missions[unit_number] = nil end
+        return
+    end
     if not (group and group.valid) then return end
     local search_pos = group.position
     complete(this, 'allied_missions', unit_number, group, search_pos, allied, result, 'player')
