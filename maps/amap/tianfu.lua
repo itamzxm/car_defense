@@ -602,7 +602,50 @@ local function on_tick()
         Schedule.clean(this, current_tick)
     end
 
-    if current_tick % 3 == 0 then Runtime.rotate(this, choise_skill) end
+    if current_tick % 3 ~= 0 then return end
+
+    -- 保留全量名单顺序。若在线玩家都排在前面，找到轮转目标就停。
+    local cursor = this.batch_player_index
+    local first, selected, checked
+    local count = 0
+    local players = game.players
+    for _, player in pairs(players) do
+        if player.valid and player.connected and player.force.name == 'player' then
+            count = count + 1
+            if count == cursor then
+                selected = player
+                break
+            end
+            first = first or player
+        elseif not checked then
+            checked = true
+            local online = game.connected_players
+            if count == #online then break end
+            if #players - #online > #online then
+                local complete = Runtime.completed_count(online, this.choise_skill)
+                if complete then
+                    count = complete
+                    first = nil
+                    break
+                end
+            end
+        end
+    end
+
+    if count == 0 then
+        this.batch_player_index = 1
+        return
+    end
+    if cursor > count then
+        this.batch_player_index = 1
+        selected = first
+    end
+    if selected and not this.choise_skill[selected.name] then
+        -- 先置位，避免构建失败后反复重建。
+        this.choise_skill[selected.name] = true
+        choise_skill(selected)
+    end
+    this.batch_player_index = this.batch_player_index + 1
 end
 
 -- 每 600 tick 以全量名单顺序取快照，共用本轮的世界间隔和只读表引用。

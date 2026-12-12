@@ -106,54 +106,16 @@ function Runtime.execute(pending, tick, effects)
     end
 end
 
--- 只有需要发选择框时才涉及顺序。在线名单与全量名单的顺序可能不同。
-local function rotation_target(state, cursor)
-    local online = game.connected_players
-    local count = #online
-    if count == 0 then return nil, 0 end
-
-    local players = game.players
-    -- 历史离线数超过在线数时，先检查能否直接按人数推进游标。
-    if #players - count > count then
-        local ready = 0
-        for _, player in pairs(online) do
-            if player.valid and player.force.name == 'player' then
-                if not state.choise_skill[player.name] then
-                    ready = nil
-                    break
-                end
-                ready = ready + 1
-            end
-        end
-        if ready then return nil, ready end
-    end
-
-    local first, total = nil, 0
-    for _, player in pairs(players) do
-        if player.valid and player.connected and player.force.name == 'player' then
-            total = total + 1
-            first = first or player
-            if total == cursor then return player, total end
+-- 遇到离线或副本记录时才考虑走在线名单。已处理完时只需要人数，无须按它的顺序选择玩家。
+function Runtime.completed_count(online, chosen)
+    local count = 0
+    for _, player in pairs(online) do
+        if player.valid and player.force.name == 'player' then
+            if not chosen[player.name] then return nil end
+            count = count + 1
         end
     end
-    if cursor > total then return first, total end
-    return nil, total
-end
-
-function Runtime.rotate(state, choose)
-    local cursor = state.batch_player_index
-    local player, count = rotation_target(state, cursor)
-    if count == 0 then
-        state.batch_player_index = 1
-        return
-    end
-    if cursor > count then state.batch_player_index = 1 end
-    if player and not state.choise_skill[player.name] then
-        -- 先置位，选择框构造失败时不让后续轮转反复重建。
-        state.choise_skill[player.name] = true
-        choose(player)
-    end
-    state.batch_player_index = state.batch_player_index + 1
+    return count
 end
 
 return Runtime
