@@ -5619,17 +5619,106 @@ local function inventory_index(contents, player)
     return index
 end
 
-local function transfer_stack(source, target, name, quality, count)
-    if count > 0 then
-        local spec = {name = name, count = count, quality = quality}
-        if target.can_insert(spec) then
-            local removed = source.remove(spec)
-            if removed > 0 then
-                return target.insert({name = name, count = removed, quality = quality})
+-- 只在实际搬运时按格建索引，两个库存各至多一次。格子随搬运变化，使用前复核。
+-- 每个名称/品质本轮只处理一次，新收到的物品不会被反向搬走。
+local function stack_slots(indexes, inventory, name, quality)
+    local index = indexes[inventory]
+    if not index then
+        index = {}
+        indexes[inventory] = index
+        for i = 1, #inventory do
+            local stack = inventory[i]
+            if stack.valid_for_read then
+                local item, tier = stack.name, stack.quality.name
+                local by_quality = index[item] or {}
+                index[item] = by_quality
+                local slots = by_quality[tier] or {}
+                by_quality[tier] = slots
+                slots[#slots + 1] = i
             end
         end
     end
-    return 0
+    return index[name] and index[name][quality]
+end
+
+local function matches(stack, name, quality)
+    return stack.valid_for_read and stack.name == name and stack.quality.name == quality
+end
+
+-- 已使用工具和弹匣的剩余用量可能被引擎合并，件数也会变化。
+-- 这些栈及其他携带独立状态的物品只向可用空格转移，保留原始状态。
+local function needs_own_slot(stack, quality)
+    return stack.health ~= 1 or stack.spoil_tick ~= 0
+        or stack.is_item_with_tags or stack.is_item_with_entity_data
+        or (stack.is_tool and stack.durability ~= stack.prototype.get_durability(quality))
+        or (stack.is_ammo and stack.ammo ~= stack.prototype.magazine_size)
+end
+
+-- 按格 transfer_stack 返回 false 仍可能已接收一部分，按目标增量结算。
+-- 来源清空后不能再读 count，也不能用名称和数量重建真实物品。
+local function move_into_slot(source, target, amount)
+    local before = target.valid_for_read and target.count or 0
+    target.transfer_stack(source, amount)
+    return (target.valid_for_read and target.count or 0) - before
+end
+
+local function move_limited(stack, target, slots, item, amount)
+    -- find_empty_stack 可能返回限制栏后的格子，直接按格移栈会绕过栏杆。
+    local last = target.supports_bar() and target.get_bar() - 1 or #target
+    local moved = 0
+    if slots then
+        -- 同一物品的后续源栈不再从头检查已满或不兼容的格子。
+        for k = slots.first or 1, #slots do
+            local i = slots[k]
+            if i <= last then
+                local slot = target[i]
+                if matches(slot, item.name, item.quality) and not needs_own_slot(slot, item.quality) then
+                    moved = moved + move_into_slot(stack, slot, amount - moved)
+                    if moved >= amount then return moved end
+                end
+            end
+            slots.first = k + 1
+        end
+    end
+
+    local empty, i = target.find_empty_stack(item)
+    if empty and i <= last then
+        local accepted = move_into_slot(stack, empty, amount - moved)
+        if slots and accepted > 0 then slots[#slots + 1] = i end
+        moved = moved + accepted
+    end
+    return moved
+end
+
+local function transfer_stack(indexes, source, target, name, quality, count, available)
+    if count <= 0 then return 0 end
+    local sources = stack_slots(indexes, source, name, quality)
+    if not sources then return 0 end
+
+    local moved = 0
+    local destinations, item
+    for _, i in ipairs(sources) do
+        local stack = source[i]
+        if matches(stack, name, quality) then
+            local remaining = count - moved
+            local separate = needs_own_slot(stack, quality)
+            if not separate and count == available and stack.count <= remaining
+                and not stack.is_tool and not stack.is_ammo then
+                -- 普通物品整批交由库存处理，目标只能接收一部分时余量自动留在源格。
+                moved = moved + target.transfer_from_stack(stack)
+            else
+                item = item or {name = name, quality = quality}
+                if not separate and not destinations then
+                    destinations = stack_slots(indexes, target, name, quality) or {}
+                end
+                local limit = math.min(remaining, stack.count)
+                local slots = not separate and destinations
+                moved = moved + move_limited(stack, target, slots, item, limit)
+            end
+            if moved >= count then break end
+        end
+    end
+    return moved
 end
 
 function Public.beibaozhengli(player, q_idx)
@@ -5650,6 +5739,7 @@ function Public.beibaozhengli(player, q_idx)
     local low_space = slots == 0 or free / slots < 0.1
     local held = inventory_index(backpack, player)
     local processed = {}
+    local indexes = {}
     local transferred = 0
 
     local function process(entry, in_tank)
@@ -5663,17 +5753,17 @@ function Public.beibaozhengli(player, q_idx)
         local stock = held[name] and held[name][quality]
         local available = stock and stock.available or 0
         if science_packs[name] then
-            transferred = transferred + transfer_stack(main_inv, tank_inv, name, quality, available)
+            transferred = transferred + transfer_stack(indexes, main_inv, tank_inv, name, quality, available, available)
             return
         end
         local target = proto.stack_size * 2
         local total = stock and stock.total or 0
         if total > target and low_space then
             local count = math.min(total - target, available)
-            transferred = transferred + transfer_stack(main_inv, tank_inv, name, quality, count)
+            transferred = transferred + transfer_stack(indexes, main_inv, tank_inv, name, quality, count, available)
         elseif total < target then
             local count = math.min(target - total, in_tank)
-            transferred = transferred + transfer_stack(tank_inv, main_inv, name, quality, count)
+            transferred = transferred + transfer_stack(indexes, tank_inv, main_inv, name, quality, count, in_tank)
         end
     end
 
