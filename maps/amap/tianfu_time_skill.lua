@@ -121,8 +121,8 @@ local T3B_AMMO_SET = {
     ['firearm-magazine'] = true,
     ['piercing-rounds-magazine'] = true,
     ['uranium-rounds-magazine'] = true,
-    ['shotgun-shells'] = true,
-    ['piercing-shotgun-shells'] = true,
+    ['shotgun-shell'] = true,
+    ['piercing-shotgun-shell'] = true,
     ['rocket'] = true,
     ['explosive-rocket'] = true,
     ['atomic-bomb'] = true,
@@ -135,24 +135,36 @@ local T3B_AMMO_SET = {
     ['destroyer-capsule'] = true,
 }
 
-local function share_ammo(player, item_name, inserted)
+local function supply_eligible(player, dungeons)
+    if not player.valid or not player.connected or player.force.name ~= 'player' then return false end
+    local dungeon = dungeons and dungeons[player.index]
+    if dungeon and dungeon.active then return false end
+    local character = player.character
+    return character and character.valid
+end
+
+-- 只有发起人需要启用战地补给。第一位合格队友决定本次是否双份，所有人共用同一结果。
+local function share_ammo(player, item_name, inserted, quality)
     local main = WPT.get()
     local enabled = main.tianfu_enabled[player.index]
     if not enabled or enabled.zhandibuju ~= true then return end
-    local owners = main.skill_owners and main.skill_owners.zhandibuju
-    if not owners then return end
+    local dungeons = main.dungeons
+    if not supply_eligible(player, dungeons) then return end
 
-    local q = (main.skill[player.name] or {}).zhandibuju or 1
-    local count = inserted
-    if q > 1 and math.random() <= 0.2 * (q - 1) then count = count * 2 end
-    for index in pairs(owners) do
-        local mate = game.players[index]
-        if mate and mate.valid and mate.connected and mate.force.name == 'player'
-            and mate.index ~= player.index and mate.surface == player.surface then
-            local pos, origin = mate.physical_position, player.physical_position
+    local surface = player.physical_surface
+    local origin = player.physical_position
+    local count
+    for _, mate in pairs(game.connected_players) do
+        if supply_eligible(mate, dungeons) and mate.index ~= player.index and mate.physical_surface == surface then
+            local pos = mate.physical_position
             local dx, dy = pos.x - origin.x, pos.y - origin.y
-            if math.sqrt(dx * dx + dy * dy) <= 20 then
-                mate.insert({name = item_name, count = count})
+            if dx * dx + dy * dy <= 20 * 20 then
+                if not count then
+                    local q = (main.skill[player.name] or {}).zhandibuju or 1
+                    count = inserted
+                    if q > 1 and math.random() <= 0.2 * (q - 1) then count = count * 2 end
+                end
+                mate.insert({name = item_name, count = count, quality = quality})
             end
         end
     end
@@ -160,9 +172,10 @@ end
 
 -- 周期库传入品质名。只把实际装入量用于分享。
 local function insert_item_to_player(player, item_name, count, quality)
-    local inserted = Effects.insert_item(functions, player, item_name, count, quality or 'normal')
+    quality = quality or 'normal'
+    local inserted = Effects.insert_item(functions, player, item_name, count, quality)
     if inserted > 0 and T3B_AMMO_SET[item_name] then
-        share_ammo(player, item_name, inserted)
+        share_ammo(player, item_name, inserted, quality)
     end
     return inserted > 0
 end
