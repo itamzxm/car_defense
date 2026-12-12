@@ -128,9 +128,15 @@ Public.get_data = get_data
 -- 判断 surface 是否为副本 surface
 -- 格式：dungeon_<digits>（一对一）或休息室 lounge_<unit_number>（多玩家共享）
 -- 供主世界模块做反向隔离使用（副本 surface 上的虫子死亡不触发主世界亡语刷怪等）
+local DUNGEON_INITIAL, LOUNGE_INITIAL = string.byte('d'), string.byte('l')
 local function is_dungeon_surface(surface_name)
     if type(surface_name) ~= 'string' then return false end
-    return string.find(surface_name, "^(dungeon_|lounge_)%d+$") ~= nil
+    -- Lua 模式没有 | 分支。普通地表先按首字节排除，最多匹配一次完整名称。
+    local initial = string.byte(surface_name)
+    if initial == DUNGEON_INITIAL then
+        return string.find(surface_name, '^dungeon_%d+$') ~= nil
+    end
+    return initial == LOUNGE_INITIAL and string.find(surface_name, '^lounge_%d+$') ~= nil
 end
 
 Public.is_dungeon_surface = is_dungeon_surface
@@ -1844,8 +1850,10 @@ end
 -- 先锁定原接收顺序，派发时再读当前副本。前一个钩子可能让后一个玩家离场。
 local function dispatch_surface(surface_name, hook_name, event)
     if not is_dungeon_surface(surface_name) then return end
+    local dungeons = WPT.get().dungeons
+    if not dungeons then return end
     local recipients = {}
-    for index, data in pairs(WPT.get().dungeons) do
+    for index, data in pairs(dungeons) do
         if data.active and data.surface_name == surface_name then
             recipients[#recipients + 1] = index
         end
