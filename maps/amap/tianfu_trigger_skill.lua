@@ -25,6 +25,8 @@ local EntityCache = require 'maps.amap.entity_cache'
 local P = require 'player_modifiers'
 local tianfu_time_skill = require 'maps.amap.tianfu_time_skill'
 local functions = require 'maps.amap.functions'
+local Runtime = require 'maps.amap.tianfu_runtime'
+local Effects = require 'maps.amap.tianfu_effects'
 
 local Public = {}
 
@@ -60,106 +62,30 @@ local function insert_item_to_player(player, item_name, count, q_idx)
     local inserted = target_character.insert({name = item_name, count = count})
     return inserted > 0
 end
-    local function create_damage_floating_text(target_entity, damage_amount, damage_type, player, q_idx)
-    
-    -- 根据伤害类型选择颜色
-    local color = {r = 1, g = 0.5, b = 0} -- 橙色
 
-    
-    -- 在目标位置上方显示伤害数值
-    local text_position = {
-        x = target_entity.position.x,
-        y = target_entity.position.y - 1.5
-    }
-    
-    -- 创建漂浮文本
-    player.create_local_flying_text({
-        text = tostring(math.floor(damage_amount)),
-        position = text_position,
-        color = color,
-        time_to_live = 60, -- 1秒
-        speed = 1.5
-    })
-end
-
-local function deal_damage_with_floating_text(target_entity, player, damage_amount, damage_type, q_idx)
-    if type(damage_amount) ~= 'number' or damage_amount <= 0 then
-        return false
-    end     
-    local this=WPT.get()
-    local damage_multiplier = this.damage_multiplier or 1
-    local final_damage = math.floor(damage_amount * damage_multiplier)
-    damage_type = damage_type or 'explosion'
-    create_damage_floating_text(target_entity, final_damage, damage_type, player)
-    target_entity.damage(final_damage, 'player', damage_type, player.character)
- 
-    return true
-end
-    
-local function upgrade_spell(player, object_entityName, print_name, up, q_idx)
-    return RPG_spee.spells.upgrade_spell(player, object_entityName, up)
-end
+local deal_damage_with_floating_text = Effects.direct(WPT, true)
 -- 触发技能表
 -- 技能名→实现 的映射表在纯数据模块 tianfu_trigger_skills_data（增删技能清单去那边改，本文件只做实现与转出口）。
 local trigger_skills = require 'maps.amap.tianfu_trigger_skills_data'.trigger_skills
 
 local grant_kill_coin
 
-
--- 辅助函数
+-- 保留连锁反应的注册位置。原回调和首轮使用同一套衰减与二段上限。
+local splash_damage
 local liansuofanying_chain_token
--- 溅射公共实现：半径内按距离衰减伤害（走 EntityCache 缓存搜索、上限 15 目标）；
--- 学了「连锁反应」→ 击杀时 10 tick 后二段溅射（≤2 层，威力 ×0.5×品质系数），链式投递靠 liansuofanying_chain_token。
-local function splash_damage(surface, position, final_damage_amount, radius, no_firend_damage, player, q_idx, chain_depth)
-    local create = surface.create_entity
-    local damage = final_damage_amount
-
-    local this_lsfy = TPT.get()
-    local owners_lsfy = this_lsfy.skill_owners and this_lsfy.skill_owners['liansuofanying']
-    local chain_enabled = owners_lsfy and owners_lsfy[player.index] and true or false
-    local base_depth = chain_depth or 1
-
-    -- 使用圆形区域搜索，比矩形搜索更高效
-    for _, e in pairs(EntityCache.find_entities_cached(surface, {
-        position = position,
-        radius = radius,
-        type = goal,
-        limit = 15
-    })) do
-        if e.valid and e.health and damage > 0 then
-            local distance_from_center = ((e.position.x - position.x) ^ 2 + (e.position.y - position.y) ^ 2)
-            local damage_distance_modifier = 1 - distance_from_center / radius/radius
-
-            -- 简化逻辑：如果 no_firend_damage 为 true，只伤害非玩家单位；否则伤害所有单位
-            if (not no_firend_damage) or (no_firend_damage and e.force.name ~= 'player') then
-                local target_position = e.position
-                deal_damage_with_floating_text(e, player, damage * damage_distance_modifier, 'explosion')
-                if chain_enabled and base_depth < 2 and (not e.valid or (e.health and e.health <= 0)) then
-                    local main_table = WPT.get()
-                    local learned = main_table.tianfu_enabled[player.index]
-                    if learned and learned.liansuofanying == true then
-                        local q = ((main_table.skill[player.name] or {}).liansuofanying) or 1
-                        Task.set_timeout_in_ticks(10, liansuofanying_chain_token, {
-                            surface = surface,
-                            position = target_position,
-                            damage = damage * damage_distance_modifier * 0.5 * COEFF_LOW[q],
-                            no_friendly = no_firend_damage,
-                            player = player,
-                            depth = base_depth + 1
-                        })
-                    end
-                end
-            end
-        end
-    end
-end
-
 liansuofanying_chain_token = Token.register(function(data)
     if data.depth > 2 then
         return
     end
     splash_damage(data.surface, data.position, data.damage, 3, data.no_friendly, data.player, 1, data.depth)
 end)
+splash_damage = Effects.splash(EntityCache, goal, deal_damage_with_floating_text, {
+    TPT = TPT,
+    WPT = WPT,
+    Task = Task,
+    token = liansuofanying_chain_token,
+    coefficients = COEFF_LOW
+})
 
 -- Token 函数
 local kill_forces = Token.register(function(data)
@@ -223,44 +149,7 @@ local teleport_before = Token.register(function(data)
     new_print(data.player, { 'tianfu.willdie_again' })
 end)
 
--- 检查冷却时间函数
-local function check_tick(player, skill, die, q_idx)
-    local player_index = player.index
-    
-    if player.afk_time > 36000 then
-        return false
-    end
-    
-    local character = player.character
-    if die or (character and character.valid) then
-        
-        local skill_data = trigger_skills[skill]
-        local nap = skill_data and skill_data.time or 60
-        if nap == 0 then
-            nap = 1
-        end
-        
-        local this = TPT.get()
-        local cooldowns = this.skill_cooldowns
-        
-        if not cooldowns[player_index] then
-            cooldowns[player_index] = {}
-        end
-        
-        local player_cooldowns = cooldowns[player_index]
-        local current_tick = game.tick
-        local last_tick = player_cooldowns[skill]
-        
-        if not last_tick or current_tick - last_tick >= nap then
-            player_cooldowns[skill] = current_tick
-            return true
-        end
-        
-        return false
-    end
-    
-    return false
-end
+local check_tick = Runtime.trigger_gate(TPT, trigger_skills)
 
 -- 技能函数定义开始
 
@@ -1400,7 +1289,7 @@ local function shandianwulianbian(player, q_idx)
     
     -- 检查魔力值是否大于800且为最高属性
     if magicka > 800 and magicka > strength and magicka > vitality and magicka > dexterity then
-        local times = upgrade_spell(player, "lightning_chain", { 'spells.lightning_chain' }, true)
+        local times = RPG_spee.spells.upgrade_spell(player, "lightning_chain", true)
         -- 计算施法次数：每300点魔力多施法一次，最高5次
         local cast_times = math.min(math.floor(magicka / 300), 5)+1
         if cast_times > 4 then
@@ -1485,7 +1374,7 @@ local function shui_hu_fu(player, event_data, q_idx)
                 }
                 
                 -- 创建水龙弹效果
-                local times = upgrade_spell(player, "shui_long_dan", {'spells.shui_long_dan'}, false)
+                local times = RPG_spee.spells.upgrade_spell(player, "shui_long_dan", false)
                 
                 -- 创建水柱路径
                 local water_path = surface.create_entity({

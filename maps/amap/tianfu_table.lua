@@ -1,6 +1,7 @@
 local Global = require 'utils.global'
 local Event = require 'utils.event'
 local TimeSkillData = require 'maps.amap.tianfu_time_skills_data'
+local Schedule = require 'maps.amap.tianfu_schedule'
 local this = {}
 
 local Public = {}
@@ -94,41 +95,12 @@ end
 --   this.player_time_skills[玩家名][id]  周期天赋在册标记——桶调度续链与调用的前置条件
 --   this.skill_owners[id][索引]          事件倒排索引——触发/被动 handler 的遍历入口
 function Public.grant_execution_indexes(player, skill_name)
-    if TimeSkillData.time_skills[skill_name] then
-        if not this.player_time_skills[player.name] then
-            this.player_time_skills[player.name] = {}
-        end
-        this.player_time_skills[player.name][skill_name] = true
-        -- 学习/授予后下一 tick 立即首触发，之后由 on_tick 桶调度按冷却续链
-        local next_tick = game.tick + 1
-        local next_bucket = this.due_buckets[next_tick]
-        if not next_bucket then
-            next_bucket = {}
-            this.due_buckets[next_tick] = next_bucket
-        end
-        local next_player_skills = next_bucket[player.index]
-        if not next_player_skills then
-            next_player_skills = {}
-            next_bucket[player.index] = next_player_skills
-        end
-        next_player_skills[#next_player_skills + 1] = skill_name
-    end
-    if not this.skill_owners[skill_name] then
-        this.skill_owners[skill_name] = {}
-    end
-    this.skill_owners[skill_name][player.index] = true
+    Schedule.grant(this, player, skill_name, TimeSkillData.time_skills)
 end
 
 -- 收回执行索引：撤销在册标记与事件倒排索引。
 function Public.revoke_execution_indexes(player, skill_name)
-    local named_skills = this.player_time_skills[player.name]
-    if named_skills then
-        named_skills[skill_name] = nil
-    end
-    local owners = this.skill_owners[skill_name]
-    if owners then
-        owners[player.index] = nil
-    end
+    Schedule.revoke(this, player, skill_name)
 end
 
 return Public

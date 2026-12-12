@@ -1,0 +1,117 @@
+-- 天赋命中效果。只绑定依赖与原模块的 Token 编号，不在这里注册回调或持有存档。
+local Effects = {}
+local color = {r = 1, g = 0.5, b = 0}
+local ailunisi = {1.5, 2, 2.5, 3, 3.5}
+
+local function hit(target, player, amount, kind)
+    local position = target.position
+    player.create_local_flying_text({
+        text = tostring(math.floor(amount)),
+        position = {x = position.x, y = position.y - 1.5},
+        color = color,
+        time_to_live = 60,
+        speed = 1.5
+    })
+    target.damage(amount, 'player', kind, player.character)
+end
+
+-- 圣光重击保留小数。触发库先向下取整。飘字两者都只显示整数。
+function Effects.direct(WPT, round_down)
+    return function(target, player, amount, kind)
+        if type(amount) ~= 'number' or amount <= 0 then return false end
+        local damage = amount * (WPT.get().damage_multiplier or 1)
+        if round_down then damage = math.floor(damage) end
+        hit(target, player, damage, kind or 'explosion')
+        return true
+    end
+end
+
+-- 周期库先取整再算艾露尼斯。伤害可触发事件，回响必须在伤害之后重读启用位和鱼数。
+function Effects.periodic(WPT, quality, Task, echo_token, coefficients)
+    return function(target, player, amount, kind, _, echo)
+        if type(amount) ~= 'number' or amount <= 0 then return false end
+        local main = WPT.get()
+        local damage = math.floor(amount * (main.damage_multiplier or 1))
+        local enabled = main.tianfu_enabled[player.index]
+        if enabled and enabled.ailunisi == true then
+            local q = quality.idx(player, 'ailunisi') or 1
+            if player.get_item_count('raw-fish') >= 3 then
+                player.remove_item({name = 'raw-fish', count = 3})
+                damage = damage * ailunisi[q]
+            end
+        end
+        kind = kind or 'explosion'
+        hit(target, player, damage, kind)
+        if not echo then
+            enabled = main.tianfu_enabled[player.index]
+            if enabled and enabled.huixiang == true then
+                local q = quality.idx(player, 'huixiang') or 1
+                if player.get_item_count('raw-fish') >= 2 then
+                    player.remove_item({name = 'raw-fish', count = 2})
+                    Task.set_timeout_in_ticks(60, echo_token, {
+                        target = target,
+                        player = player,
+                        damage = damage * 0.3 * coefficients[q],
+                        damage_type = kind
+                    })
+                end
+            end
+        end
+        return true
+    end
+end
+
+local function chain_kill(chain, surface, position, amount, friendly, player, depth)
+    local main = chain.WPT.get()
+    local enabled = main.tianfu_enabled[player.index]
+    if enabled and enabled.liansuofanying == true then
+        local q = (main.skill[player.name] or {}).liansuofanying or 1
+        chain.Task.set_timeout_in_ticks(10, chain.token, {
+            surface = surface,
+            position = position,
+            damage = amount * 0.5 * chain.coefficients[q],
+            no_friendly = friendly,
+            player = player,
+            depth = depth + 1
+        })
+    end
+end
+
+-- 周期溅射先验角色。仅触发库传入连锁配置，持有者在整轮前读取，启用位在每次击杀后读取。
+function Effects.splash(cache, goal, deal_damage, chain)
+    return function(surface, position, damage, radius, no_friendly, player, _, chain_depth)
+        if not chain and (not player or not player.character or not player.character.valid) then
+            return
+        end
+        -- 保留原实现对失效 surface 的首次访问时机。
+        local _ = surface.create_entity
+        local chain_enabled
+        local depth = chain_depth or 1
+        if chain then
+            local state = chain.TPT.get()
+            local owners = state.skill_owners and state.skill_owners.liansuofanying
+            chain_enabled = owners and owners[player.index]
+        end
+        for _, entity in pairs(cache.find_entities_cached(surface, {
+            position = position,
+            radius = radius,
+            type = goal,
+            limit = 15
+        })) do
+            if entity.valid and entity.health and damage > 0 then
+                local target_position = entity.position
+                local distance = (target_position.x - position.x) ^ 2 + (target_position.y - position.y) ^ 2
+                local modifier = 1 - distance / radius / radius
+                if not no_friendly or entity.force.name ~= 'player' then
+                    local amount = damage * modifier
+                    deal_damage(entity, player, amount, 'explosion')
+                    if chain_enabled and depth < 2 and (not entity.valid or (entity.health and entity.health <= 0)) then
+                        chain_kill(chain, surface, target_position, amount, no_friendly, player, depth)
+                    end
+                end
+            end
+        end
+    end
+end
+
+return Effects

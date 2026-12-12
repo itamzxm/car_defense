@@ -19,6 +19,10 @@ local WPT = require 'maps.amap.table'
 local WD = require 'modules.wave_defense.table'
 local World = require 'maps.amap.world.framework'
 local TianfuQuality = require 'maps.amap.tianfu_quality'
+local Schedule = require 'maps.amap.tianfu_schedule'
+local Runtime = require 'maps.amap.tianfu_runtime'
+local Selection = require 'maps.amap.tianfu_selection'
+local Effects = require 'maps.amap.tianfu_effects'
 
 -- ===== 天赋刷新（5选1重抽）=====
 -- 首刷 TIANFU_REFRESH_BASE_COST 金币，本次选择期内每刷一次 +TIANFU_REFRESH_COST_STEP，
@@ -26,81 +30,16 @@ local TianfuQuality = require 'maps.amap.tianfu_quality'
 local TIANFU_REFRESH_BASE_COST = 10000
 local TIANFU_REFRESH_COST_STEP = 5000
 
--- ===== 天赋黑名单 =====
--- 黑名单中的天赋：①无法在天赋选择界面被选中；②不会在周期性天赋触发函数（on_tick）中生效。
-local tianfu_blacklist = {
-    ['tls'] = '通灵术',
-    ['hmds'] = '黑魔导师',
-    ['zhs'] = '黑暗召唤',
-    ['wlfs'] = '亡灵法师',
-    ['wanglingdajun'] = '秽土转生',
-    ['mdt'] = '魔盗团',
-    ['guanjia'] = '管家',
-    ['jiantazhe'] = '践踏者',
-    ['wuqidashi'] = '电磁专家',
-    ['zhiming'] = '会心一击'
-}
-local function is_tianfu_blacklisted(skill_name)
-    -- 只认文件顶部的静态黑名单。
-    return tianfu_blacklist[skill_name] ~= nil
-end
-
-
--- 检查玩家是否学习了特定天赋（用于触发天赋判断）
+-- 触发类必须显式启用。抽选时禁用过的卡也算已学习。
 function Public.is_learned(player, skill_id)
-    local main_table = WPT.get()
-    if not main_table.tianfu_enabled[player.index] then
-        main_table.tianfu_enabled[player.index] = {}
-    end
-    return main_table.tianfu_enabled[player.index][skill_id] == true
+    return Runtime.enabled_for(WPT.get(), player.index)[skill_id] == true
 end
 
--- 检查玩家是否学习过特定天赋（用于天赋选择判断，无论启用还是禁用）
 function Public.has_learned(player, skill_id)
-    local main_table = WPT.get()
-    if not main_table.tianfu_enabled[player.index] then
-        main_table.tianfu_enabled[player.index] = {}
-    end
-    return main_table.tianfu_enabled[player.index][skill_id] ~= nil
+    return Runtime.enabled_for(WPT.get(), player.index)[skill_id] ~= nil
 end
 
-
-    local function create_damage_floating_text(target_entity, damage_amount, damage_type, player)
-    
-    -- 根据伤害类型选择颜色
-    local color = {r = 1, g = 0.5, b = 0} -- 橙色
-
-    
-    -- 在目标位置上方显示伤害数值
-    local text_position = {
-        x = target_entity.position.x,
-        y = target_entity.position.y - 1.5
-    }
-    
-    -- 创建漂浮文本
-    player.create_local_flying_text({
-        text = tostring(math.floor(damage_amount)),
-        position = text_position,
-        color = color,
-        time_to_live = 60, -- 1秒
-        speed = 1.5
-    })
-end
-
-local function deal_damage_with_floating_text(target_entity, player, damage_amount, damage_type)
-    if type(damage_amount) ~= 'number' or damage_amount <= 0 then
-        return false
-    end     
-    local this=WPT.get()
-    local damage_multiplier = this.damage_multiplier or 1
-    local final_damage = damage_amount * damage_multiplier
-    damage_type = damage_type or 'explosion'
-    create_damage_floating_text(target_entity, final_damage, damage_type, player)
-    target_entity.damage(final_damage, 'player', damage_type, player.character)
- 
-    return true
-end
-
+local deal_damage_with_floating_text = Effects.direct(WPT, false)
 local function is_gui_visible(element)
     if not element or not element.valid then
         return false
@@ -130,6 +69,7 @@ end
 
 local time_skills = tianfu_time_skill.time_skills
 local trigger_skills = tianfu_trigger_skill.trigger_skills
+local renew = Schedule.bind(time_skills, rpgtable)
 
 -- 天赋复位：转投 TPT.reset_table() → 从 time/once/trigger 三张技能表重建 all_skill 与冷却基表 → 强关所有玩家的天赋选择框。
 function Public.reset_table()
@@ -280,7 +220,6 @@ end
         return
     end
 
-    local selected = {}
     -- 确保表已初始化后再访问
     if this and this.xuanze then
         if this.xuanze[player.index] == 1 then
@@ -309,185 +248,7 @@ end
     }
     frame.force_auto_center()
 
-    -- 获取玩家职业
-    local zhiye = main_table.zhiye[player.name]
-
-    -- 准备天赋选项列表
-    local skill_options = {}
-
-    -- 判断是否为第一次选择天赋
-    local is_first_selection = false
-    if not main_table.tianfu_count[player.index] or main_table.tianfu_count[player.index] == 0 then
-        is_first_selection = true
-    end
-
-    -- 定义第一次选择时的固定天赋
-    local fixed_skill = nil
-    if is_first_selection then
-        if zhiye == '建造者' and not is_tianfu_blacklisted('fuzhushou') then
-            fixed_skill = 'fuzhushou'  -- 辅助手（该天赋被禁用时，则不再作为固定天赋）
-        elseif zhiye == '战士' then
-            fixed_skill = 'genben'  -- 小跟班
-        elseif zhiye == '法师' then
-            fixed_skill = 'mijingzhang'  -- 魔晶杖
-        end
-    end
-
-    -- 根据职业确定天赋选择逻辑
-    if zhiye == '随机' then
-        -- 随机职业：从所有天赋中选择5个未学习的天赋
-        local all_unlearned = {}
-        for _, skill_name in ipairs(this.all_skill) do
-            if not is_tianfu_blacklisted(skill_name) and not Public.has_learned(player, skill_name) then
-                all_unlearned[#all_unlearned + 1] = skill_name
-            end
-        end
-
-        -- 从所有未学习的天赋中随机选择5个
-        local temp_unlearned = {}
-        for _, skill_name in ipairs(all_unlearned) do
-            temp_unlearned[#temp_unlearned + 1] = skill_name
-        end
-        for i = 1, math.min(5, #temp_unlearned), 1 do
-            local num = random_k(player.index, #temp_unlearned)
-            skill_options[#skill_options + 1] = temp_unlearned[num]
-            table.remove(temp_unlearned, num)
-        end
-    else
-        -- 特定职业：根据职业获取对应分类
-        local zhiye_key = ''
-        if zhiye == '法师' then
-            zhiye_key = 'mage'
-        elseif zhiye == '战士' then
-            zhiye_key = 'fighter'
-        elseif zhiye == '建造者' then
-            zhiye_key = 'builder'
-        end
-
-        -- 获取对应职业分类的天赋（3个）
-        if zhiye_key ~= '' and tianfu_categories[zhiye_key] then
-            -- 筛选该分类中未学习的天赋
-            local class_unlearned = {}
-            for _, skill_name in ipairs(tianfu_categories[zhiye_key]) do
-                if not is_tianfu_blacklisted(skill_name) and not Public.has_learned(player, skill_name) then
-                    if fixed_skill and skill_name == fixed_skill then
-                    else
-                        class_unlearned[#class_unlearned + 1] = skill_name
-                    end
-                end
-            end
-
-            -- 随机选择3个职业天赋
-            local temp_class = {}
-            for _, skill_name in ipairs(class_unlearned) do
-                temp_class[#temp_class + 1] = skill_name
-            end
-            for i = 1, math.min(3, #temp_class), 1 do
-                local num = random_k(player.index, #temp_class)
-                skill_options[#skill_options + 1] = temp_class[num]
-                table.remove(temp_class, num)
-            end
-        end
-
-        -- 获取其他分类的天赋（2个）
-        local other_unlearned = {}
-        local other_seen = {}
-        for category_key, category_skills in pairs(tianfu_categories) do
-            -- 跳过当前职业的分类
-            if category_key ~= zhiye_key then
-                for _, skill_name in ipairs(category_skills) do
-                    -- 确保天赋未被学习且不在已选择的列表中
-                    if not is_tianfu_blacklisted(skill_name) and not Public.has_learned(player, skill_name)
-                        and not other_seen[skill_name] then
-                        local already_selected = false
-                        for _, selected_skill in ipairs(skill_options) do
-                            if selected_skill == skill_name then
-                                already_selected = true
-                                break
-                            end
-                        end
-                        if not already_selected then
-                            -- 如果有固定天赋，则跳过它
-                            if fixed_skill and skill_name == fixed_skill then
-                            else
-                                other_seen[skill_name] = true
-                                other_unlearned[#other_unlearned + 1] = skill_name
-                            end
-                        end
-                    end
-                end
-            end
-        end
-
-        -- 如果有固定天赋，则选择1个其他天赋；否则选择2个其他天赋
-        local other_count = fixed_skill and 1 or 2
-        local temp_other = {}
-        for _, skill_name in ipairs(other_unlearned) do
-            temp_other[#temp_other + 1] = skill_name
-        end
-        for i = 1, math.min(other_count, #temp_other), 1 do
-            local num = random_k(player.index, #temp_other)
-            skill_options[#skill_options + 1] = temp_other[num]
-            table.remove(temp_other, num)
-        end
-
-        if fixed_skill and not is_tianfu_blacklisted(fixed_skill) then
-            local already_has_fixed = false
-            for _, selected_skill in ipairs(skill_options) do
-                if selected_skill == fixed_skill then
-                    already_has_fixed = true
-                    break
-                end
-            end
-            if not already_has_fixed then
-                table.insert(skill_options, math.min(4, #skill_options + 1), fixed_skill)
-            end
-        end
-    end
-
-    -- 如果通过上述方式没有足够的天赋，从所有未学习的天赋中补充
-    if #skill_options < 5 then
-        local all_unlearned = {}
-        for _, skill_name in ipairs(this.all_skill) do
-            if not is_tianfu_blacklisted(skill_name) and not Public.has_learned(player, skill_name) then
-                -- 检查是否已在选项列表中
-                local already_in_list = false
-                for _, selected_skill in ipairs(skill_options) do
-                    if selected_skill == skill_name then
-                        already_in_list = true
-                        break
-                    end
-                end
-                if not already_in_list then
-                    all_unlearned[#all_unlearned + 1] = skill_name
-                end
-            end
-        end
-
-        -- 随机选择补充的天赋
-        local temp_unlearned2 = {}
-        for _, skill_name in ipairs(all_unlearned) do
-            temp_unlearned2[#temp_unlearned2 + 1] = skill_name
-        end
-        for i = 1, math.min(5 - #skill_options, #temp_unlearned2), 1 do
-            local num = random_k(player.index, #temp_unlearned2)
-            skill_options[#skill_options + 1] = temp_unlearned2[num]
-            table.remove(temp_unlearned2, num)
-        end
-    end
-
-    -- 创建天赋选择按钮（确保没有重复的技能）
-    local unique_skills = {}
-    local seen_skills = {}
-
-    -- 过滤出唯一的技能
-    for _, skill_name in ipairs(skill_options) do
-        if not seen_skills[skill_name] then
-            seen_skills[skill_name] = true
-            unique_skills[#unique_skills + 1] = skill_name
-        end
-    end
-
+    local unique_skills = Selection.choose(player, main_table, this.all_skill, tianfu_categories, random_k)
     -- 使用唯一的技能列表创建卡片式天赋选择界面
     -- 横向5张卡片，每张从上到下：天赋名称、物品图标(点击即选取)、天赋介绍
     local cards_flow = frame.add({
@@ -806,33 +567,7 @@ local function on_gui_click(event)
     end
 end
 
--- 扳机类代码
-local function have_learn(player, skill)
-    return Public.is_learned(player, skill)
-end
-
-local function get_chaopin_cooldown(player_index, player_name, base_cooldown)
-    local owners = (TPT.get().skill_owners or {})['chaopindianwang']
-    if not owners or not owners[player_index] then
-        return base_cooldown
-    end
-    local main_table = WPT.get()
-    if not ((main_table.tianfu_enabled[player_index] or {}).chaopindianwang == true) then
-        return base_cooldown
-    end
-    local rpg_t = rpgtable.get('rpg_t')
-    local mana_max = rpg_t[player_index] and rpg_t[player_index].mana_max or 0
-    if mana_max < 100 then
-        return base_cooldown
-    end
-    local q = ((main_table.skill[player_name] or {}).chaopindianwang) or 1
-    local cap = 0.3 * ({1, 1.2, 1.4, 1.6, 1.8})[q]
-    local reduction = math.min(cap, math.floor(mana_max / 100) * 0.01)
-    return math.max(1, math.floor(base_cooldown * (1 - reduction)))
-end
-
--- 被动天赋主轮询（每 tick，全库最高频事件之一）：遍历在线玩家已启用天赋的持续效果；
--- 另含一次性 RPG 四维下限修复（fix_tianfu_1_done 闸，只跑一次）。性能敏感：新增被动判断先掂量每 tick 代价。
+-- 空桶只查时钟。首次存量修复先修四维，再依据更新后的法力重建到期桶。
 local function on_tick()
     local this = TPT.get()
     local current_tick = game.tick
@@ -854,134 +589,17 @@ local function on_tick()
             end
         end
 
-        -- 先在局部表里建完整桶链，成功后再原子替换 this.due_buckets：
-        -- 中途抛错（event_core 用 xpcall 吞异常）时旧桶原样保留，不会出现「桶已清空、重建没做完」的半截态。
-        local rebuilt_buckets = {}
-        local rebuilt_skills = 0
-        for player_name, skills in pairs(this.player_time_skills) do
-            local player_index = nil
-            for idx, p in pairs(game.players) do
-                if p.name == player_name then
-                    player_index = idx
-                    break
-                end
-            end
-            if player_index then
-                for skill_name, _ in pairs(skills) do
-                    local cooldown = (time_skills[skill_name] or {}).time or 60
-                    if cooldown <= 0 then cooldown = 1 end
-                    cooldown = get_chaopin_cooldown(player_index, player_name, cooldown)
-                    local next_tick = current_tick + cooldown
-                    local next_bucket = rebuilt_buckets[next_tick]
-                    if not next_bucket then
-                        next_bucket = {}
-                        rebuilt_buckets[next_tick] = next_bucket
-                    end
-                    local next_player_skills = next_bucket[player_index]
-                    if not next_player_skills then
-                        next_player_skills = {}
-                        next_bucket[player_index] = next_player_skills
-                    end
-                    next_player_skills[#next_player_skills + 1] = skill_name
-                    rebuilt_skills = rebuilt_skills + 1
-                end
-            end
-        end
-
-        this.due_buckets = rebuilt_buckets   -- 原子替换：旧桶只在完整重建后才会被替换
-        this.fix_tianfu_1_done = true        -- 重建成功即置位（不再等日志之后）
+        local rebuilt_skills = Schedule.rebuild(this, current_tick, game.players, renew, WPT)
         log('[FIX-TIANFU-1] 存量修复完成: 四维钳制=' .. clamped_players .. ' 人, due_buckets 链重建=' .. rebuilt_skills .. ' 条')
     end
 
-    -- 查当前 tick 的到期桶，桶里只放当前 tick 到期的 time_skill
     local bucket = this.due_buckets[current_tick]
     if bucket then
-        -- 先摘桶再处理：之后即使调用抛错（event_core 用 xpcall 吞异常），也不会留下“半截桶”或跳过清理。
-        this.due_buckets[current_tick] = nil
-        local main_table = WPT.get()
-        local enabled_all = main_table.tianfu_enabled
-        local q_all = main_table.skill
-        local player_time_skills = this.player_time_skills
-        local time_skill_funcs = tianfu_time_skill
-        -- time_skills 已是顶部 local（tianfu_time_skill.time_skills 的引用）
-
-        -- 第一遍：只做登记（纯表操作），把要调用的技能收进 pending_calls；登记与调用解耦
-        local pending_calls = {}
-        for player_index, skills in pairs(bucket) do
-            local player = game.players[player_index]
-            if not player or not player.valid then
-                goto next_player
-            end
-            -- can_call 控制是否真正调用天赋：断线/副本内/AFK/死亡等待重生时仍登记下一次到期，保持桶调度链不断
-            local can_call = player.connected
-                             and player.force.name == 'player'
-                             and player.afk_time <= 36000
-                             and player.character and player.character.valid
-            local enabled = enabled_all[player_index] or {}
-            local q_table = q_all[player.name] or {}
-            local p_time_skills = player_time_skills[player.name]
-            -- GUI 冷却条读取 skill_cooldowns[player_index][skill] 计算 last_used
-            local cooldowns_all = this.skill_cooldowns
-            local player_cooldowns = cooldowns_all[player_index]
-            if not player_cooldowns then
-                player_cooldowns = {}
-                cooldowns_all[player_index] = player_cooldowns
-            end
-
-            for _, skill_name in ipairs(skills) do
-                -- ★ 无条件优先登记下一次到期（只要技能未删除），与是否调用/触发成功完全解耦
-                local skill_still_learned = p_time_skills and p_time_skills[skill_name]
-                if skill_still_learned then
-                    local cooldown = (time_skills[skill_name] or {}).time or 60
-                    if cooldown <= 0 then cooldown = 1 end
-                    cooldown = get_chaopin_cooldown(player_index, player.name, cooldown)
-                    local next_tick = current_tick + cooldown
-                    local next_bucket = this.due_buckets[next_tick]
-                    if not next_bucket then
-                        next_bucket = {}
-                        this.due_buckets[next_tick] = next_bucket
-                    end
-                    local next_player_skills = next_bucket[player_index]
-                    if not next_player_skills then
-                        next_player_skills = {}
-                        next_bucket[player_index] = next_player_skills
-                    end
-                    next_player_skills[#next_player_skills + 1] = skill_name
-                end
-
-                -- 可调用条件与函数解析都放到第一遍，真正调用留给第二遍
-                if can_call and skill_still_learned
-                   and not is_tianfu_blacklisted(skill_name)
-                   and enabled[skill_name] ~= false then
-                    if time_skill_funcs[skill_name] then
-                        -- 每项四个连续槽：玩家、技能名、品质、原冷却子表。
-                        local i = #pending_calls
-                        pending_calls[i + 1] = player
-                        pending_calls[i + 2] = skill_name
-                        pending_calls[i + 3] = q_table[skill_name] or 1
-                        pending_calls[i + 4] = player_cooldowns
-                    end
-                end
-            end
-            ::next_player::
-        end
-
-        -- 第二遍：真正调用；触发时刻与调用同点，异常只会中断本次调用，不影响第一遍的登记与上面的摘桶
-        for i = 1, #pending_calls, 4 do
-            local skill_name = pending_calls[i + 1]
-            pending_calls[i + 3][skill_name] = current_tick
-            time_skill_funcs[skill_name](pending_calls[i], pending_calls[i + 2])
-        end
+        local pending = Runtime.prepare(this, current_tick, bucket, WPT, renew, tianfu_time_skill)
+        Runtime.execute(pending, current_tick, tianfu_time_skill)
     end
-
-    -- 每 3600 tick（约 1 分钟）清理一次
     if current_tick - (this.last_bucket_clean or 0) > 3600 then
-        for tick, _ in pairs(this.due_buckets) do
-            if tick < current_tick then
-                this.due_buckets[tick] = nil
-            end
-        end
-        this.last_bucket_clean = current_tick
+        Schedule.clean(this, current_tick)
     end
 
     if current_tick % 3 ~= 0 then

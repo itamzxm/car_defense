@@ -25,6 +25,7 @@ local BasicMarkets = require 'maps.amap.basic_markets'
 local TianfuQuality = require 'maps.amap.tianfu_quality'
 local Event = require 'utils.event'
 local P = require 'player_modifiers'
+local Effects = require 'maps.amap.tianfu_effects'
 local Public = {}
 
 -- 黏土炸弹亡语系统（独立模块，自带 on_entity_died 事件注册）
@@ -219,75 +220,15 @@ end
         return first.name, first.count
     end
 
-    -- 伤害飘字颜色：每次调用内容不变（仅作渲染参数），提为模块级只读常量（专名避免与全局 color 裸写冲突）
-    local DAMAGE_TEXT_COLOR = {r = 1, g = 0.5, b = 0}
-    local function create_damage_floating_text(target_entity, damage_amount, damage_type, player, q_idx)
-    
-    
-    local text_position = {
-        x = target_entity.position.x,
-        y = target_entity.position.y - 1.5
-    }
-    
-    player.create_local_flying_text({
-        text = tostring(math.floor(damage_amount)),
-        position = text_position,
-        color = DAMAGE_TEXT_COLOR,
-        time_to_live = 60,
-        speed = 1.5
-    })
-end
-
+-- 回响仍在原位置登记，伤害逻辑按登记所得编号投递。
+local deal_damage_with_floating_text
 local huixiang_echo_token
-
-local function deal_damage_with_floating_text(target_entity, player, damage_amount, damage_type, q_idx, is_echo)
-    if type(damage_amount) ~= 'number' or damage_amount <= 0 then
-        return false
-    end     
-    local this=WPT.get()
-    local damage_multiplier = this.damage_multiplier or 1
-    local final_damage = math.floor(damage_amount * damage_multiplier)
-    
-    
-    -- 艾露尼斯：周期性天赋伤害随品质翻1.5~3.5倍，每次消耗3条鱼
-    if this.tianfu_enabled[player.index] and this.tianfu_enabled[player.index]['ailunisi'] == true then
-        local aq = TianfuQuality.idx(player, 'ailunisi') or 1
-        local dmg_mult = ({1.5, 2.0, 2.5, 3.0, 3.5})[aq]
-        local fish_count = player.get_item_count('raw-fish')
-        if fish_count >= 3 then
-            player.remove_item({ name = 'raw-fish', count = 3 })
-            final_damage = final_damage * dmg_mult
-        end
-    end
-    
-    damage_type = damage_type or 'explosion'
-    create_damage_floating_text(target_entity, final_damage, damage_type, player)
-    target_entity.damage(final_damage, 'player', damage_type, player.character)
-
-    if not is_echo then
-        local enabled = this.tianfu_enabled[player.index]
-        if enabled and enabled['huixiang'] == true then
-            local hq = TianfuQuality.idx(player, 'huixiang') or 1
-            if player.get_item_count('raw-fish') >= 2 then
-                player.remove_item({ name = 'raw-fish', count = 2 })
-                Task.set_timeout_in_ticks(60, huixiang_echo_token, {
-                    target = target_entity,
-                    player = player,
-                    damage = final_damage * 0.3 * COEFF_LOW[hq],
-                    damage_type = damage_type
-                })
-            end
-        end
-    end
-
-    return true
-end
-
 huixiang_echo_token = Token.register(function(data)
     if data.target and data.target.valid and data.target.health then
         deal_damage_with_floating_text(data.target, data.player, data.damage, data.damage_type, 1, true)
     end
 end)
+deal_damage_with_floating_text = Effects.periodic(WPT, TianfuQuality, Task, huixiang_echo_token, COEFF_LOW)
 local car_name = { 'car', 'tank', 'spidertron' }
 
 -- 技能名→实现 的映射表在纯数据模块 tianfu_time_skills_data（增删技能清单去那边改）；
@@ -344,9 +285,6 @@ local function tame_unit_effects(player, entity, q_idx)
     }
 end
 
-local function upgrade_spell(player, object_entityName, print_name, up, q_idx)
-    return RPG_spee.spells.upgrade_spell(player, object_entityName, up)
-end
 local jgq_work = Token.register(function(player)
     local entities = EntityCache.find_entities_cached(player.physical_surface, {
         position = player.physical_position,
@@ -400,30 +338,7 @@ local juemuren_death_callback = Token.register(function(data)
     end
 end)
 
-local function splash_damage(surface, position, final_damage_amount, radius, no_firend_damage, player, q_idx)
-    if not player or not player.character or not player.character.valid then
-        return
-    end
-    
-    local create = surface.create_entity
-    local damage = final_damage_amount
-    
-    for _, e in pairs(EntityCache.find_entities_cached(surface, {
-        position = position,
-        radius = radius,
-        type = goal,
-        limit = 15
-    })) do
-        if e.valid and e.health and damage > 0 then
-            local distance_from_center = ((e.position.x - position.x) ^ 2 + (e.position.y - position.y) ^ 2)
-            local damage_distance_modifier = 1 - distance_from_center / radius / radius
-            
-            if (not no_firend_damage) or (no_firend_damage and e.force.name ~= 'player') then
-                deal_damage_with_floating_text(e, player, damage * damage_distance_modifier, 'explosion')
-            end
-        end
-    end
-end
+local splash_damage = Effects.splash(EntityCache, goal, deal_damage_with_floating_text)
 
 local fashe = Token.register(function(data)
     local biter = data.biter
@@ -474,90 +389,79 @@ local function attack(position, group, player, q_idx)
         return false
     end
 end
-local function check_tick(player, skill, die, q_idx)
-    return true
-end
 
+-- 周期技能准入和冷却由天赋时钟统一处理。技能内部只判断各自的生效条件。
 
 local function jiansheche(player, q_idx)
-    if check_tick(player, 'jiansheche') then
-        local base_buildings = 12
-        local rpg_t = rpgtable.get('rpg_t')
-        local attribute_val = rpg_t[player.index].dexterity or 0 
-        local extra_buildings = math.floor(attribute_val / (200 / COEFF_REG[q_idx or 1])) * 6
-        local max_buildings = base_buildings + extra_buildings
+    local base_buildings = 12
+    local rpg_t = rpgtable.get('rpg_t')
+    local attribute_val = rpg_t[player.index].dexterity or 0
+    local extra_buildings = math.floor(attribute_val / (200 / COEFF_REG[q_idx or 1])) * 6
+    local max_buildings = base_buildings + extra_buildings
 
-        local count = 0
-        local surface = player.physical_surface 
+    local count = 0
+    local surface = player.physical_surface
 
-        local car = get_player_car_entity(player)
-        
-        if not car or not car.valid then
-            return
-        end
+    local car = get_player_car_entity(player)
+    if not car or not car.valid then
+        return
+    end
 
-        local car_inv = car.get_inventory(defines.inventory.car_trunk)
-        if not car_inv then return end
+    local car_inv = car.get_inventory(defines.inventory.car_trunk)
+    if not car_inv then return end
 
-        local ghost_count = surface.count_entities_filtered({
-            position = car.position,
-            name = 'entity-ghost',
-            radius = 20,
-            force = game.forces.player
-        })
+    local ghost_count = surface.count_entities_filtered({
+        position = car.position,
+        name = 'entity-ghost',
+        radius = 20,
+        force = game.forces.player
+    })
 
-        if ghost_count == 0 then
-            return
-        end
+    if ghost_count == 0 then
+        return
+    end
 
-        local ghosts = surface.find_entities_filtered({
-            position = car.position,
-            name = 'entity-ghost',
-            radius = 20,
-            force = game.forces.player
-        })
+    local ghosts = surface.find_entities_filtered({
+        position = car.position,
+        name = 'entity-ghost',
+        radius = 20,
+        force = game.forces.player
+    })
 
-        for _, ghost in pairs(ghosts) do
-            if count >= max_buildings then break end
+    for _, ghost in pairs(ghosts) do
+        if count >= max_buildings then break end
 
-            if ghost.valid then
-                local ghost_name = ghost.ghost_name
-                
-                if not ban_build_name[ghost_name] then
-                    local place_item, place_count = ghost_place_item(ghost)
-                    if place_item then
-                        local player_have = player.get_item_count(place_item)
-                        local car_have = car_inv.get_item_count(place_item)
-                        
-                        local total_have = player_have + car_have
-                        
-                        if total_have >= place_count then
-                            if validate_ghost(ghost, place_item) then
-                                local success, revived_entity = ghost.revive({raise_revive = true})
-                                
-                                if success then
-                                    local need = place_count
-                                    if player_have > 0 then
-                                        local removed = player.remove_item({name = place_item, count = need})
-                                        need = need - removed
-                                    end
-                                    
-                                    if need > 0 and car_have > 0 then
-                                        car_inv.remove({name = place_item, count = need})
-                                    end
-                                    
-                                    count = count + 1
+        if ghost.valid then
+            local ghost_name = ghost.ghost_name
+            if not ban_build_name[ghost_name] then
+                local place_item, place_count = ghost_place_item(ghost)
+                if place_item then
+                    local player_have = player.get_item_count(place_item)
+                    local car_have = car_inv.get_item_count(place_item)
+                    local total_have = player_have + car_have
+                    if total_have >= place_count then
+                        if validate_ghost(ghost, place_item) then
+                            local success, revived_entity = ghost.revive({raise_revive = true})
+                            if success then
+                                local need = place_count
+                                if player_have > 0 then
+                                    local removed = player.remove_item({name = place_item, count = need})
+                                    need = need - removed
                                 end
+                                if need > 0 and car_have > 0 then
+                                    car_inv.remove({name = place_item, count = need})
+                                end
+                                count = count + 1
                             end
                         end
-                    else
-                        -- items_to_place_this 为空 ⇒ 没有任何物品能放置出这个实体：这一类不由本自动建造
-                        -- 链路负责（不是错误），但也不静默跳过——留下可查的说明行
-                        log('[BA-GHOST] not-buildable-class talent=jiansheche tick=' .. game.tick ..
-                            ' player=' .. player.index .. ' ghost_name=' .. tostring(ghost_name) ..
-                            ' unit=' .. tostring(ghost.unit_number) ..
-                            ' reason=ghost_prototype.items_to_place_this empty (no item places this entity)')
                     end
+                else
+                    -- items_to_place_this 为空 ⇒ 没有任何物品能放置出这个实体：这一类不由本自动建造
+                    -- 链路负责（不是错误），但也不静默跳过——留下可查的说明行
+                    log('[BA-GHOST] not-buildable-class talent=jiansheche tick=' .. game.tick ..
+                        ' player=' .. player.index .. ' ghost_name=' .. tostring(ghost_name) ..
+                        ' unit=' .. tostring(ghost.unit_number) ..
+                        ' reason=ghost_prototype.items_to_place_this empty (no item places this entity)')
                 end
             end
         end
@@ -565,7 +469,7 @@ local function jiansheche(player, q_idx)
 end
 
 local function tzbd(player, q_idx)
-    local index = upgrade_spell(player, "biter_special_forces", { 'spells.biter_special_forces' }, true)
+    local index = RPG_spee.spells.upgrade_spell(player, "biter_special_forces", true)
     local main_table = WPT.get()
     if player.physical_surface ~= game.surfaces[main_table.active_surface_index] then
         return false
@@ -653,59 +557,57 @@ local function tzbd(player, q_idx)
 end
 
 local function dianjiqiang(player, q_idx)
-    if check_tick(player, 'dianjiqiang') then
-        local rpg_t = rpgtable.get('rpg_t')
-        local magic_power = rpg_t[player.index].magicka or 0
+    local rpg_t = rpgtable.get('rpg_t')
+    local magic_power = rpg_t[player.index].magicka or 0
 
-        local base_damage = 15
+    local base_damage = 15
 
-        local laser_damage_bonus = game.forces.player.get_ammo_damage_modifier("laser")+1
-        local attack_speed_bonus = game.forces.player.get_gun_speed_modifier('laser') + 1
+    local laser_damage_bonus = game.forces.player.get_ammo_damage_modifier("laser")+1
+    local attack_speed_bonus = game.forces.player.get_gun_speed_modifier('laser') + 1
 
 
-        local final_damage = base_damage * laser_damage_bonus * attack_speed_bonus * COEFF_REG[q_idx or 1]
-        local repeat_times = 2 * (math.floor(magic_power / 300) + 1)
+    local final_damage = base_damage * laser_damage_bonus * attack_speed_bonus * COEFF_REG[q_idx or 1]
+    local repeat_times = 2 * (math.floor(magic_power / 300) + 1)
 
-        local surface = player.physical_surface
-        local enemies = EntityCache.find_entities_cached(surface, {
-            position = player.physical_position,
-            radius = 18,
-            force = game.forces.enemy,
-            type = goal
-        })
+    local surface = player.physical_surface
+    local enemies = EntityCache.find_entities_cached(surface, {
+        position = player.physical_position,
+        radius = 18,
+        force = game.forces.enemy,
+        type = goal
+    })
 
-        if #enemies > 0 then
-            table.sort(enemies, function(a, b)
-                local dist_a = (a and a.valid) and
-                ((a.position.x - player.physical_position.x) ^ 2 + (a.position.y - player.physical_position.y) ^ 2) or math.huge
-                local dist_b = (b and b.valid) and
-                ((b.position.x - player.physical_position.x) ^ 2 + (b.position.y - player.physical_position.y) ^ 2) or math.huge
-                return dist_a < dist_b
-            end)
+    if #enemies > 0 then
+        table.sort(enemies, function(a, b)
+            local dist_a = (a and a.valid) and
+            ((a.position.x - player.physical_position.x) ^ 2 + (a.position.y - player.physical_position.y) ^ 2) or math.huge
+            local dist_b = (b and b.valid) and
+            ((b.position.x - player.physical_position.x) ^ 2 + (b.position.y - player.physical_position.y) ^ 2) or math.huge
+            return dist_a < dist_b
+        end)
 
-            local hit_count = 0
+        local hit_count = 0
 
-            for i = 1, repeat_times do
-                if #enemies >= i then
-                    local target = enemies[i]
-                    if target.valid then
-                        surface.create_entity({
-                            name = 'electric-beam',
-                            position = player.physical_position,
-                            target = target.position,
-                            source = player.physical_position,
-                            duration = 10
-                        })
+        for i = 1, repeat_times do
+            if #enemies >= i then
+                local target = enemies[i]
+                if target.valid then
+                    surface.create_entity({
+                        name = 'electric-beam',
+                        position = player.physical_position,
+                        target = target.position,
+                        source = player.physical_position,
+                        duration = 10
+                    })
 
-                        deal_damage_with_floating_text(target, player, final_damage, 'laser')
-                        hit_count = hit_count + 1
-                    end
+                    deal_damage_with_floating_text(target, player, final_damage, 'laser')
+                    hit_count = hit_count + 1
                 end
             end
         end
-
-        return true
     end
+
+    return true
 end
 
 -- 万牢天雷引：每道伤害（每秒）结算函数（用 Token 注册，由 Task 每秒调度一次）
@@ -784,9 +686,6 @@ local wanlaotianlei_tick = Token.register(function(data)
 end)
 
 local function wanlaotianlei(player, q_idx)
-    if not check_tick(player, 'wanlaotianlei') then
-        return false
-    end
     if not player or not player.valid or not player.character or not player.character.valid then
         return false
     end
@@ -841,108 +740,91 @@ local supported_ammo = {
              --   'cluster-grenade'
 }
 local function danmu_gongji(player, q_idx)
-    if check_tick(player, 'danmu_gongji') then
-        if not player or not player.valid or not player.character then
-            return false
-        end
-        
-        local surface = player.physical_surface
-        
-        local enemies = EntityCache.find_entities_cached(surface, {
-            position = player.physical_position,
-            radius = 30,
-            force = game.forces.enemy,
-            type = goal
-        })
-        
-        if #enemies > 18 then
-            local character = player.character
-            local ammo_inventory = character.get_inventory(defines.inventory.character_main)
-            
-            
-            local available_ammo = {}
-            for _, ammo_name in pairs(supported_ammo) do
-                local count = ammo_inventory.get_item_count(ammo_name)
-                if count > 0 then
-                    table.insert(available_ammo, {name = ammo_name, count = count})
-                end
-            end
-            
-            if #available_ammo > 0 then
-                local throw_count = math.floor(8 * COEFF_LOW[q_idx or 1])
-                
-                local projectile_data = {
-                    ['firearm-magazine'] = {name = 'shotgun-pellet', speed = 1},
-                    ['piercing-rounds-magazine'] = {name = 'piercing-shotgun-pellet', speed = 1},
-                    ['uranium-rounds-magazine'] = {name = 'piercing-shotgun-pellet', speed = 1},
-                    ['shotgun-shell'] = {name = 'shotgun-pellet', speed = 1},
-                    ['piercing-shotgun-shell'] = {name = 'piercing-shotgun-pellet', speed = 1},
-                    ['rocket'] = {name = 'rocket', speed = 1},
-                    ['explosive-rocket'] = {name = 'explosive-rocket', speed = 1},
-                    ['flamethrower-ammo'] = {name = 'flamethrower-fire-stream', speed = 1},
-                    ['cannon-shell'] = {name = 'cannon-projectile', speed = 1},
-                    ['explosive-cannon-shell'] = {name = 'explosive-cannon-projectile', speed = 1},
-                    ['uranium-cannon-shell'] = {name = 'uranium-cannon-projectile', speed = 1},
-                    ['explosive-uranium-cannon-shell'] = {name = 'explosive-uranium-cannon-projectile', speed = 1},
-                    ['artillery-shell'] = {name = 'artillery-projectile', speed = 1},
-                    ['grenade'] = {name = 'grenade', speed = 1},
-                    ['cluster-grenade'] = {name = 'cluster-grenade', speed = 1},
-                    ['atomic-bomb'] = {name = 'atomic-rocket', speed = 1}
-                }
-                
-                for i = 1, throw_count do
-                    if #available_ammo == 0 then
-                        break
-                    end
-                    
-                    local random_index = math.random(1, #available_ammo)
-                    local selected_ammo = available_ammo[random_index]
-                    
-                    if selected_ammo.count > 0 then
-                        character.remove_item({name = selected_ammo.name, count = 1})
-                        selected_ammo.count = selected_ammo.count - 1
-                        
-                        if selected_ammo.count == 0 then
-                            table.remove(available_ammo, random_index)
-                        end
-                        
-                        local target = enemies[math.random(1, #enemies)]
-                        if target and target.valid then
-                            local ammo_info = projectile_data[selected_ammo.name]
-                            if ammo_info then
-                                surface.create_entity({
-                                    name = ammo_info.name,
-                                    position = player.physical_position,
-                                    force = player.force,
-                                    source = character,
-                                    target = target,
-                                    speed = ammo_info.speed
-                                })
-                            end
-                        end
-                    end
-                end
-            end
-        end
-        
-        return true
+    if not player or not player.valid or not player.character then
+        return false
     end
+    local surface = player.physical_surface
+    local enemies = EntityCache.find_entities_cached(surface, {
+        position = player.physical_position,
+        radius = 30,
+        force = game.forces.enemy,
+        type = goal
+    })
+    if #enemies > 18 then
+        local character = player.character
+        local ammo_inventory = character.get_inventory(defines.inventory.character_main)
+        local available_ammo = {}
+        for _, ammo_name in pairs(supported_ammo) do
+            local count = ammo_inventory.get_item_count(ammo_name)
+            if count > 0 then
+                table.insert(available_ammo, {name = ammo_name, count = count})
+            end
+        end
+        if #available_ammo > 0 then
+            local throw_count = math.floor(8 * COEFF_LOW[q_idx or 1])
+            local projectile_data = {
+                ['firearm-magazine'] = {name = 'shotgun-pellet', speed = 1},
+                ['piercing-rounds-magazine'] = {name = 'piercing-shotgun-pellet', speed = 1},
+                ['uranium-rounds-magazine'] = {name = 'piercing-shotgun-pellet', speed = 1},
+                ['shotgun-shell'] = {name = 'shotgun-pellet', speed = 1},
+                ['piercing-shotgun-shell'] = {name = 'piercing-shotgun-pellet', speed = 1},
+                ['rocket'] = {name = 'rocket', speed = 1},
+                ['explosive-rocket'] = {name = 'explosive-rocket', speed = 1},
+                ['flamethrower-ammo'] = {name = 'flamethrower-fire-stream', speed = 1},
+                ['cannon-shell'] = {name = 'cannon-projectile', speed = 1},
+                ['explosive-cannon-shell'] = {name = 'explosive-cannon-projectile', speed = 1},
+                ['uranium-cannon-shell'] = {name = 'uranium-cannon-projectile', speed = 1},
+                ['explosive-uranium-cannon-shell'] = {name = 'explosive-uranium-cannon-projectile', speed = 1},
+                ['artillery-shell'] = {name = 'artillery-projectile', speed = 1},
+                ['grenade'] = {name = 'grenade', speed = 1},
+                ['cluster-grenade'] = {name = 'cluster-grenade', speed = 1},
+                ['atomic-bomb'] = {name = 'atomic-rocket', speed = 1}
+            }
+            for i = 1, throw_count do
+                if #available_ammo == 0 then
+                    break
+                end
+                local random_index = math.random(1, #available_ammo)
+                local selected_ammo = available_ammo[random_index]
+                if selected_ammo.count > 0 then
+                    character.remove_item({name = selected_ammo.name, count = 1})
+                    selected_ammo.count = selected_ammo.count - 1
+                    if selected_ammo.count == 0 then
+                        table.remove(available_ammo, random_index)
+                    end
+                    local target = enemies[math.random(1, #enemies)]
+                    if target and target.valid then
+                        local ammo_info = projectile_data[selected_ammo.name]
+                        if ammo_info then
+                            surface.create_entity({
+                                name = ammo_info.name,
+                                position = player.physical_position,
+                                force = player.force,
+                                source = character,
+                                target = target,
+                                speed = ammo_info.speed
+                            })
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return true
 end
 
 local function chongfengxianzhen(player, q_idx)
-    if check_tick(player, 'chongfengxianzhen') then
-        local entities = EntityCache.find_entities_cached(player.physical_surface, {
-            position = player.physical_position,
-            radius = 12,
-            force = game.forces.enemy,
-            type = goal
-        })
+    local entities = EntityCache.find_entities_cached(player.physical_surface, {
+        position = player.physical_position,
+        radius = 12,
+        force = game.forces.enemy,
+        type = goal
+    })
 
-        if #entities >= 5 then
-            local rpg_t = rpgtable.get('rpg_t')
-            rpg_t[player.index].vitality = rpg_t[player.index].vitality + ({1, 1, 2, 2, 3})[q_idx or 1]
-            new_print(player, { 'tianfu.chongfengxianzhen_over' })
-        end
+    if #entities >= 5 then
+        local rpg_t = rpgtable.get('rpg_t')
+        rpg_t[player.index].vitality = rpg_t[player.index].vitality + ({1, 1, 2, 2, 3})[q_idx or 1]
+        new_print(player, { 'tianfu.chongfengxianzhen_over' })
     end
     return true
 end
@@ -958,7 +840,7 @@ local capsule_items = {
     'destroyer-capsule'
 }
 local function zhidanbing(player, q_idx)
-    if check_tick(player, 'zhidanbing') then
+    do
         if not player or not player.valid or not player.character or not player.character.valid then
             return false
         end
@@ -1018,9 +900,6 @@ local function yanfayanjiuzhongxin(player, q_idx)
     local this = TPT.get()
     
     local index = player.index
-    if not check_tick(player, 'yanfayanjiuzhongxin') then
-        return false
-    end
 
     if not this.yanfa_count[index] then
         this.yanfa_count[index] = 0
@@ -1154,40 +1033,36 @@ local function mlzq(player, q_idx)
 end
 
 local function bujiwu(player, q_idx)
-    if check_tick(player, 'bujiwu') then
-        local rpg_t = rpgtable.get('rpg_t')
-        local players = game.connected_players
-        local k = math.floor(rpg_t[player.index].dexterity / 150) + 1
-        local coin = math.floor((#players - 1) * k * 5 * COEFF_REG[q_idx or 1])
-        if coin >= 1500 then
-            coin = 1500
-        end
-        if coin <= 0 then
-            return false
-        end
-        insert_item_to_player(player, 'coin', coin)
-
-        new_print(player, { 'tianfu.bujiwu_over', coin })
-        return true
+    local rpg_t = rpgtable.get('rpg_t')
+    local players = game.connected_players
+    local k = math.floor(rpg_t[player.index].dexterity / 150) + 1
+    local coin = math.floor((#players - 1) * k * 5 * COEFF_REG[q_idx or 1])
+    if coin >= 1500 then
+        coin = 1500
     end
+    if coin <= 0 then
+        return false
+    end
+    insert_item_to_player(player, 'coin', coin)
+
+    new_print(player, { 'tianfu.bujiwu_over', coin })
+    return true
 end
 
 local function mzqz(player, q_idx)
-    if check_tick(player, 'mzqz') then
-        local rpg_t = rpgtable.get('rpg_t')
-        local k = rpg_t[player.index].level
-        if k >= 300 then
-            k = 300
-        end
-        rpg_t[player.index].mana = rpg_t[player.index].mana + 2 * k * COEFF_LOW[q_idx or 1]
-        rpg_t[player.index].xp = rpg_t[player.index].xp + math.floor(0.5 * k * COEFF_LOW[q_idx or 1])
-        if rpg_t[player.index].mana >= rpg_t[player.index].mana_max then
-            rpg_t[player.index].mana = rpg_t[player.index].mana_max
-        end
-
-        new_print(player,{ 'tianfu.mzqz_over', math.floor(2 * k * COEFF_LOW[q_idx or 1]), math.floor(0.5 * k * COEFF_LOW[q_idx or 1]) })
-        return true
+    local rpg_t = rpgtable.get('rpg_t')
+    local k = rpg_t[player.index].level
+    if k >= 300 then
+        k = 300
     end
+    rpg_t[player.index].mana = rpg_t[player.index].mana + 2 * k * COEFF_LOW[q_idx or 1]
+    rpg_t[player.index].xp = rpg_t[player.index].xp + math.floor(0.5 * k * COEFF_LOW[q_idx or 1])
+    if rpg_t[player.index].mana >= rpg_t[player.index].mana_max then
+        rpg_t[player.index].mana = rpg_t[player.index].mana_max
+    end
+
+    new_print(player,{ 'tianfu.mzqz_over', math.floor(2 * k * COEFF_LOW[q_idx or 1]), math.floor(0.5 * k * COEFF_LOW[q_idx or 1]) })
+    return true
 end
 
 local function yjjn(player, q_idx)
@@ -1201,12 +1076,12 @@ local function yjjn(player, q_idx)
     if this.yjjn_count[index] >= 60 then
         this.yjjn_count[index] = 0
         this.yjjn_cn[index] = this.yjjn_cn[index] + 1
-        local times = upgrade_spell(player, "yjjn", { 'yjjn.ufo' }, true)
+        local times = RPG_spee.spells.upgrade_spell(player, "yjjn", true)
         if this.yjjn_cn[index] >= times then
             this.yjjn_cn[index] = times
         end
     end
-    if check_tick(player, 'yjjn') and this.yjjn_cn[index] >= 1 then
+    if this.yjjn_cn[index] >= 1 then
         local biters = EntityCache.find_entities_cached(player.physical_surface, {
             position = player.physical_position,
             type = goal,
@@ -1242,9 +1117,6 @@ local function yjjn(player, q_idx)
 end
 
 local function leitingwanjun(player, q_idx)
-    if not check_tick(player, 'leitingwanjun') then
-        return false
-    end
     local this = TPT.get()
     local index = player.index
     local rpg_t = rpgtable.get('rpg_t')
@@ -1254,7 +1126,7 @@ local function leitingwanjun(player, q_idx)
         this.leitingwanjun_magic_bonus[index] = 0
     end
     
-    local times = upgrade_spell(player, "leizhenyu", { 'spells.leizhenyu' }, false)
+    local times = RPG_spee.spells.upgrade_spell(player, "leizhenyu", false)
     
     local player_magic = rpg_t[index].magicka or 0
     local magic_bonus = math.floor(player_magic / 300)
@@ -1265,7 +1137,7 @@ local function leitingwanjun(player, q_idx)
         this.leitingwanjun_magic_bonus[index] = 0
         if this.leitingwanjun_charges[index] < max_charges then
             this.leitingwanjun_charges[index] = this.leitingwanjun_charges[index] + 1+magic_bonus
-            local times = upgrade_spell(player, "leizhenyu", { 'spells.leizhenyu' }, true)
+            local times = RPG_spee.spells.upgrade_spell(player, "leizhenyu", true)
         end
         if  this.leitingwanjun_charges[index]>max_charges then
             this.leitingwanjun_charges[index] = max_charges
@@ -1491,9 +1363,6 @@ local tesla_battery_bounce_token = Token.register(function(data)
 end)
 
 local function tesla_battery(player, q_idx)
-    if not check_tick(player, 'tesla_battery') then
-        return false
-    end
     local this = TPT.get()
     local index = player.index
     local rpg_t = rpgtable.get('rpg_t')
@@ -1589,270 +1458,254 @@ local function tesla_battery(player, q_idx)
 end
 
 local function gcd(player, q_idx)
-    if check_tick(player, 'gcd') then
-        insert_item_to_player(player, 'roboport', 1, QUALITY_NAMES[q_idx or 1])
-        insert_item_to_player(player, 'construction-robot', 20, QUALITY_NAMES[q_idx or 1])
-        insert_item_to_player(player, 'storage-chest', 1, QUALITY_NAMES[q_idx or 1])
-        new_print(player, { 'tianfu.gcd_over' })
-        return true
-    end
+    insert_item_to_player(player, 'roboport', 1, QUALITY_NAMES[q_idx or 1])
+    insert_item_to_player(player, 'construction-robot', 20, QUALITY_NAMES[q_idx or 1])
+    insert_item_to_player(player, 'storage-chest', 1, QUALITY_NAMES[q_idx or 1])
+    new_print(player, { 'tianfu.gcd_over' })
+    return true
 end
 
 local function cjs(player, q_idx)
-    if check_tick(player, 'cjs') then
-        local this = TPT.get()
-        local rpg_t = rpgtable.get('rpg_t')
-        local all_player = {}
-        if this.qns_true then
-            local players = game.connected_players
-            for i = 1, #players do
-                local player1 = players[i]
-                rpg_t[player1.index].magicka = rpg_t[player1.index].magicka + math.floor(1 * COEFF_LOW[q_idx or 1] + 0.5)
-                if player.name ~= player1.name then
-                    new_print(player1, { 'tianfu.cjs_over3', player.name })
-                else
-                    new_print(player, { 'tianfu.cjs_over2', player.name })
-                end
+    local this = TPT.get()
+    local rpg_t = rpgtable.get('rpg_t')
+    local all_player = {}
+    if this.qns_true then
+        local players = game.connected_players
+        for i = 1, #players do
+            local player1 = players[i]
+            rpg_t[player1.index].magicka = rpg_t[player1.index].magicka + math.floor(1 * COEFF_LOW[q_idx or 1] + 0.5)
+            if player.name ~= player1.name then
+                new_print(player1, { 'tianfu.cjs_over3', player.name })
+            else
+                new_print(player, { 'tianfu.cjs_over2', player.name })
             end
-        else
-            local players = game.connected_players
-            for i = 1, #players do
-                local player1 = players[i]
-                if player1.name ~= player.name then
-                    all_player[#all_player + 1] = player1.index
-                end
+        end
+    else
+        local players = game.connected_players
+        for i = 1, #players do
+            local player1 = players[i]
+            if player1.name ~= player.name then
+                all_player[#all_player + 1] = player1.index
             end
-            if #all_player == 0 then
-                return false
-            end
-
-            local index = all_player[math.random(1, #all_player)]
-
-            local player1 = game.players[index]
-            rpg_t[player.index].xp = rpg_t[player.index].xp + math.floor(30 * COEFF_REG[q_idx or 1] + 0.5)
-            rpg_t[player1.index].magicka = rpg_t[player1.index].magicka + math.floor(3 * COEFF_LOW[q_idx or 1] + 0.5)
-            new_print(player, { 'tianfu.cjs_over', player1.name })
-            new_print(player, { 'tianfu.cjs_over3', player.name })
+        end
+        if #all_player == 0 then
+            return false
         end
 
-        return true
+        local index = all_player[math.random(1, #all_player)]
+
+        local player1 = game.players[index]
+        rpg_t[player.index].xp = rpg_t[player.index].xp + math.floor(30 * COEFF_REG[q_idx or 1] + 0.5)
+        rpg_t[player1.index].magicka = rpg_t[player1.index].magicka + math.floor(3 * COEFF_LOW[q_idx or 1] + 0.5)
+        new_print(player, { 'tianfu.cjs_over', player1.name })
+        new_print(player, { 'tianfu.cjs_over3', player.name })
     end
+
+    return true
 end
 
 local function wjjt(player, q_idx)
-    if check_tick(player, 'wjjt') then
-        local rpg_t = rpgtable.get('rpg_t')
+    local rpg_t = rpgtable.get('rpg_t')
 
-        local a = math.floor(rpg_t[player.index].strength / 150) + 1
-        if a >= 10 then
-            a = 10
-        end
-        insert_item_to_player(player, 'destroyer-capsule', a, QUALITY_NAMES[q_idx or 1])
-        new_print(player, { 'tianfu.wjjt_over', a })
-        return true
+    local a = math.floor(rpg_t[player.index].strength / 150) + 1
+    if a >= 10 then
+        a = 10
     end
+    insert_item_to_player(player, 'destroyer-capsule', a, QUALITY_NAMES[q_idx or 1])
+    new_print(player, { 'tianfu.wjjt_over', a })
+    return true
 end
 
 local function kls(player, q_idx)
-    if check_tick(player, 'kls') then
-        local rpg_t = rpgtable.get('rpg_t')
-        local magicer = false
-        if rpg_t[player.index].magicka > rpg_t[player.index].strength then
-            if rpg_t[player.index].magicka > rpg_t[player.index].dexterity then
-                if rpg_t[player.index].magicka > rpg_t[player.index].vitality then
-                    magicer = true
-                end
+    local rpg_t = rpgtable.get('rpg_t')
+    local magicer = false
+    if rpg_t[player.index].magicka > rpg_t[player.index].strength then
+        if rpg_t[player.index].magicka > rpg_t[player.index].dexterity then
+            if rpg_t[player.index].magicka > rpg_t[player.index].vitality then
+                magicer = true
             end
         end
-
-        if not magicer then
-            return false
-        end
-        local players = game.connected_players
-        local max = 0
-        for i = 1, #players do
-            local player1 = players[i]
-            if rpg_t[player1.index].level > max then
-                max = rpg_t[player1.index].level
-            end
-        end
-        rpg_t[player.index].xp = rpg_t[player.index].xp + max * COEFF_REG[q_idx or 1]
-
-        new_print(player, { 'tianfu.kls_over', max })
-        return true
     end
+
+    if not magicer then
+        return false
+    end
+    local players = game.connected_players
+    local max = 0
+    for i = 1, #players do
+        local player1 = players[i]
+        if rpg_t[player1.index].level > max then
+            max = rpg_t[player1.index].level
+        end
+    end
+    rpg_t[player.index].xp = rpg_t[player.index].xp + max * COEFF_REG[q_idx or 1]
+
+    new_print(player, { 'tianfu.kls_over', max })
+    return true
 end
 
 local function whea(player, q_idx)
-    if check_tick(player, 'whea') then
-        local this = TPT.get()
-        if not this.whea_count[player.name] then
-            this.whea_count[player.name] = 0
-        end
-
-        local rpg_t = rpgtable.get('rpg_t')
-        local times = math.floor(rpg_t[player.index].vitality / 100) + 1
-        if times >= 25 then
-            times = 25
-        end
-
-        local biters = player.physical_surface.find_entities_filtered({
-            position = player.physical_position,
-            type = {'unit', 'spider-unit'},
-            radius = 7,
-            force = "enemy",
-            limit = times
-        })
-
-        if #biters == 0 then
-            return
-        end
-        for _, v in pairs(biters) do
-            if v and v.valid and v.max_health<=3000 then
-                v.die()
-            end
-        end
-
-        this.whea_count[player.name] = this.whea_count[player.name] + #biters
-        if this.whea_count[player.name] >= 50 then
-            this.whea_count[player.name] = this.whea_count[player.name] - 50
-
-            rpg_t[player.index].vitality = rpg_t[player.index].vitality + TianfuQuality.qround(5 * COEFF_LOW[q_idx or 1])
-        end
-        new_print(player, { 'tianfu.whea_over', #biters })
+    local this = TPT.get()
+    if not this.whea_count[player.name] then
+        this.whea_count[player.name] = 0
     end
+
+    local rpg_t = rpgtable.get('rpg_t')
+    local times = math.floor(rpg_t[player.index].vitality / 100) + 1
+    if times >= 25 then
+        times = 25
+    end
+
+    local biters = player.physical_surface.find_entities_filtered({
+        position = player.physical_position,
+        type = {'unit', 'spider-unit'},
+        radius = 7,
+        force = "enemy",
+        limit = times
+    })
+
+    if #biters == 0 then
+        return
+    end
+    for _, v in pairs(biters) do
+        if v and v.valid and v.max_health<=3000 then
+            v.die()
+        end
+    end
+
+    this.whea_count[player.name] = this.whea_count[player.name] + #biters
+    if this.whea_count[player.name] >= 50 then
+        this.whea_count[player.name] = this.whea_count[player.name] - 50
+
+        rpg_t[player.index].vitality = rpg_t[player.index].vitality + TianfuQuality.qround(5 * COEFF_LOW[q_idx or 1])
+    end
+    new_print(player, { 'tianfu.whea_over', #biters })
 end
 
 local function kytd(player, q_idx)
-    if check_tick(player, 'kytd') then
-        local players = game.connected_players
-        local all_player = {}
-        local max = 0
-        local rpg_t = rpgtable.get('rpg_t')
-        local k = 0
-        for i = 1, #players do
-            local player1 = players[i]
-            if rpg_t[player1.index].dexterity > rpg_t[player1.index].strength then
-                if rpg_t[player1.index].dexterity > rpg_t[player1.index].magicka then
-                    if rpg_t[player1.index].dexterity > rpg_t[player1.index].vitality then
-                        k = k + 1
-                        all_player[#all_player + 1] = player1
-                    end
+    local players = game.connected_players
+    local all_player = {}
+    local max = 0
+    local rpg_t = rpgtable.get('rpg_t')
+    local k = 0
+    for i = 1, #players do
+        local player1 = players[i]
+        if rpg_t[player1.index].dexterity > rpg_t[player1.index].strength then
+            if rpg_t[player1.index].dexterity > rpg_t[player1.index].magicka then
+                if rpg_t[player1.index].dexterity > rpg_t[player1.index].vitality then
+                    k = k + 1
+                    all_player[#all_player + 1] = player1
                 end
             end
         end
-
-        if k >= 10 then
-            k = 10
-        end
-        for i = 1, #all_player do
-            local player1 = all_player[i]
-            rpg_t[player1.index].dexterity = rpg_t[player1.index].dexterity + k * ({1, 1, 2, 2, 3})[q_idx or 1]
-            if player1 ~= player then
-                new_print(player1, { 'tianfu.kytd_over2', k })
-            end
-        end
-
-        new_print(player, { 'tianfu.kytd_over', k })
-        return true
     end
+
+    if k >= 10 then
+        k = 10
+    end
+    for i = 1, #all_player do
+        local player1 = all_player[i]
+        rpg_t[player1.index].dexterity = rpg_t[player1.index].dexterity + k * ({1, 1, 2, 2, 3})[q_idx or 1]
+        if player1 ~= player then
+            new_print(player1, { 'tianfu.kytd_over2', k })
+        end
+    end
+
+    new_print(player, { 'tianfu.kytd_over', k })
+    return true
 end
 
 local function zhrm(player, q_idx)
-    if check_tick(player, 'zhrm') then
-        local rpg_t = rpgtable.get('rpg_t')
-        rpg_t[player.index].xp = rpg_t[player.index].xp + math.floor(rpg_t[player.index].mana_max * 0.5) * COEFF_REG[q_idx or 1]
-        return true
-    end
+    local rpg_t = rpgtable.get('rpg_t')
+    rpg_t[player.index].xp = rpg_t[player.index].xp + math.floor(rpg_t[player.index].mana_max * 0.5) * COEFF_REG[q_idx or 1]
+    return true
 end
 
 -- scmcc 采矿判定矿名：每次施法内容不变，提为模块级只读常量
 local ores = { 'iron-ore', 'copper-ore', 'stone', 'coal' }
 local function scmcc(player, q_idx)
-    if check_tick(player, 'scmcc') then
-        local main_table = WPT.get()
-        if main_table.tank[player.index] and main_table.tank[player.index].valid then
-            local rpg_t = rpgtable.get('rpg_t')
-            if not rpg_t[player.index] then
-                return
-            end
+    local main_table = WPT.get()
+    if main_table.tank[player.index] and main_table.tank[player.index].valid then
+        local rpg_t = rpgtable.get('rpg_t')
+        if not rpg_t[player.index] then
+            return
+        end
 
-            local position = main_table.tank[player.index].position
-            local surface = main_table.tank[player.index].surface
+        local position = main_table.tank[player.index].position
+        local surface = main_table.tank[player.index].surface
 
-            if not main_table.scmcc_data then
-                main_table.scmcc_data = {}
-            end
-            if not main_table.scmcc_data[player.index] then
-                main_table.scmcc_data[player.index] = {
-                    last_position = { x = position.x, y = position.y },
-                    stay_start_tick = game.tick
+        if not main_table.scmcc_data then
+            main_table.scmcc_data = {}
+        end
+        if not main_table.scmcc_data[player.index] then
+            main_table.scmcc_data[player.index] = {
+                last_position = { x = position.x, y = position.y },
+                stay_start_tick = game.tick
+            }
+        end
+
+        local player_data = main_table.scmcc_data[player.index]
+        local last_pos = player_data.last_position
+
+        local position_changed = math.abs(position.x - last_pos.x) > 0.1 or math.abs(position.y - last_pos.y) > 0.1
+
+        if position_changed then
+            player_data.last_position = { x = position.x, y = position.y }
+            player_data.stay_start_tick = game.tick
+        else
+            local stay_duration = game.tick - player_data.stay_start_tick
+            if stay_duration >= 7200 then
+                local dexterity = rpg_t[player.index].dexterity
+                local strength = rpg_t[player.index].strength
+
+                local base_value = math.min(math.max(dexterity, strength), 3000)
+
+                local amount = math.floor((math.floor(base_value / 64) + 1) * COEFF_REG[q_idx or 1])
+
+                local dist = 3
+                local abc = 1
+
+                local directions = {
+                    { x_dir = 1, y_dir = 1, ore_index = 1 },
+                    { x_dir = -1, y_dir = 1, ore_index = 2 },
+                    { x_dir = 1, y_dir = -1, ore_index = 3 },
+                    { x_dir = -1, y_dir = -1, ore_index = 4 }
                 }
-            end
 
-            local player_data = main_table.scmcc_data[player.index]
-            local last_pos = player_data.last_position
+                for _, dir in pairs(directions) do
+                    for a = 1, 20 do
+                        for b = 1, 20 do
+                            local p = {
+                                x = position.x + (dir.x_dir * a) + (dir.x_dir * dist),
+                                y = position.y + (dir.y_dir * b) + (dir.y_dir * dist)
+                            }
+                            local existing_entities = surface.find_entities_filtered({
+                                position = p,
+                                radius = 0.5,
+                                type = 'resource'
+                            })
 
-            local position_changed = math.abs(position.x - last_pos.x) > 0.1 or math.abs(position.y - last_pos.y) > 0.1
+                            if #existing_entities > 0 then
+                                local existing_entity = existing_entities[1]
 
-            if position_changed then
-                player_data.last_position = { x = position.x, y = position.y }
-                player_data.stay_start_tick = game.tick
-            else
-                local stay_duration = game.tick - player_data.stay_start_tick
-                if stay_duration >= 7200 then
-                    local dexterity = rpg_t[player.index].dexterity
-                    local strength = rpg_t[player.index].strength
-
-                    local base_value = math.min(math.max(dexterity, strength), 3000)
-
-                    local amount = math.floor((math.floor(base_value / 64) + 1) * COEFF_REG[q_idx or 1])
-
-                    local dist = 3
-                    local abc = 1
-
-                    local directions = {
-                        { x_dir = 1, y_dir = 1, ore_index = 1 },
-                        { x_dir = -1, y_dir = 1, ore_index = 2 },
-                        { x_dir = 1, y_dir = -1, ore_index = 3 },
-                        { x_dir = -1, y_dir = -1, ore_index = 4 }
-                    }
-
-                    for _, dir in pairs(directions) do
-                        for a = 1, 20 do
-                            for b = 1, 20 do
-                                local p = {
-                                    x = position.x + (dir.x_dir * a) + (dir.x_dir * dist),
-                                    y = position.y + (dir.y_dir * b) + (dir.y_dir * dist)
-                                }
-                                local existing_entities = surface.find_entities_filtered({
-                                    position = p,
-                                    radius = 0.5,
-                                    type = 'resource'
-                                })
-
-                                if #existing_entities > 0 then
-                                    local existing_entity = existing_entities[1]
-
-                                    if existing_entity.name == ores[dir.ore_index] then
-                                        existing_entity.amount = existing_entity.amount + (amount * abc)
-                                    end
-                                else
-                                    if surface.can_place_entity { name = ores[dir.ore_index], position = p } then
-                                        surface.create_entity({
-                                            name = ores[dir.ore_index],
-                                            position = p,
-                                            amount = amount * abc
-                                        })
-                                    end
+                                if existing_entity.name == ores[dir.ore_index] then
+                                    existing_entity.amount = existing_entity.amount + (amount * abc)
+                                end
+                            else
+                                if surface.can_place_entity { name = ores[dir.ore_index], position = p } then
+                                    surface.create_entity({
+                                        name = ores[dir.ore_index],
+                                        position = p,
+                                        amount = amount * abc
+                                    })
                                 end
                             end
                         end
                     end
-
-                    new_print(player, { 'tianfu.scmcc_over', amount * abc * 1600 })
-                    player_data.stay_start_tick = game.tick
                 end
+
+                new_print(player, { 'tianfu.scmcc_over', amount * abc * 1600 })
+                player_data.stay_start_tick = game.tick
             end
         end
     end
@@ -1860,50 +1713,44 @@ local function scmcc(player, q_idx)
 end
 
 local function mbz(player, q_idx)
-    if check_tick(player, 'mbz') then
-        local rpg_t = rpgtable.get('rpg_t')
-        rpg_t[player.index].dexterity = math.floor((math.floor(rpg_t[player.index].level * 2) + 10) * COEFF_REG[q_idx])
-        return true
-    end
+    local rpg_t = rpgtable.get('rpg_t')
+    rpg_t[player.index].dexterity = math.floor((math.floor(rpg_t[player.index].level * 2) + 10) * COEFF_REG[q_idx])
+    return true
 end
 
 local function tls(player, q_idx)
-    if check_tick(player, 'tls') then
-        local rpg_t = rpgtable.get('rpg_t')
-        local k = (math.floor(rpg_t[player.index].level / 35) + 1) * ({1, 1, 2, 2, 3})[q_idx]
-        if k >= 4 then
-            k = 4
-        end
-        for i = 1, k do
-            tzbd(player)
-        end
-        new_print(player, { 'tianfu.tls_over' })
-        return true
+    local rpg_t = rpgtable.get('rpg_t')
+    local k = (math.floor(rpg_t[player.index].level / 35) + 1) * ({1, 1, 2, 2, 3})[q_idx]
+    if k >= 4 then
+        k = 4
     end
+    for i = 1, k do
+        tzbd(player)
+    end
+    new_print(player, { 'tianfu.tls_over' })
+    return true
 end
 
 local function zsfs(player, q_idx)
-    if check_tick(player, 'zsfs') then
-        local players = game.connected_players
-        local all_player = {}
-        local max = 0
-        local rpg_t = rpgtable.get('rpg_t')
-        local coin = 0
-        for i = 1, #players do
-            local player1 = players[i]
-            if rpg_t[player1.index].level > max then
-                coin = math.floor(player1.get_item_count('coin') * 0.05 * COEFF_REG[q_idx])
-            end
+    local players = game.connected_players
+    local all_player = {}
+    local max = 0
+    local rpg_t = rpgtable.get('rpg_t')
+    local coin = 0
+    for i = 1, #players do
+        local player1 = players[i]
+        if rpg_t[player1.index].level > max then
+            coin = math.floor(player1.get_item_count('coin') * 0.05 * COEFF_REG[q_idx])
         end
-        if coin >= 10000 then
-            coin = 10000
-        end
-        if coin > 0 then
-            insert_item_to_player(player, 'coin', coin)
-            new_print(player, { 'tianfu.zsfs_over', coin })
-        end
-        return true
     end
+    if coin >= 10000 then
+        coin = 10000
+    end
+    if coin > 0 then
+        insert_item_to_player(player, 'coin', coin)
+        new_print(player, { 'tianfu.zsfs_over', coin })
+    end
+    return true
 end
 
 local function djrc(player, q_idx)
@@ -1923,7 +1770,7 @@ local function djrc(player, q_idx)
         return false
     end
 
-    if check_tick(player, 'djrc') then
+    do
         local point_count = ({1, 1, 2, 2, 3})[q_idx or 1]
         if not main_table.tianfu_count[player.index] then
             main_table.tianfu_count[player.index] = 0
@@ -1939,221 +1786,196 @@ end
 local function pulu(player, q_idx)
     
     
-    if check_tick(player, 'pulu') then
-        if player.force.name ~= "player" then return end
-        local surface = player.physical_surface
-        local position = player.physical_position
-        
-        -- 设定范围
-        local width = math.floor(20 * COEFF_REG[q_idx])
-        local radius = width * 0.5
-        local tiles_to_set = {}
+    if player.force.name ~= "player" then return end
+    local surface = player.physical_surface
+    local position = player.physical_position
+    -- 设定范围
+    local width = math.floor(20 * COEFF_REG[q_idx])
+    local radius = width * 0.5
+    local tiles_to_set = {}
 
-        local function is_bad_tile(tile, q_idx)
-            if not tile.valid then return true end
-            
-            local name = tile.name
-            
-            if string.find(name, "water") or 
-               string.find(name, "lava") or 
-               string.find(name, "oil") or 
-               string.find(name, "out-of-map") then
-                return true
-            end
-            
-            local mask = tile.prototype.collision_mask
-            
-            if mask then
-                -- 如果地砖阻挡了“水层”（它是水）
-                if mask["water-tile"] then return true end
-                
-                if mask["player-layer"] then return true end
-                
-                if mask["item-layer"] then return true end
-                
-                -- Space Age 特有的层检测（如果存在）
-                if mask["object-layer"] then return true end
-            end
-
-            -- 3. 如果已经是石路了，就不用铺了（省性能）
-            if name == "stone-path" then return true end
-            
-            if name == "concrete" or name == "hazard-concrete-left" or name == "refined-concrete" then 
-                return true 
-            end
-
-            return false
+    local function is_bad_tile(tile, q_idx)
+        if not tile.valid then return true end
+        local name = tile.name
+        if string.find(name, "water") or
+           string.find(name, "lava") or
+           string.find(name, "oil") or
+           string.find(name, "out-of-map") then
+            return true
+        end
+        local mask = tile.prototype.collision_mask
+        if mask then
+            -- 如果地砖阻挡了“水层”（它是水）
+            if mask["water-tile"] then return true end
+            if mask["player-layer"] then return true end
+            if mask["item-layer"] then return true end
+            -- Space Age 特有的层检测（如果存在）
+            if mask["object-layer"] then return true end
         end
 
-        for a = 1, width do
-            for b = 1, width do
-                local p = { 
-                    x = position.x - radius + a, 
-                    y = position.y - radius + b 
-                }
-                
-                local tile = surface.get_tile(p)
-                
-                if not is_bad_tile(tile) then
-                    table.insert(tiles_to_set, {
-                        name = "stone-path",
-                        position = p
-                    })
-                end
-            end
+        -- 3. 如果已经是石路了，就不用铺了（省性能）
+        if name == "stone-path" then return true end
+        if name == "concrete" or name == "hazard-concrete-left" or name == "refined-concrete" then
+            return true
         end
 
-        if #tiles_to_set > 0 then
-            -- 使用 true 启用边缘修正
-            surface.set_tiles(tiles_to_set, true)
-            new_print(player, { 'tianfu.pulu_over' })
-        end
-        
-        return true
+        return false
     end
+
+    for a = 1, width do
+        for b = 1, width do
+            local p = {
+                x = position.x - radius + a,
+                y = position.y - radius + b
+            }
+            local tile = surface.get_tile(p)
+            if not is_bad_tile(tile) then
+                table.insert(tiles_to_set, {
+                    name = "stone-path",
+                    position = p
+                })
+            end
+        end
+    end
+
+    if #tiles_to_set > 0 then
+        -- 使用 true 启用边缘修正
+        surface.set_tiles(tiles_to_set, true)
+        new_print(player, { 'tianfu.pulu_over' })
+    end
+    return true
 end
 
 local function dafs(player, q_idx)
-    if check_tick(player, 'dafs') then
-        local biters = player.physical_surface.count_entities_filtered {
-            position = player.physical_position,
-            radius = 16,
-            type = {'unit', 'spider-unit'},
-            force = game.forces.player,
-            limit = 20
-        }
-        if biters == 0 then
-            return false
-        end
-        local rpg_t = rpgtable.get('rpg_t')
-        rpg_t[player.index].xp = rpg_t[player.index].xp + biters * ({1, 1, 2, 2, 3})[q_idx]
-        new_print(player, { 'tianfu.dafs_over', biters })
-        return true
+    local biters = player.physical_surface.count_entities_filtered {
+        position = player.physical_position,
+        radius = 16,
+        type = {'unit', 'spider-unit'},
+        force = game.forces.player,
+        limit = 20
+    }
+    if biters == 0 then
+        return false
     end
+    local rpg_t = rpgtable.get('rpg_t')
+    rpg_t[player.index].xp = rpg_t[player.index].xp + biters * ({1, 1, 2, 2, 3})[q_idx]
+    new_print(player, { 'tianfu.dafs_over', biters })
+    return true
 end
 
 local function ljss(player, q_idx)
-    if check_tick(player, 'ljss') then
-        local biters = player.physical_surface.find_entities_filtered({
-            position = player.physical_position,
-            radius = 16,
-            type = {'unit', 'spider-unit'},
-            force = game.forces.player,
-            limit = 20
-        })
-        if #biters == 0 then
-            return false
-        end
-        local rpg_t = rpgtable.get('rpg_t')
-        local k = (math.floor(rpg_t[player.index].magicka / 125) + 1) * ({1, 1, 2, 2, 3})[q_idx]
-        rpg_t[player.index].xp = rpg_t[player.index].xp + #biters * k
-
-        for _, v in pairs(biters) do
-            if v and v.valid then
-                v.die()
-            end
-        end
-
-        new_print(player, { 'tianfu.ljss_over', #biters * k })
-        return true
+    local biters = player.physical_surface.find_entities_filtered({
+        position = player.physical_position,
+        radius = 16,
+        type = {'unit', 'spider-unit'},
+        force = game.forces.player,
+        limit = 20
+    })
+    if #biters == 0 then
+        return false
     end
+    local rpg_t = rpgtable.get('rpg_t')
+    local k = (math.floor(rpg_t[player.index].magicka / 125) + 1) * ({1, 1, 2, 2, 3})[q_idx]
+    rpg_t[player.index].xp = rpg_t[player.index].xp + #biters * k
+
+    for _, v in pairs(biters) do
+        if v and v.valid then
+            v.die()
+        end
+    end
+
+    new_print(player, { 'tianfu.ljss_over', #biters * k })
+    return true
 end
 
 local function mfxd(player, q_idx)
-    if check_tick(player, 'mfxt') then
-        local rpg_t = rpgtable.get('rpg_t')
-        local k = math.floor(rpg_t[player.index].magicka / 100) + 1
-        insert_item_to_player(player, 'distractor-capsule', k, QUALITY_NAMES[q_idx])
-        new_print(player, { 'tianfu.mfxt_over', k })
+    local rpg_t = rpgtable.get('rpg_t')
+    local k = math.floor(rpg_t[player.index].magicka / 100) + 1
+    insert_item_to_player(player, 'distractor-capsule', k, QUALITY_NAMES[q_idx])
+    new_print(player, { 'tianfu.mfxt_over', k })
 
-        return true
-    end
+    return true
 end
 
 local function ylsgd(player, q_idx)
  
     
-    if check_tick(player, 'ylsgd') then
-        -- 基础建筑数量：6个
+    -- 基础建筑数量：6个
 
-    if player.force.name ~= "player" then
+if player.force.name ~= "player" then
+    return
+end
+    local base_buildings = 6
+
+    -- 获取玩家的敏捷值
+    local rpg_t = rpgtable.get('rpg_t')
+    local attribute_val = rpg_t[player.index].dexterity or 0
+
+    -- 计算额外的建筑数量：每200点，额外多建造3个
+    local extra_buildings = math.floor(attribute_val / 200) * 3
+
+    -- 总建筑数量上限
+    local max_buildings = math.floor((base_buildings + extra_buildings) * COEFF_LOW[q_idx])
+
+    local count = 0
+    local surface = player.physical_surface -- 缓存surface，稍微优化性能
+
+    -- 查找附近的幽灵实体
+    local ghost_count = surface.count_entities_filtered({
+        position = player.physical_position,
+        name = 'entity-ghost',
+        radius = 13,
+        force = game.forces.player
+    })
+
+    if ghost_count == 0 then
         return
     end
-        local base_buildings = 6
 
-        -- 获取玩家的敏捷值
-        local rpg_t = rpgtable.get('rpg_t')
-        local attribute_val = rpg_t[player.index].dexterity or 0 
+    local ghosts = surface.find_entities_filtered({
+        position = player.physical_position,
+        name = 'entity-ghost',
+        radius = 13,
+        force = game.forces.player
+    })
 
-        -- 计算额外的建筑数量：每200点，额外多建造3个
-        local extra_buildings = math.floor(attribute_val / 200) * 3
-
-        -- 总建筑数量上限
-        local max_buildings = math.floor((base_buildings + extra_buildings) * COEFF_LOW[q_idx])
-
-        local count = 0
-        local surface = player.physical_surface -- 缓存surface，稍微优化性能
-
-        -- 查找附近的幽灵实体
-        local ghost_count = surface.count_entities_filtered({
-            position = player.physical_position,
-            name = 'entity-ghost',
-            radius = 13,
-            force = game.forces.player
-        })
-
-        if ghost_count == 0 then
-            return
+    for _, ghost in pairs(ghosts) do
+        -- 达到上限停止
+        if count >= max_buildings then
+            break
         end
 
-        local ghosts = surface.find_entities_filtered({
-            position = player.physical_position,
-            name = 'entity-ghost',
-            radius = 13,
-            force = game.forces.player
-        })
-
-        for _, ghost in pairs(ghosts) do
-            -- 达到上限停止
-            if count >= max_buildings then
-                break
-            end
-
-            -- 检查幽灵是否有效
-            if ghost.valid then
-                local ghost_name = ghost.ghost_name
-                
-                -- 检查是否在黑名单中
-                if not ban_build_name[ghost_name] then
-                    -- 扣除件数 = 放置该实体所需件数（items_to_place_this[1].count）
-                    local place_item, place_count = ghost_place_item(ghost)
-                    if place_item then
-                        local player_have = player.get_item_count(place_item)
-                        
-                        if player_have >= place_count then
-                            -- 使用 revive() 复活实体
-                            if validate_ghost(ghost, place_item) then
-                                local success, _ = ghost.revive({raise_revive = true})
-                                
-                                -- 如果复活成功（没有被障碍物挡住）
-                                if success then
-                                    -- 扣除玩家物品
-                                    player.remove_item({
-                                        name = place_item,
-                                        count = place_count
-                                    })
-                                    count = count + 1
-                                end
+        -- 检查幽灵是否有效
+        if ghost.valid then
+            local ghost_name = ghost.ghost_name
+            -- 检查是否在黑名单中
+            if not ban_build_name[ghost_name] then
+                -- 扣除件数 = 放置该实体所需件数（items_to_place_this[1].count）
+                local place_item, place_count = ghost_place_item(ghost)
+                if place_item then
+                    local player_have = player.get_item_count(place_item)
+                    if player_have >= place_count then
+                        -- 使用 revive() 复活实体
+                        if validate_ghost(ghost, place_item) then
+                            local success, _ = ghost.revive({raise_revive = true})
+                            -- 如果复活成功（没有被障碍物挡住）
+                            if success then
+                                -- 扣除玩家物品
+                                player.remove_item({
+                                    name = place_item,
+                                    count = place_count
+                                })
+                                count = count + 1
                             end
                         end
-                    else
-                        -- items_to_place_this 为空 ⇒ 没有任何物品能放置出这个实体：这一类不由本自动建造
-                        -- 链路负责（不是错误），但也不静默跳过——留下可查的说明行
-                        log('[BA-GHOST] not-buildable-class talent=ylsgd tick=' .. game.tick ..
-                            ' player=' .. player.index .. ' ghost_name=' .. tostring(ghost_name) ..
-                            ' unit=' .. tostring(ghost.unit_number) ..
-                            ' reason=ghost_prototype.items_to_place_this empty (no item places this entity)')
                     end
+                else
+                    -- items_to_place_this 为空 ⇒ 没有任何物品能放置出这个实体：这一类不由本自动建造
+                    -- 链路负责（不是错误），但也不静默跳过——留下可查的说明行
+                    log('[BA-GHOST] not-buildable-class talent=ylsgd tick=' .. game.tick ..
+                        ' player=' .. player.index .. ' ghost_name=' .. tostring(ghost_name) ..
+                        ' unit=' .. tostring(ghost.unit_number) ..
+                        ' reason=ghost_prototype.items_to_place_this empty (no item places this entity)')
                 end
             end
         end
@@ -2184,287 +2006,271 @@ end
 
 
 local function fuzhushou(player, q_idx)
-    if check_tick(player, 'fuzhushou') then
-        if player.force.name~='player' then
-            return
+    if player.force.name~='player' then
+        return
+    end
+    -- 物品价值表 (键是 ghost_name)
+    local item_values = {
+        -- 传送带类
+        ['underground-belt'] = 8,
+        ['fast-underground-belt'] = 24,
+        ['express-underground-belt'] = 172,
+
+        ['splitter'] = 8,
+        ['fast-splitter'] = 32,
+        ['express-splitter'] = 248,
+
+        -- 机械臂类
+        ['inserter'] = 2,
+        ['long-handed-inserter'] = 4,
+        ['fast-inserter'] = 8,
+        ['bulk-inserter'] = 128,
+
+        -- 管道类
+        ['pipe'] = 1,
+        ['pipe-to-ground'] = 15
+    }
+
+    -- 获取玩家的敏捷值
+    local rpg_t = rpgtable.get('rpg_t')
+    local agility = math.min(rpg_t[player.index].dexterity or 0, 3000)
+
+    -- 根据敏捷计算可生成的总价值
+    local base_value = 10
+    local agility_bonus = math.floor(agility / 100) * 5
+    local total_value = math.floor((base_value + agility_bonus) * COEFF_LOW[q_idx])
+
+    local used_value = 0
+    local pending_ghosts = {}   -- 待复活幽灵（延迟到机械臂抓取时刻复活，实现"先动画后实体"的视觉同步）
+    local surface = player.physical_surface -- 缓存一下提高性能
+
+    -- 查找玩家附近的实体幽灵
+    local ghost_count = surface.count_entities_filtered({
+        position = player.physical_position,
+        name = 'entity-ghost',
+        radius = 16,
+        force = game.forces.player
+    })
+
+    if ghost_count == 0 then
+        return
+    end
+
+    local ghosts = surface.find_entities_filtered({
+        position = player.physical_position,
+        name = 'entity-ghost',
+        radius = 16,
+        force = game.forces.player
+    })
+
+    for _, ghost in pairs(ghosts) do
+        -- 如果点数用完了，直接退出循环，节省性能
+        if used_value >= total_value then
+            break
         end
-        -- 物品价值表 (键是 ghost_name)
-        local item_values = {
-            -- 传送带类
-            ['underground-belt'] = 8,
-            ['fast-underground-belt'] = 24,
-            ['express-underground-belt'] = 172,
 
-            ['splitter'] = 8,
-            ['fast-splitter'] = 32,
-            ['express-splitter'] = 248,
+        if ghost.valid then
+            local g_name = ghost.ghost_name
 
-            -- 机械臂类
-            ['inserter'] = 2,
-            ['long-handed-inserter'] = 4,
-            ['fast-inserter'] = 8,
-            ['bulk-inserter'] = 128,
+            -- 检查是否在价值表中
+            if item_values[g_name] then
+                local item_value = item_values[g_name]
 
-            -- 管道类
-            ['pipe'] = 1,
-            ['pipe-to-ground'] = 15
-        }
+                -- 检查剩余价值是否足够
+                if (used_value + item_value) <= total_value then
 
-        -- 获取玩家的敏捷值
-        local rpg_t = rpgtable.get('rpg_t')
-        local agility = math.min(rpg_t[player.index].dexterity or 0, 3000)
-
-        -- 根据敏捷计算可生成的总价值
-        local base_value = 10
-        local agility_bonus = math.floor(agility / 100) * 5
-        local total_value = math.floor((base_value + agility_bonus) * COEFF_LOW[q_idx])
-
-        local used_value = 0
-        local pending_ghosts = {}   -- 待复活幽灵（延迟到机械臂抓取时刻复活，实现"先动画后实体"的视觉同步）
-        local surface = player.physical_surface -- 缓存一下提高性能
-
-        -- 查找玩家附近的实体幽灵
-        local ghost_count = surface.count_entities_filtered({
-            position = player.physical_position,
-            name = 'entity-ghost',
-            radius = 16,
-            force = game.forces.player
-        })
-
-        if ghost_count == 0 then
-            return
-        end
-
-        local ghosts = surface.find_entities_filtered({
-            position = player.physical_position,
-            name = 'entity-ghost',
-            radius = 16,
-            force = game.forces.player
-        })
-
-        for _, ghost in pairs(ghosts) do
-            -- 如果点数用完了，直接退出循环，节省性能
-            if used_value >= total_value then
-                break
-            end
-
-            if ghost.valid then
-                local g_name = ghost.ghost_name
-
-                -- 检查是否在价值表中
-                if item_values[g_name] then
-                    local item_value = item_values[g_name]
-
-                    -- 检查剩余价值是否足够
-                    if (used_value + item_value) <= total_value then
-
-                        if validate_ghost(ghost, g_name) then
-                            pending_ghosts[#pending_ghosts + 1] = ghost
-                            used_value = used_value + item_value
-                        end
+                    if validate_ghost(ghost, g_name) then
+                        pending_ghosts[#pending_ghosts + 1] = ghost
+                        used_value = used_value + item_value
                     end
                 end
             end
         end
-
-        if #pending_ghosts > 0 then
-            revive_pending_ghosts(player, pending_ghosts)
-        end
-
-        return true
     end
+
+    if #pending_ghosts > 0 then
+        revive_pending_ghosts(player, pending_ghosts)
+    end
+
+    return true
 end
 
 local function tann(player, q_idx)
-    if check_tick(player, 'tann') then
-        local players = game.connected_players
-        local all_player = {}
-        for i = 1, #players do
-            local player1 = players[i]
-            if player1.name ~= player.name then
-                all_player[#all_player + 1] = player1.index
-            end
+    local players = game.connected_players
+    local all_player = {}
+    for i = 1, #players do
+        local player1 = players[i]
+        if player1.name ~= player.name then
+            all_player[#all_player + 1] = player1.index
         end
-        if #all_player == 0 then
-            return false
-        end
-        local index = all_player[math.random(1, #all_player)]
-        local rpg_t = rpgtable.get('rpg_t')
-        local k = ((3 + math.floor(rpg_t[player.index].dexterity / 100)) / 100) * COEFF_REG[q_idx]
-        if k >= 0.1 then
-            k = 0.1
-        end
-        local target_player = game.players[index]
-        local coin = 0
-        if target_player.character then
-            coin = math.floor(target_player.character.get_item_count('coin') * k)
-        end
-        if coin >= 0 then
-            insert_item_to_player(player, 'coin', coin)
-
-            new_print(player, { 'tianfu.tann_over', coin })
-        end
-        return true
     end
-end
+    if #all_player == 0 then
+        return false
+    end
+    local index = all_player[math.random(1, #all_player)]
+    local rpg_t = rpgtable.get('rpg_t')
+    local k = ((3 + math.floor(rpg_t[player.index].dexterity / 100)) / 100) * COEFF_REG[q_idx]
+    if k >= 0.1 then
+        k = 0.1
+    end
+    local target_player = game.players[index]
+    local coin = 0
+    if target_player.character then
+        coin = math.floor(target_player.character.get_item_count('coin') * k)
+    end
+    if coin >= 0 then
+        insert_item_to_player(player, 'coin', coin)
 
-local function rsrl(player, q_idx)
-    if check_tick(player, 'rsrl') then
-        if player.force.name ~= "player" then
-            return
-        end
-        local rpg_t = rpgtable.get('rpg_t')
-        local count = math.floor(math.max(rpg_t[player.index].strength, rpg_t[player.index].dexterity) * COEFF_LOW[q_idx])
-        local smelted_items = {}
-
-        local iron = player.character.get_item_count('iron-ore')
-        if iron > 0 and count > 0 then
-            local smelt_count = math.min(iron, count)
-            player.remove_item {
-                name = 'iron-ore',
-                count = smelt_count
-            }
-            player.insert({name = 'iron-plate', count = smelt_count})
-
-            count = count - smelt_count
-            smelted_items['iron-plate'] = smelt_count
-        end
-
-        local copper = player.character.get_item_count('copper-ore')
-        if copper > 0 and count > 0 then
-            local smelt_count = math.min(copper, count)
-            player.remove_item {
-                name = 'copper-ore',
-                count = smelt_count
-            }
-            player.insert({name = 'copper-plate', count = smelt_count})
-          
-            count = count - smelt_count
-            smelted_items['copper-plate'] = smelt_count
-        end
-
-        local stone = player.character.get_item_count('stone')
-        if stone > 0 and count > 0 then
-            local smelt_count = math.min(stone, count)
-            player.remove_item {
-                name = 'stone',
-                count = smelt_count
-            }
-            player.insert({name = 'stone-brick', count = smelt_count})
-           
-            count = count - smelt_count
-            smelted_items['stone-brick'] = smelt_count
-        end
-
-        -- 显示获得的物品悬浮文字
-        for item_name, item_count in pairs(smelted_items) do
-            player.create_local_flying_text({
-                text = "+" .. item_count .. " [img=item/" .. item_name .. "]",
-                position = player.physical_position,
-                color = { r = 200 / 255, g = 160 / 255, b = 30 / 255 }
-            })
-        end
-
-        new_print(player, { 'tianfu.rsrl_over' })
+        new_print(player, { 'tianfu.tann_over', coin })
     end
     return true
 end
 
-local function xly(player, q_idx)
-    if check_tick(player, 'xly') then
-        local total = 0
-        local players = game.connected_players
-        for i = 1, #players do
-            local player1 = players[i]
-            if player1.afk_time < 36000 then
-                total = total + 1
-            end
-        end
-
-        local rpg_t = rpgtable.get('rpg_t')
-        local all_xp = math.floor(math.min(2000, 100 * (math.floor(rpg_t[player.index].level / 10) + 1)) * COEFF_REG[q_idx])
-        local xp_per_player = math.floor(all_xp / total)
-        for i = 1, #players do
-            local player1 = players[i]
-            if player1.afk_time < 36000 then
-                rpg_t[player1.index].xp = rpg_t[player1.index].xp + xp_per_player
-                -- 为每个收到经验的玩家添加提示
-                if player1.index ~= player.index then
-                    player1.create_local_flying_text{
-                        text = {'tianfu.xly_receive', xp_per_player, player.name},
-                        color = {r=0.2, g=0.8, b=1.0},
-                        position = player1.physical_position,
-                        speed = 0.8
-                    }
-                end
-            end
-        end
-
-        new_print(player, { 'tianfu.xly_over', all_xp })
-        return true
+local function rsrl(player, q_idx)
+    if player.force.name ~= "player" then
+        return
     end
+    local rpg_t = rpgtable.get('rpg_t')
+    local count = math.floor(math.max(rpg_t[player.index].strength, rpg_t[player.index].dexterity) * COEFF_LOW[q_idx])
+    local smelted_items = {}
+
+    local iron = player.character.get_item_count('iron-ore')
+    if iron > 0 and count > 0 then
+        local smelt_count = math.min(iron, count)
+        player.remove_item {
+            name = 'iron-ore',
+            count = smelt_count
+        }
+        player.insert({name = 'iron-plate', count = smelt_count})
+
+        count = count - smelt_count
+        smelted_items['iron-plate'] = smelt_count
+    end
+
+    local copper = player.character.get_item_count('copper-ore')
+    if copper > 0 and count > 0 then
+        local smelt_count = math.min(copper, count)
+        player.remove_item {
+            name = 'copper-ore',
+            count = smelt_count
+        }
+        player.insert({name = 'copper-plate', count = smelt_count})
+        count = count - smelt_count
+        smelted_items['copper-plate'] = smelt_count
+    end
+
+    local stone = player.character.get_item_count('stone')
+    if stone > 0 and count > 0 then
+        local smelt_count = math.min(stone, count)
+        player.remove_item {
+            name = 'stone',
+            count = smelt_count
+        }
+        player.insert({name = 'stone-brick', count = smelt_count})
+        count = count - smelt_count
+        smelted_items['stone-brick'] = smelt_count
+    end
+
+    -- 显示获得的物品悬浮文字
+    for item_name, item_count in pairs(smelted_items) do
+        player.create_local_flying_text({
+            text = "+" .. item_count .. " [img=item/" .. item_name .. "]",
+            position = player.physical_position,
+            color = { r = 200 / 255, g = 160 / 255, b = 30 / 255 }
+        })
+    end
+
+    new_print(player, { 'tianfu.rsrl_over' })
+    return true
+end
+
+local function xly(player, q_idx)
+    local total = 0
+    local players = game.connected_players
+    for i = 1, #players do
+        local player1 = players[i]
+        if player1.afk_time < 36000 then
+            total = total + 1
+        end
+    end
+
+    local rpg_t = rpgtable.get('rpg_t')
+    local all_xp = math.floor(math.min(2000, 100 * (math.floor(rpg_t[player.index].level / 10) + 1)) * COEFF_REG[q_idx])
+    local xp_per_player = math.floor(all_xp / total)
+    for i = 1, #players do
+        local player1 = players[i]
+        if player1.afk_time < 36000 then
+            rpg_t[player1.index].xp = rpg_t[player1.index].xp + xp_per_player
+            -- 为每个收到经验的玩家添加提示
+            if player1.index ~= player.index then
+                player1.create_local_flying_text{
+                    text = {'tianfu.xly_receive', xp_per_player, player.name},
+                    color = {r=0.2, g=0.8, b=1.0},
+                    position = player1.physical_position,
+                    speed = 0.8
+                }
+            end
+        end
+    end
+
+    new_print(player, { 'tianfu.xly_over', all_xp })
+    return true
 end
 
 local function tzzj(player, q_idx)
-    if check_tick(player, 'tzzj') then
-        local k = 0
-        k = player.character.get_item_count('coin')
-        local count = math.floor(k * 0.05 * COEFF_REG[q_idx])
-        if count >= 20000 then
-            count = 20000
-        end
-        if count > 1 then
-            insert_item_to_player(player, 'coin', count)
-            new_print(player, { 'tianfu.tzzj_over' })
-        end
+    local k = 0
+    k = player.character.get_item_count('coin')
+    local count = math.floor(k * 0.05 * COEFF_REG[q_idx])
+    if count >= 20000 then
+        count = 20000
+    end
+    if count > 1 then
+        insert_item_to_player(player, 'coin', count)
+        new_print(player, { 'tianfu.tzzj_over' })
     end
     return true
 end
 
 local function hhc(player, q_idx)
-    if check_tick(player, 'hhc') then
-        local position = player.physical_position
-        local entities = EntityCache.find_entities_cached(player.physical_surface, {
-            position = position,
-            type = goal,
-            radius = 12,
-            force = game.forces.enemy,
-        })
+    local position = player.physical_position
+    local entities = EntityCache.find_entities_cached(player.physical_surface, {
+        position = position,
+        type = goal,
+        radius = 12,
+        force = game.forces.enemy,
+    })
 
-        if #entities == 0 then
-            return false
-        else
-            local target = entities[1]
-            if target and target.valid then
-                player.physical_surface.create_entity({
-                    name = 'slowdown-capsule',
-                    position = position,
-                    force = 'player',
-                    source = player.character,
-                    target = target.position,
-                    speed = 1,
-                    player = player,
-                    quality = QUALITY_NAMES[q_idx or 1]
+    if #entities == 0 then
+        return false
+    else
+        local target = entities[1]
+        if target and target.valid then
+            player.physical_surface.create_entity({
+                name = 'slowdown-capsule',
+                position = position,
+                force = 'player',
+                source = player.character,
+                target = target.position,
+                speed = 1,
+                player = player,
+                quality = QUALITY_NAMES[q_idx or 1]
 
-                })
-            end
-            return true
+            })
         end
+        return true
     end
 end
 
 local function jgq(player, q_idx)
-    if check_tick(player, 'jgq') then
-        new_print(player, { 'tianfu.jgq_over' })
+    new_print(player, { 'tianfu.jgq_over' })
 
-        local index = upgrade_spell(player, "jgq", { 'spells.jgq' }, true)
-        local loop_n = math.max(1, math.floor(index * COEFF_REG[q_idx]))
+    local index = RPG_spee.spells.upgrade_spell(player, "jgq", true)
+    local loop_n = math.max(1, math.floor(index * COEFF_REG[q_idx]))
 
-        for i = 1, loop_n do
-            Task.set_timeout_in_ticks(i * 15, jgq_work, player)
-        end
-        return true
+    for i = 1, loop_n do
+        Task.set_timeout_in_ticks(i * 15, jgq_work, player)
     end
+    return true
 end
 
 local function xj(player, q_idx)
@@ -2477,459 +2283,418 @@ local function xj(player, q_idx)
         return false
     end
 
-    if check_tick(player, 'xj') then
-        if not player.character or not player.character.valid then
-            return false
-        end
-
-        local k = (max - now) * 0.2 * COEFF_LOW[q_idx]
-
-        splash_damage(player.physical_surface, player.physical_position, k, 6, true, player)
-
-        return true
+    if not player.character or not player.character.valid then
+        return false
     end
+
+    local k = (max - now) * 0.2 * COEFF_LOW[q_idx]
+
+    splash_damage(player.physical_surface, player.physical_position, k, 6, true, player)
+
+    return true
 end
 
 local function smlw(player, q_idx)
-    if check_tick(player, 'smlw') then
-        local rpg_t = rpgtable.get('rpg_t')
-        local luck = rpg_t[player.index].magicka
-        if luck > 1000 then luck = 1000 end
-        local magic = math.floor(luck * 3 * COEFF_REG[q_idx])
-        Loot.cool_with_quality(player.physical_surface, player.physical_surface
-            .find_non_colliding_position("steel-chest", player.physical_position, 20, 1, true) or
-            player.physical_position, 'steel-chest',
-            magic, player)
+    local rpg_t = rpgtable.get('rpg_t')
+    local luck = rpg_t[player.index].magicka
+    if luck > 1000 then luck = 1000 end
+    local magic = math.floor(luck * 3 * COEFF_REG[q_idx])
+    Loot.cool_with_quality(player.physical_surface, player.physical_surface
+        .find_non_colliding_position("steel-chest", player.physical_position, 20, 1, true) or
+        player.physical_position, 'steel-chest',
+        magic, player)
 
-        local msg = { 'amap.whatopen' }
-        Alert.alert_player(player, 5, msg)
+    local msg = { 'amap.whatopen' }
+    Alert.alert_player(player, 5, msg)
 
-        new_print(player, { 'tianfu.smlw_over' })
-        return true
-    end
+    new_print(player, { 'tianfu.smlw_over' })
+    return true
 end
 
 local function jndd(player, q_idx)
-    if check_tick(player, 'jndd') then
-        local c = player.physical_surface.count_entities_filtered({
-            position = player.physical_position,
-            radius = 16,
-            force = game.forces.player
-        })
-       
+    local c = player.physical_surface.count_entities_filtered({
+        position = player.physical_position,
+        radius = 16,
+        force = game.forces.player
+    })
 
 
-        c = math.floor(c / 5)
-        local rpg_t = rpgtable.get('rpg_t')
-        -- 品质仅作用于「每100敏捷的金币系数」K（11223公式）；每5设备的基础金币固定为1，不随品质变化（单一品质作用点）
-        local K = ({1, 1, 2, 2, 3})[q_idx]
-        local coin = c + math.floor(rpg_t[player.index].dexterity / 100) * K
-        if coin >= 1500 then
-            coin = 1500
-        end
-        if coin <= 0 then
-            return
-        end
-        insert_item_to_player(player, 'coin', coin)
-
-        new_print(player, { 'tianfu.jndd_over', coin })
-
-        return true
+    c = math.floor(c / 5)
+    local rpg_t = rpgtable.get('rpg_t')
+    -- 品质仅作用于「每100敏捷的金币系数」K（11223公式）；每5设备的基础金币固定为1，不随品质变化（单一品质作用点）
+    local K = ({1, 1, 2, 2, 3})[q_idx]
+    local coin = c + math.floor(rpg_t[player.index].dexterity / 100) * K
+    if coin >= 1500 then
+        coin = 1500
     end
+    if coin <= 0 then
+        return
+    end
+    insert_item_to_player(player, 'coin', coin)
+
+    new_print(player, { 'tianfu.jndd_over', coin })
+
+    return true
 end
 
 local function ycj(player, q_idx)
-    if check_tick(player, 'ycj') then
-        local rpg_t = rpgtable.get('rpg_t')
-        -- 基础金币数60，每100点敏捷多发10金币
-        local base_coin = 60
-        local dexterity_bonus = math.floor(rpg_t[player.index].dexterity / 100) * 10
-        local total_coin = math.floor(math.min(base_coin + dexterity_bonus, 120) * COEFF_REG[q_idx])
+    local rpg_t = rpgtable.get('rpg_t')
+    -- 基础金币数60，每100点敏捷多发10金币
+    local base_coin = 60
+    local dexterity_bonus = math.floor(rpg_t[player.index].dexterity / 100) * 10
+    local total_coin = math.floor(math.min(base_coin + dexterity_bonus, 120) * COEFF_REG[q_idx])
 
-        for l, player1 in pairs(game.connected_players) do
-            insert_item_to_player(player1, 'coin', total_coin)
-            -- 为每个收到金币的玩家添加提示
-            if player1.index ~= player.index then
-                player1.create_local_flying_text{
-                    text = {'tianfu.ycj_receive', total_coin, player.name},
-                    color = {r=0.8, g=0.8, b=0.2},
-                    position = player1.physical_position,
-                    speed = 0.8
-                }
-            end
+    for l, player1 in pairs(game.connected_players) do
+        insert_item_to_player(player1, 'coin', total_coin)
+        -- 为每个收到金币的玩家添加提示
+        if player1.index ~= player.index then
+            player1.create_local_flying_text{
+                text = {'tianfu.ycj_receive', total_coin, player.name},
+                color = {r=0.8, g=0.8, b=0.2},
+                position = player1.physical_position,
+                speed = 0.8
+            }
         end
-        player.remove_item {
-            name = 'coin',
-            count = total_coin
-        }
-        new_print(player, { 'tianfu.ycj_over', total_coin })
-        return true
     end
+    player.remove_item {
+        name = 'coin',
+        count = total_coin
+    }
+    new_print(player, { 'tianfu.ycj_over', total_coin })
+    return true
 end
 
 local function qns(player, q_idx)
-    if check_tick(player, 'qns') then
-        local this = WPT.get()
-        local rpg_t = rpgtable.get('rpg_t')
-        local s = rpg_t[player.index].strength
-        local d = rpg_t[player.index].dexterity
-        local m = rpg_t[player.index].magicka
-        local v = rpg_t[player.index].vitality
+    local this = WPT.get()
+    local rpg_t = rpgtable.get('rpg_t')
+    local s = rpg_t[player.index].strength
+    local d = rpg_t[player.index].dexterity
+    local m = rpg_t[player.index].magicka
+    local v = rpg_t[player.index].vitality
 
-        if s >= 400 and d >= 400 and m >= 400 and v >= 400 then
-            new_print(player, { 'tianfu.qns_over' })
-            this.qns_true = true
-            local all = (s + d + m + v)-1600
+    if s >= 400 and d >= 400 and m >= 400 and v >= 400 then
+        new_print(player, { 'tianfu.qns_over' })
+        this.qns_true = true
+        local all = (s + d + m + v)-1600
 
-            local times = math.floor(all / 400) + 1
-            if times >= 10 then
-                times = 10
-            end
-            local position = player.physical_position
-            local entities = EntityCache.find_entities_cached(player.physical_surface, {
-                position = position,
-                type = goal,
-                radius = 24,
-                force = game.forces.enemy
-            })
+        local times = math.floor(all / 400) + 1
+        if times >= 10 then
+            times = 10
+        end
+        local position = player.physical_position
+        local entities = EntityCache.find_entities_cached(player.physical_surface, {
+            position = position,
+            type = goal,
+            radius = 24,
+            force = game.forces.enemy
+        })
 
-            for i = 1, times, 1 do
-                for k = 1, 4, 1 do
-                    if #entities ~= 0 then
-                        local index = math.random(1, #entities)
-                        local target = entities[index]
-                        local data = {
-                            biter = target,
-                            position = position,
-                            player = player,
-                            quality = QUALITY_NAMES[q_idx or 1]
-                        }
-                        Task.set_timeout_in_ticks(i * 30, fashe, data)
-                        table.remove(entities, index)
-                    end
+        for i = 1, times, 1 do
+            for k = 1, 4, 1 do
+                if #entities ~= 0 then
+                    local index = math.random(1, #entities)
+                    local target = entities[index]
+                    local data = {
+                        biter = target,
+                        position = position,
+                        player = player,
+                        quality = QUALITY_NAMES[q_idx or 1]
+                    }
+                    Task.set_timeout_in_ticks(i * 30, fashe, data)
+                    table.remove(entities, index)
                 end
             end
         end
-        return true
     end
+    return true
 end
 
 local function dl(player, q_idx)
-    if check_tick(player, 'dl') then
-          if player.force.name ~= 'player' then
-            return false
-        end
-        local all = player.physical_surface.count_entities_filtered {
-            position = player.physical_position,
-            type = 'character',
-            radius = 15,
-            force = "player"
-        }
-
-        if all ~= 1 then
-            return false
-        end
-        -- 品质系数应缩放的是完整倍率(1.5×)而非仅基础加成(0.5)
-        -- modifier = 目标倍率 - 1，即 1.5*COEFF_LOW[q_idx] - 1
-        local bonus = 1.5 * COEFF_LOW[q_idx] - 1
-        P.update_single_modifier(player, 'character_running_speed_modifier', 'dl', bonus)
-        P.update_player_modifiers(player)
-        Task.set_timeout_in_ticks(60 * 4, dl_timeout, player)
-
-        return true
+      if player.force.name ~= 'player' then
+        return false
     end
+    local all = player.physical_surface.count_entities_filtered {
+        position = player.physical_position,
+        type = 'character',
+        radius = 15,
+        force = "player"
+    }
+
+    if all ~= 1 then
+        return false
+    end
+    -- 品质系数应缩放的是完整倍率(1.5×)而非仅基础加成(0.5)
+    -- modifier = 目标倍率 - 1，即 1.5*COEFF_LOW[q_idx] - 1
+    local bonus = 1.5 * COEFF_LOW[q_idx] - 1
+    P.update_single_modifier(player, 'character_running_speed_modifier', 'dl', bonus)
+    P.update_player_modifiers(player)
+    Task.set_timeout_in_ticks(60 * 4, dl_timeout, player)
+
+    return true
 end
 
 local function jxhx(player, q_idx)
-    if check_tick(player, 'jxhx') then
-        if not player.character then
-            return
-        end
-        local armor_inventory = player.get_inventory(defines.inventory.character_armor)
-        if not armor_inventory or not armor_inventory.valid then
-            return
-        end
-        local armor = armor_inventory[1]
-        if not armor or not armor.valid_for_read then
-            return
-        end
-        local grid = armor.grid
-        if not grid or not grid.valid then
-            return
-        end
+    if not player.character then
+        return
+    end
+    local armor_inventory = player.get_inventory(defines.inventory.character_armor)
+    if not armor_inventory or not armor_inventory.valid then
+        return
+    end
+    local armor = armor_inventory[1]
+    if not armor or not armor.valid_for_read then
+        return
+    end
+    local grid = armor.grid
+    if not grid or not grid.valid then
+        return
+    end
 
-        local rpg_t = rpgtable.get('rpg_t')
-        if rpg_t[player.index].dexterity < 800 then
-            return
-        end
-        local ok = false
-        if rpg_t[player.index].dexterity > rpg_t[player.index].strength then
-            if rpg_t[player.index].dexterity > rpg_t[player.index].magicka then
-                if rpg_t[player.index].dexterity > rpg_t[player.index].vitality then
-                    ok = true
-                end
+    local rpg_t = rpgtable.get('rpg_t')
+    if rpg_t[player.index].dexterity < 800 then
+        return
+    end
+    local ok = false
+    if rpg_t[player.index].dexterity > rpg_t[player.index].strength then
+        if rpg_t[player.index].dexterity > rpg_t[player.index].magicka then
+            if rpg_t[player.index].dexterity > rpg_t[player.index].vitality then
+                ok = true
             end
         end
-        if not ok then
-            return
-        end
-        local equip = grid.equipment
+    end
+    if not ok then
+        return
+    end
+    local equip = grid.equipment
 
-        local energy = math.floor(math.floor(rpg_t[player.index].dexterity / 2) * 2500 * COEFF_REG[q_idx])
-        local all = energy
-        for _, piece in pairs(equip) do
-            if piece.valid and piece.generator_power == 0 then
-                local energy_needs = piece.max_energy - piece.energy
-                if energy <= 0 then
-                    new_print(player, { 'tianfu.jxhx_over', all })
-                    return true
-                end
-                if energy_needs > 0 then
-                    if energy > 0 then
-                        if piece.energy + energy >= piece.max_energy then
-                            piece.energy = piece.max_energy
-                            energy = energy - energy_needs
-                        else
-                            piece.energy = piece.energy + energy
-                            energy = 0
-                        end
+    local energy = math.floor(math.floor(rpg_t[player.index].dexterity / 2) * 2500 * COEFF_REG[q_idx])
+    local all = energy
+    for _, piece in pairs(equip) do
+        if piece.valid and piece.generator_power == 0 then
+            local energy_needs = piece.max_energy - piece.energy
+            if energy <= 0 then
+                new_print(player, { 'tianfu.jxhx_over', all })
+                return true
+            end
+            if energy_needs > 0 then
+                if energy > 0 then
+                    if piece.energy + energy >= piece.max_energy then
+                        piece.energy = piece.max_energy
+                        energy = energy - energy_needs
+                    else
+                        piece.energy = piece.energy + energy
+                        energy = 0
                     end
                 end
             end
         end
-        new_print(player, { 'tianfu.jxhx_over', all })
-        return true
     end
+    new_print(player, { 'tianfu.jxhx_over', all })
+    return true
 end
 
 local function wlfs(player, q_idx)
-    if check_tick(player, 'wlfs') then
-        local t = {
-            ['behemoth-biter'] = 128,
-            ['behemoth-spitter'] = 128,
-            ['big-biter'] = 64,
-            ['big-spitter'] = 64,
-            ['medium-biter'] = 16,
-            ['medium-spitter'] = 16,
-            ['small-biter'] = 4,
-            ['small-spitter'] = 4,
-        }
-        local main_table = WPT.get()
-        if player.physical_surface ~= game.surfaces[main_table.active_surface_index] then
-            return false
-        end
-        local position = player.physical_position
-        local entities = player.physical_surface.find_entities_filtered({
-            position = position,
-            radius = 33,
-            type = 'corpse'
-        })
-        local i = 0
-        if #entities == 0 then
-            return false
-        end
-        for _, entity in pairs(entities) do
-           
-                entity.destroy()
-                i = i + 1
-      
-        end
-
-        i = i * 5
-        i = math.floor(i * COEFF_REG[q_idx])
-
-        local wlfs_cap = math.floor(2000 * COEFF_REG[q_idx])
-        if i >= wlfs_cap then
-            i = wlfs_cap
-        end
-
-        local forces = {}
-        local position = player.physical_position
-        local times = 0
-        local group = player.physical_surface.create_unit_group({
-            position = player.physical_position,
-            force = player.force
-        })
-        local attempts = 0
-        local max_attempts = 1000
-        
-        -- 检查t表是否为空
-        local t_empty = true
-        for name, worth in pairs(t) do
-            t_empty = false
-            break
-        end
-        
-        if not t_empty then
-            while i > 0 and attempts < max_attempts do
-                local i_reduced = false
-                for name, worth in pairs(t) do
-                    if i >= worth then
-                        i = i - worth
-                        local e = player.physical_surface.create_entity {
-                            name = name,
-                            position = {
-                                x = position.x + math.random(-18, 18),
-                                y = position.y + math.random(-18, 18)
-                            },
-                            force = game.forces.player
-                        }
-                        forces[#forces + 1] = e
-                        tame_unit_effects(player, e)
-                        if e and e.valid and (e.type == 'unit' or e.type == 'spider-unit') then
-                            group.add_member(e)
-                        end
-                        i_reduced = true
-                    end
-                    i = i - 1
-                end
-                -- 如果没有减少i且for循环结束后i仍然很大，跳出循环
-                if not i_reduced and i > 100 then
-                    break
-                end
-                attempts = attempts + 1
-            end
-        end
-        if attack(position, group, player) then
-            Task.set_timeout_in_ticks(60 * 10, kill_forces, forces)
-        else
-           Task.set_timeout_in_ticks(60 * 10, kill_forces, forces)
-        end
-
-        new_print(player, { 'tianfu.wlfs_over' })
-        return true
+    local t = {
+        ['behemoth-biter'] = 128,
+        ['behemoth-spitter'] = 128,
+        ['big-biter'] = 64,
+        ['big-spitter'] = 64,
+        ['medium-biter'] = 16,
+        ['medium-spitter'] = 16,
+        ['small-biter'] = 4,
+        ['small-spitter'] = 4,
+    }
+    local main_table = WPT.get()
+    if player.physical_surface ~= game.surfaces[main_table.active_surface_index] then
+        return false
     end
+    local position = player.physical_position
+    local entities = player.physical_surface.find_entities_filtered({
+        position = position,
+        radius = 33,
+        type = 'corpse'
+    })
+    local i = 0
+    if #entities == 0 then
+        return false
+    end
+    for _, entity in pairs(entities) do
+            entity.destroy()
+            i = i + 1
+    end
+
+    i = i * 5
+    i = math.floor(i * COEFF_REG[q_idx])
+
+    local wlfs_cap = math.floor(2000 * COEFF_REG[q_idx])
+    if i >= wlfs_cap then
+        i = wlfs_cap
+    end
+
+    local forces = {}
+    local position = player.physical_position
+    local times = 0
+    local group = player.physical_surface.create_unit_group({
+        position = player.physical_position,
+        force = player.force
+    })
+    local attempts = 0
+    local max_attempts = 1000
+    -- 检查t表是否为空
+    local t_empty = true
+    for name, worth in pairs(t) do
+        t_empty = false
+        break
+    end
+    if not t_empty then
+        while i > 0 and attempts < max_attempts do
+            local i_reduced = false
+            for name, worth in pairs(t) do
+                if i >= worth then
+                    i = i - worth
+                    local e = player.physical_surface.create_entity {
+                        name = name,
+                        position = {
+                            x = position.x + math.random(-18, 18),
+                            y = position.y + math.random(-18, 18)
+                        },
+                        force = game.forces.player
+                    }
+                    forces[#forces + 1] = e
+                    tame_unit_effects(player, e)
+                    if e and e.valid and (e.type == 'unit' or e.type == 'spider-unit') then
+                        group.add_member(e)
+                    end
+                    i_reduced = true
+                end
+                i = i - 1
+            end
+            -- 如果没有减少i且for循环结束后i仍然很大，跳出循环
+            if not i_reduced and i > 100 then
+                break
+            end
+            attempts = attempts + 1
+        end
+    end
+    if attack(position, group, player) then
+        Task.set_timeout_in_ticks(60 * 10, kill_forces, forces)
+    else
+       Task.set_timeout_in_ticks(60 * 10, kill_forces, forces)
+    end
+
+    new_print(player, { 'tianfu.wlfs_over' })
+    return true
 end
 
 local function xxzb(player, q_idx)
-    if check_tick(player, 'xxzb') then
-        local rpg_t = rpgtable.get('rpg_t')
-        local mana_gain = (1 + math.floor(rpg_t[player.index].vitality / 400)) * ({1, 1, 2, 2, 3})[q_idx]
-        rpg_t[player.index].mana = rpg_t[player.index].mana + mana_gain
+    local rpg_t = rpgtable.get('rpg_t')
+    local mana_gain = (1 + math.floor(rpg_t[player.index].vitality / 400)) * ({1, 1, 2, 2, 3})[q_idx]
+    rpg_t[player.index].mana = rpg_t[player.index].mana + mana_gain
 
-        if rpg_t[player.index].mana >= rpg_t[player.index].mana_max then
-            rpg_t[player.index].mana = rpg_t[player.index].mana_max
-        end
-        return true
+    if rpg_t[player.index].mana >= rpg_t[player.index].mana_max then
+        rpg_t[player.index].mana = rpg_t[player.index].mana_max
     end
+    return true
 end
 
 -- juemuren 复活虫名单：每次施法内容不变，提为模块级只读常量（与 DUODUO_ENEMY_POOL 同池语义，独立常量避免耦合）
 local biter_names = {'small-biter', 'small-spitter', 'medium-biter', 'medium-spitter', 'big-biter', 'big-spitter', 'behemoth-biter', 'behemoth-spitter'}
 local function juemuren(player, q_idx)
-    if check_tick(player, 'juemuren') then
-        local main_table = WPT.get()
-        if player.physical_surface ~= game.surfaces[main_table.active_surface_index] then
-            return false
-        end
-        
-        local position = player.physical_position
-        local entities = player.physical_surface.find_entities_filtered({
-            position = position,
-            radius = 33,
-            type = 'corpse'
+    local main_table = WPT.get()
+    if player.physical_surface ~= game.surfaces[main_table.active_surface_index] then
+        return false
+    end
+    local position = player.physical_position
+    local entities = player.physical_surface.find_entities_filtered({
+        position = position,
+        radius = 33,
+        type = 'corpse'
+    })
+    local valid_corpses = {}
+    for _, entity in pairs(entities) do
+            table.insert(valid_corpses, entity)
+    end
+    if #valid_corpses == 0 then
+        return false
+    end
+    local selected_corpse = valid_corpses[math.random(1, #valid_corpses)]
+    local corpse_position = selected_corpse.position
+    selected_corpse.destroy()
+    local rpg_t = rpgtable.get('rpg_t')
+    local magicka = rpg_t[player.index].magicka or 0
+    local damage_on_death = magicka * 0.2 * COEFF_LOW[q_idx]
+    local selected_biter_name = biter_names[math.random(1, #biter_names)]
+    local revived_unit = player.physical_surface.create_entity {
+        name = selected_biter_name,
+        position = corpse_position,
+        force = game.forces.player
+    }
+    if revived_unit and revived_unit.valid then
+        revived_unit.destructible = false
+        tame_unit_effects(player, revived_unit)
+        Task.set_timeout_in_ticks(60 * 5, juemuren_death_callback, {
+            unit = revived_unit,
+            player = player,
+            damage = damage_on_death
         })
-        
-        local valid_corpses = {}
-        for _, entity in pairs(entities) do
-      
-                table.insert(valid_corpses, entity)
-          
-        end
-        
-        if #valid_corpses == 0 then
-            return false
-        end
-        
-        local selected_corpse = valid_corpses[math.random(1, #valid_corpses)]
-        local corpse_position = selected_corpse.position
-        selected_corpse.destroy()
-        
-        local rpg_t = rpgtable.get('rpg_t')
-        local magicka = rpg_t[player.index].magicka or 0
-        local damage_on_death = magicka * 0.2 * COEFF_LOW[q_idx]
-        
-        local selected_biter_name = biter_names[math.random(1, #biter_names)]
-        
-        local revived_unit = player.physical_surface.create_entity {
-            name = selected_biter_name,
-            position = corpse_position,
-            force = game.forces.player
-        }
-        
-        if revived_unit and revived_unit.valid then
-            revived_unit.destructible = false
-            tame_unit_effects(player, revived_unit)
-            
-            Task.set_timeout_in_ticks(60 * 5, juemuren_death_callback, {
-                unit = revived_unit,
-                player = player,
-                damage = damage_on_death
-            })
-            
-            new_print(player, { 'tianfu.juemuren_over' })
-            return true
-        end
+        new_print(player, { 'tianfu.juemuren_over' })
+        return true
     end
     return false
 end
 
 
 local function lg(player, q_idx)
-    if check_tick(player, 'lg') then
-        local position = player.physical_position
-        local entities = player.physical_surface.find_entities_filtered({
-            position = position,
-            radius = 33,
-            type = 'corpse'
-        })
-        local i = 0
-        if #entities == 0 then
-            return false
-        end
-        for _, entity in pairs(entities) do
-
-                entity.destroy()
-                i = i + 1
-
-        end
-
-        local rpg_t = rpgtable.get('rpg_t')
-        local lg_gain = math.floor(i / 100) * ({1, 1, 2, 2, 3})[q_idx]
-        rpg_t[player.index].strength = rpg_t[player.index].strength + lg_gain
-
-        new_print(player, { 'tianfu.lg_over', lg_gain })
-        return true
+    local position = player.physical_position
+    local entities = player.physical_surface.find_entities_filtered({
+        position = position,
+        radius = 33,
+        type = 'corpse'
+    })
+    local i = 0
+    if #entities == 0 then
+        return false
     end
+    for _, entity in pairs(entities) do
+
+            entity.destroy()
+            i = i + 1
+
+    end
+
+    local rpg_t = rpgtable.get('rpg_t')
+    local lg_gain = math.floor(i / 100) * ({1, 1, 2, 2, 3})[q_idx]
+    rpg_t[player.index].strength = rpg_t[player.index].strength + lg_gain
+
+    new_print(player, { 'tianfu.lg_over', lg_gain })
+    return true
 end
 
 local function xxg(player, q_idx)
-    if check_tick(player, 'xxg') then
-        local position = player.physical_position
-        local entities = player.physical_surface.find_entities_filtered({
-            position = position,
-            radius = 33,
-            type = 'corpse'
-        })
-        local i = 0
-        if #entities == 0 then
-            return false
-        end
-        for _, entity in pairs(entities) do
-
-                entity.destroy()
-                i = i + 1
-
-        end
-
-        local rpg_t = rpgtable.get('rpg_t')
-        -- 每100具尸体按品质获得活力（天赋描述：附近每有100个尸体就提升活力）
-        local xxg_gain = math.floor(i / 100) * ({1, 1, 2, 2, 3})[q_idx]
-        rpg_t[player.index].vitality = rpg_t[player.index].vitality + xxg_gain
-
-        new_print(player, { 'tianfu.xxg_over', xxg_gain })
-        return true
+    local position = player.physical_position
+    local entities = player.physical_surface.find_entities_filtered({
+        position = position,
+        radius = 33,
+        type = 'corpse'
+    })
+    local i = 0
+    if #entities == 0 then
+        return false
     end
+    for _, entity in pairs(entities) do
+
+            entity.destroy()
+            i = i + 1
+
+    end
+
+    local rpg_t = rpgtable.get('rpg_t')
+    -- 每100具尸体按品质获得活力（天赋描述：附近每有100个尸体就提升活力）
+    local xxg_gain = math.floor(i / 100) * ({1, 1, 2, 2, 3})[q_idx]
+    rpg_t[player.index].vitality = rpg_t[player.index].vitality + xxg_gain
+
+    new_print(player, { 'tianfu.xxg_over', xxg_gain })
+    return true
 end
 
 local function dgwd(player, q_idx)
@@ -2949,18 +2714,18 @@ local function dgwd(player, q_idx)
         and stats.vitality > stats.dexterity
         and stats.vitality > stats.magicka
 
-    if check_tick(player, 'dgwd') and ok then
+    if ok then
         local k = math.floor(stats.vitality / 135) + 1
         if k > 15 then
             k = 15
         end
 
-        upgrade_spell(player, "wudi_turret", { 'spells.wudi_turret' }, true)
+        RPG_spee.spells.upgrade_spell(player, "wudi_turret", true)
         local forces = {}
         local surface = player.physical_surface
         local position = player.physical_position
         for a = 1, k do
-            local ammo_name = upgrade_spell(player, "wudi_turret", { 'spells.wudi_turret' }, false)
+            local ammo_name = RPG_spee.spells.upgrade_spell(player, "wudi_turret", false)
             local turret_position = surface.find_non_colliding_position("gun-turret", {
                 x = position.x + math.random(-15, 15),
                 y = position.y + math.random(-15, 15)
@@ -2999,127 +2764,117 @@ local function dgwd(player, q_idx)
 end
 
 local function honzha(player, q_idx)
-    if check_tick(player, 'honzha') then
-        local rpg_t = rpgtable.get('rpg_t')
-        local k = math.floor(rpg_t[player.index].vitality / 100)
-        if k <= 1 then
-            k = 1
-        end
-        insert_item_to_player(player, 'cluster-grenade', k, QUALITY_NAMES[q_idx])
-        new_print(player, { 'tianfu.honzha_over', k })
-        return true
+    local rpg_t = rpgtable.get('rpg_t')
+    local k = math.floor(rpg_t[player.index].vitality / 100)
+    if k <= 1 then
+        k = 1
     end
+    insert_item_to_player(player, 'cluster-grenade', k, QUALITY_NAMES[q_idx])
+    new_print(player, { 'tianfu.honzha_over', k })
+    return true
 end
 
 local function chifu(player, q_idx)
-    if check_tick(player, 'chifu') then
-        if not player.character or not player.character.valid then
-            return false
-        end
-        local max = player.character.max_health
-        local now = player.character.health
-        if max ~= now then
-            max = math.min(max, 30000)
-            player.character.health = player.character.health + math.floor(max * 0.02 * COEFF_LOW[q_idx] * get_heal_mult(player) + 0.5)
-        end
+    if not player.character or not player.character.valid then
+        return false
+    end
+    local max = player.character.max_health
+    local now = player.character.health
+    if max ~= now then
+        max = math.min(max, 30000)
+        player.character.health = player.character.health + math.floor(max * 0.02 * COEFF_LOW[q_idx] * get_heal_mult(player) + 0.5)
     end
     return true
 end
 
 local function touqian(player, q_idx)
-    if check_tick(player, 'touqian') then
-        local rpg_t = rpgtable.get('rpg_t')
-        local k = math.floor(rpg_t[player.index].dexterity * 0.3 * COEFF_REG[q_idx])
-        if k >= math.floor(10000 * COEFF_REG[q_idx]) then
-            k = math.floor(10000 * COEFF_REG[q_idx])
-        end
-        insert_item_to_player(player, 'coin', k)
-        new_print(player, { 'tianfu.touqian_over', k })
-        return true
+    local rpg_t = rpgtable.get('rpg_t')
+    local k = math.floor(rpg_t[player.index].dexterity * 0.3 * COEFF_REG[q_idx])
+    if k >= math.floor(10000 * COEFF_REG[q_idx]) then
+        k = math.floor(10000 * COEFF_REG[q_idx])
     end
+    insert_item_to_player(player, 'coin', k)
+    new_print(player, { 'tianfu.touqian_over', k })
+    return true
 end
 
 
 local function fatiao(player, q_idx)
-    if check_tick(player, 'fatiao') then
-        local position = player.physical_position
-        local entities = EntityCache.find_entities_cached(player.physical_surface, {
-            position = position,
-            type = goal,
-            radius = 24,
-            force = game.forces.enemy
-        })
-        local rpg_t = rpgtable.get('rpg_t')
-        local k = math.floor(rpg_t[player.index].strength / 100)
-        if entities == 0 then
-            return false
-        end
-        if k <= 1 then
-            k = 1
-        end
-        if k > 20 then
-            k = 20
-        end
+    local position = player.physical_position
+    local entities = EntityCache.find_entities_cached(player.physical_surface, {
+        position = position,
+        type = goal,
+        radius = 24,
+        force = game.forces.enemy
+    })
+    local rpg_t = rpgtable.get('rpg_t')
+    local k = math.floor(rpg_t[player.index].strength / 100)
+    if entities == 0 then
+        return false
+    end
+    if k <= 1 then
+        k = 1
+    end
+    if k > 20 then
+        k = 20
+    end
 
-        for i = 1, k, 1 do
-            if #entities ~= 0 then
-                local index = math.random(1, #entities)
-                local target = entities[index]
-                if target and target.valid and target.health then
-                    if target.health then
-                        local e = player.physical_surface.create_entity({
-                            name = 'rocket',
-                            position = position,
-                            force = 'player',
-                            source = player.character,
-                            target = target,
-                            speed = 1,
-                            player = player,
-                            last_user = player,
-                            quality = QUALITY_NAMES[q_idx or 1]
+    for i = 1, k, 1 do
+        if #entities ~= 0 then
+            local index = math.random(1, #entities)
+            local target = entities[index]
+            if target and target.valid and target.health then
+                if target.health then
+                    local e = player.physical_surface.create_entity({
+                        name = 'rocket',
+                        position = position,
+                        force = 'player',
+                        source = player.character,
+                        target = target,
+                        speed = 1,
+                        player = player,
+                        last_user = player,
+                        quality = QUALITY_NAMES[q_idx or 1]
 
-                        })
-                    end
+                    })
                 end
-                table.remove(entities, index)
             end
+            table.remove(entities, index)
         end
     end
     return true
 end
 
 local function fkdda(player, q_idx)
-    if check_tick(player, 'fkdda') then
-        local position = player.physical_position
-        local entities = EntityCache.find_entities_cached(player.physical_surface, {
-            position = position,
-            type = goal,
-            radius = 27,
-            force = game.forces.enemy
-        })
+    local position = player.physical_position
+    local entities = EntityCache.find_entities_cached(player.physical_surface, {
+        position = position,
+        type = goal,
+        radius = 27,
+        force = game.forces.enemy
+    })
 
-        for i = 1, 3, 1 do
-            if #entities ~= 0 then
-                local index = math.random(1, #entities)
-                local target = entities[index]
-                if target and target.valid and target.health then
-                    if target.health > 0 then
-                        local e = player.physical_surface.create_entity({
-                            name = 'rocket',
-                            position = position,
-                            force = 'player',
-                            source = player.character,
-                            target = target,
-                            speed = 1,
-                            player = player,
-                            last_user = player,
-                            quality = QUALITY_NAMES[q_idx or 1]
+    for i = 1, 3, 1 do
+        if #entities ~= 0 then
+            local index = math.random(1, #entities)
+            local target = entities[index]
+            if target and target.valid and target.health then
+                if target.health > 0 then
+                    local e = player.physical_surface.create_entity({
+                        name = 'rocket',
+                        position = position,
+                        force = 'player',
+                        source = player.character,
+                        target = target,
+                        speed = 1,
+                        player = player,
+                        last_user = player,
+                        quality = QUALITY_NAMES[q_idx or 1]
 
-                        })
-                    end
+                    })
                 end
-                table.remove(entities, index)
             end
+            table.remove(entities, index)
         end
     end
     return true
@@ -3127,37 +2882,35 @@ end
 
 
 local function fkddb(player, q_idx)
-    if check_tick(player, 'fkddb') then
-        local position = player.physical_position
-        local entities = EntityCache.find_entities_cached(player.physical_surface, {
-            position = position,
-            type = goal,
-            radius = 27,
-            force = game.forces.enemy
-        })
+    local position = player.physical_position
+    local entities = EntityCache.find_entities_cached(player.physical_surface, {
+        position = position,
+        type = goal,
+        radius = 27,
+        force = game.forces.enemy
+    })
 
-        for i = 1, 5, 1 do
-            if #entities ~= 0 then
-                local index = math.random(1, #entities)
-                local target = entities[index]
-                if target and target.valid and target.health then
-                    if target.health > 0 then
-                        local e = player.physical_surface.create_entity({
-                            name = 'rocket',
-                            position = position,
-                            force = 'player',
-                            source = player.character,
-                            target = target,
-                            speed = 1,
-                            player = player,
-                            last_user = player,
-                            quality = QUALITY_NAMES[q_idx or 1]
+    for i = 1, 5, 1 do
+        if #entities ~= 0 then
+            local index = math.random(1, #entities)
+            local target = entities[index]
+            if target and target.valid and target.health then
+                if target.health > 0 then
+                    local e = player.physical_surface.create_entity({
+                        name = 'rocket',
+                        position = position,
+                        force = 'player',
+                        source = player.character,
+                        target = target,
+                        speed = 1,
+                        player = player,
+                        last_user = player,
+                        quality = QUALITY_NAMES[q_idx or 1]
 
-                        })
-                    end
+                    })
                 end
-                table.remove(entities, index)
             end
+            table.remove(entities, index)
         end
     end
     return true
@@ -3172,40 +2925,36 @@ local function keyan(player, q_idx)
         ['production-science-pack'] = 148,
         ['utility-science-pack'] = 168,
     }
-    if check_tick(player, 'keyan') then
-        local rpg_t = rpgtable.get('rpg_t')
-        local mana_max = math.floor(math.min(rpg_t[player.index].dexterity, 2000) * COEFF_REG[q_idx])
-        if mana_max >= 10 then
-            local position = player.physical_position
-            local attempts = 0
-            local max_attempts = 1000
-            
-            -- 检查pingzi表是否为空
-            local pingzi_empty = true
-            for name, worth in pairs(pingzi) do
-                pingzi_empty = false
-                break
-            end
-            
-            if not pingzi_empty then
-                while mana_max > 3 and attempts < max_attempts do
-                    local mana_reduced = false
-                    for name, worth in pairs(pingzi) do
-                        if worth <= mana_max then
-                            insert_item_to_player(player, name, 1)
-                            mana_max = mana_max - worth
-                            mana_reduced = true
-                        end
-                    end
-                    -- 如果没有减少mana，说明无法继续，跳出循环
-                    if not mana_reduced then
-                        break
-                    end
-                    attempts = attempts + 1
-                end
-            end
-            new_print(player, { 'tianfu.keyan_over' })
+    local rpg_t = rpgtable.get('rpg_t')
+    local mana_max = math.floor(math.min(rpg_t[player.index].dexterity, 2000) * COEFF_REG[q_idx])
+    if mana_max >= 10 then
+        local position = player.physical_position
+        local attempts = 0
+        local max_attempts = 1000
+        -- 检查pingzi表是否为空
+        local pingzi_empty = true
+        for name, worth in pairs(pingzi) do
+            pingzi_empty = false
+            break
         end
+        if not pingzi_empty then
+            while mana_max > 3 and attempts < max_attempts do
+                local mana_reduced = false
+                for name, worth in pairs(pingzi) do
+                    if worth <= mana_max then
+                        insert_item_to_player(player, name, 1)
+                        mana_max = mana_max - worth
+                        mana_reduced = true
+                    end
+                end
+                -- 如果没有减少mana，说明无法继续，跳出循环
+                if not mana_reduced then
+                    break
+                end
+                attempts = attempts + 1
+            end
+        end
+        new_print(player, { 'tianfu.keyan_over' })
     end
     return true
 end
@@ -3214,84 +2963,80 @@ end
 
  
 local function hmds(player, q_idx)
-    if check_tick(player, 'hmds') then
-        local t = {
-            ['behemoth-biter'] = 128,
-            ['behemoth-spitter'] = 128,
-            ['big-biter'] = 64,
-            ['big-spitter'] = 64,
-            ['medium-biter'] = 16,
-            ['medium-spitter'] = 16,
-            ['small-biter'] = 4,
-            ['small-spitter'] = 4,
-        }
-        local value = upgrade_spell(player, "ch", { 'spells.ch' }, true)
-        local main_table = WPT.get()
-        if player.physical_surface ~= game.surfaces[main_table.active_surface_index] then
-            return false
-        end
-        local rpg_t = rpgtable.get('rpg_t')
-        local mana_max = math.floor(rpg_t[player.index].mana_max * 0.8 * COEFF_REG[q_idx]) + value
-        if mana_max > 10 then
-            local forces = {}
-            local position = player.physical_position
+    local t = {
+        ['behemoth-biter'] = 128,
+        ['behemoth-spitter'] = 128,
+        ['big-biter'] = 64,
+        ['big-spitter'] = 64,
+        ['medium-biter'] = 16,
+        ['medium-spitter'] = 16,
+        ['small-biter'] = 4,
+        ['small-spitter'] = 4,
+    }
+    local value = RPG_spee.spells.upgrade_spell(player, "ch", true)
+    local main_table = WPT.get()
+    if player.physical_surface ~= game.surfaces[main_table.active_surface_index] then
+        return false
+    end
+    local rpg_t = rpgtable.get('rpg_t')
+    local mana_max = math.floor(rpg_t[player.index].mana_max * 0.8 * COEFF_REG[q_idx]) + value
+    if mana_max > 10 then
+        local forces = {}
+        local position = player.physical_position
 
-            local group = player.physical_surface.create_unit_group({
-                position = player.physical_position,
-                force = player.force
-            })
-            local attempts = 0
-            local max_attempts = 1000
-            
-            -- 检查t表是否为空
-            local t_empty = true
-            for name, worth in pairs(t) do
-                t_empty = false
-                break
-            end
-            
-            if not t_empty then
-                while mana_max > 0 and attempts < max_attempts do
-                    local mana_reduced = false
-                    for name, worth in pairs(t) do
-                        if worth <= mana_max then
-                            mana_max = mana_max - worth
-                            local position = player.physical_surface.find_non_colliding_position(name, {
-                                x = position.x + math.random(-18, 18),
-                                y = position.y + math.random(-18, 18)
-                            }, 20, 1, true)
-                            if position then
-                                local e = player.physical_surface.create_entity {
-                                    name = name,
-                                    position = position,
-                                    force = game.forces.player
-                                }
-                                forces[#forces + 1] = e
-                                tame_unit_effects(player, e)
-                                if e and e.valid and (e.type == 'unit' or e.type == 'spider-unit') then
-                                    group.add_member(e)
-                                end
+        local group = player.physical_surface.create_unit_group({
+            position = player.physical_position,
+            force = player.force
+        })
+        local attempts = 0
+        local max_attempts = 1000
+        -- 检查t表是否为空
+        local t_empty = true
+        for name, worth in pairs(t) do
+            t_empty = false
+            break
+        end
+        if not t_empty then
+            while mana_max > 0 and attempts < max_attempts do
+                local mana_reduced = false
+                for name, worth in pairs(t) do
+                    if worth <= mana_max then
+                        mana_max = mana_max - worth
+                        local position = player.physical_surface.find_non_colliding_position(name, {
+                            x = position.x + math.random(-18, 18),
+                            y = position.y + math.random(-18, 18)
+                        }, 20, 1, true)
+                        if position then
+                            local e = player.physical_surface.create_entity {
+                                name = name,
+                                position = position,
+                                force = game.forces.player
+                            }
+                            forces[#forces + 1] = e
+                            tame_unit_effects(player, e)
+                            if e and e.valid and (e.type == 'unit' or e.type == 'spider-unit') then
+                                group.add_member(e)
                             end
-                            mana_reduced = true
                         end
-                        mana_max = mana_max - 1
+                        mana_reduced = true
                     end
-                    -- 如果没有减少mana且for循环结束后mana_max仍然很大，跳出循环
-                    if not mana_reduced and mana_max > 100 then
-                        break
-                    end
-                    attempts = attempts + 1
+                    mana_max = mana_max - 1
                 end
+                -- 如果没有减少mana且for循环结束后mana_max仍然很大，跳出循环
+                if not mana_reduced and mana_max > 100 then
+                    break
+                end
+                attempts = attempts + 1
             end
-            if attack(position, group, player) then
-                Task.set_timeout_in_ticks(60 * 10, kill_forces, forces)
-            else
-               Task.set_timeout_in_ticks(60 * 10, kill_forces, forces)
-            end
-
-          --  unstuck_player(player.index)
-            new_print(player, { 'tianfu.hmds_over' })
         end
+        if attack(position, group, player) then
+            Task.set_timeout_in_ticks(60 * 10, kill_forces, forces)
+        else
+           Task.set_timeout_in_ticks(60 * 10, kill_forces, forces)
+        end
+
+      --  unstuck_player(player.index)
+        new_print(player, { 'tianfu.hmds_over' })
     end
     return true
 end
@@ -3305,18 +3050,16 @@ local function sglz(player, q_idx)
     if max == now then
         return false
     end
-    if check_tick(player, 'sglz') then
-        if not player.character or not player.character.valid then
-            return false
-        end
-        if max>=30000 then 
-            max=30000
-        end
-
-        splash_damage(player.physical_surface, player.physical_position, max * 0.10 * COEFF_LOW[q_idx], 10, true, player)
-        player.character.health = player.character.health + max * 0.15 * COEFF_LOW[q_idx] * get_heal_mult(player)
-        new_print(player, { 'tianfu.sglz_over' })
+    if not player.character or not player.character.valid then
+        return false
     end
+    if max>=30000 then
+        max=30000
+    end
+
+    splash_damage(player.physical_surface, player.physical_position, max * 0.10 * COEFF_LOW[q_idx], 10, true, player)
+    player.character.health = player.character.health + max * 0.15 * COEFF_LOW[q_idx] * get_heal_mult(player)
+    new_print(player, { 'tianfu.sglz_over' })
     return true
 end
 
@@ -3327,14 +3070,12 @@ local function bpz(player, q_idx)
         this.bpz_count[player.index] = 1
         rpg_t[player.index].dexterity = rpg_t[player.index].dexterity + 15
     end
-    if check_tick(player, 'bpz') then
-        if rpg_t[player.index].dexterity > rpg_t[player.index].strength then
-            if rpg_t[player.index].dexterity > rpg_t[player.index].magicka then
-                if rpg_t[player.index].dexterity > rpg_t[player.index].vitality then
-                    local dex_gain = ({1, 1, 2, 2, 3})[q_idx or 1]
-                    rpg_t[player.index].dexterity = rpg_t[player.index].dexterity + dex_gain
-                    new_print(player, { 'tianfu.bpz_over' })
-                end
+    if rpg_t[player.index].dexterity > rpg_t[player.index].strength then
+        if rpg_t[player.index].dexterity > rpg_t[player.index].magicka then
+            if rpg_t[player.index].dexterity > rpg_t[player.index].vitality then
+                local dex_gain = ({1, 1, 2, 2, 3})[q_idx or 1]
+                rpg_t[player.index].dexterity = rpg_t[player.index].dexterity + dex_gain
+                new_print(player, { 'tianfu.bpz_over' })
             end
         end
     end
@@ -3345,9 +3086,6 @@ local function boom_player(player, q_idx)
     local this = TPT.get()
     -- 初始化玩家的充能数据（使用this而不是global，参考yjjn函数模式）
     --检查冷却时间
-    if not check_tick(player, 'boom_player') then
-        return
-    end
 
     local index = player.index
     if not this.boom_player_count[index] then
@@ -3444,49 +3182,43 @@ local function boom_player(player, q_idx)
 end
 
 local function small_buss(player, q_idx)
-    if check_tick(player, 'small_buss') then
-        -- 获取玩家敏捷属性并计算保底收益加成：每100敏捷+10金币
-        local rpg_t = rpgtable.get('rpg_t')
-        local agility_bonus = math.floor(rpg_t[player.index].dexterity / 100) 
-        local base_min = -30 + math.floor(agility_bonus * 10 * COEFF_REG[q_idx])
-        local coin = base_min + math.floor(math.random(1, 120))
-        if coin >= 1500 then
-            coin = 1500
-        end
-        if coin >= 0 then
-            insert_item_to_player(player, 'coin', coin)
-            new_print(player, { 'tianfu.small_buss_win', coin })
-        else
-            player.remove_item {
-                name = 'coin',
-                count = coin * -1
-            }
-            new_print(player, { 'tianfu.small_buss_lose', coin * -1 })
-        end
+    -- 获取玩家敏捷属性并计算保底收益加成：每100敏捷+10金币
+    local rpg_t = rpgtable.get('rpg_t')
+    local agility_bonus = math.floor(rpg_t[player.index].dexterity / 100)
+    local base_min = -30 + math.floor(agility_bonus * 10 * COEFF_REG[q_idx])
+    local coin = base_min + math.floor(math.random(1, 120))
+    if coin >= 1500 then
+        coin = 1500
+    end
+    if coin >= 0 then
+        insert_item_to_player(player, 'coin', coin)
+        new_print(player, { 'tianfu.small_buss_win', coin })
+    else
+        player.remove_item {
+            name = 'coin',
+            count = coin * -1
+        }
+        new_print(player, { 'tianfu.small_buss_lose', coin * -1 })
     end
 
     return true
 end
 
 local function zrsc(player, q_idx)
-    if check_tick(player, 'zrsc') then
-        local rpg_t = rpgtable.get('rpg_t')
-        local zrsc_gain = math.floor(3 * COEFF_LOW[q_idx] + 0.5)
-        rpg_t[player.index].vitality = rpg_t[player.index].vitality + zrsc_gain
-        new_print(player, { 'tianfu.zrsc_over', zrsc_gain })
-    end
+    local rpg_t = rpgtable.get('rpg_t')
+    local zrsc_gain = math.floor(3 * COEFF_LOW[q_idx] + 0.5)
+    rpg_t[player.index].vitality = rpg_t[player.index].vitality + zrsc_gain
+    new_print(player, { 'tianfu.zrsc_over', zrsc_gain })
     return true
 end
 
 local function zhs(player, q_idx)
-    if check_tick(player, 'zhs') then
-        local trigger_count = ({1, 1, 2, 2, 3})[q_idx or 1]
-        for _ = 1, trigger_count do
-            tzbd(player)
-        end
-        new_print(player, { 'tianfu.zhs_over' })
-        return true
+    local trigger_count = ({1, 1, 2, 2, 3})[q_idx or 1]
+    for _ = 1, trigger_count do
+        tzbd(player)
     end
+    new_print(player, { 'tianfu.zhs_over' })
+    return true
 end
 
 local function wolf(player, q_idx)
@@ -3499,35 +3231,31 @@ local function wolf(player, q_idx)
         return false
     end
 
-    if check_tick(player, 'wolf') then
-        if not player.character or not player.character.valid then
-            return false
-        end
-        player.character.health = player.character.health + (max - now) * 0.2 * COEFF_LOW[q_idx] * get_heal_mult(player)
+    if not player.character or not player.character.valid then
+        return false
     end
+    player.character.health = player.character.health + (max - now) * 0.2 * COEFF_LOW[q_idx] * get_heal_mult(player)
     return true
 end
 
 local function dutu(player, q_idx)
-    if check_tick(player, 'dutu') then
-        if player.character.get_item_count('coin') >= 1500 and math.random(1, 8) == 1 then
-            player.remove_item {
-                name = 'coin',
-                count = 1500
-            }
+    if player.character.get_item_count('coin') >= 1500 and math.random(1, 8) == 1 then
+        player.remove_item {
+            name = 'coin',
+            count = 1500
+        }
 
-            local luck = math.floor(math.random(1, 150))
-            new_print(player, { 'amap.lucknb', luck })
-            local magic = math.floor((luck * 5 + 100) * COEFF_REG[q_idx])
-            Loot.cool(player.physical_surface, player.physical_surface
-                .find_non_colliding_position("steel-chest", player.physical_position, 20, 1, true) or
-                player.physical_position,
-                'steel-chest', magic, player)
+        local luck = math.floor(math.random(1, 150))
+        new_print(player, { 'amap.lucknb', luck })
+        local magic = math.floor((luck * 5 + 100) * COEFF_REG[q_idx])
+        Loot.cool(player.physical_surface, player.physical_surface
+            .find_non_colliding_position("steel-chest", player.physical_position, 20, 1, true) or
+            player.physical_position,
+            'steel-chest', magic, player)
 
-            local msg = { 'amap.whatopen' }
-            Alert.alert_player(player, 5, msg)
-            new_print(player, { 'tianfu.dutu_over' })
-        end
+        local msg = { 'amap.whatopen' }
+        Alert.alert_player(player, 5, msg)
+        new_print(player, { 'tianfu.dutu_over' })
     end
     return true
 end
@@ -3535,94 +3263,84 @@ end
 -- wxs 修复目标类型名单：每次施法内容不变，提为模块级只读常量
 local player_build_types = { 'wall', 'ammo-turret', 'fluid-turret', 'electric-turret', 'electric-pole', 'gate' }
 local function wxs(player, q_idx)
-    if check_tick(player, 'wxs') then
-        local position = player.physical_position
-        local entities = player.physical_surface.find_entities_filtered({
-            type = player_build_types,
-            force = player.force,
-            radius = 20,
-            position = position
-        })
-        local count = 0
-        for i = 1, #entities do
-            local e = entities[i]
-            if e.max_health ~= e.health then
-                e.health = e.health + e.max_health * 0.05 * COEFF_LOW[q_idx]
-                count = count + 1
-            end
+    local position = player.physical_position
+    local entities = player.physical_surface.find_entities_filtered({
+        type = player_build_types,
+        force = player.force,
+        radius = 20,
+        position = position
+    })
+    local count = 0
+    for i = 1, #entities do
+        local e = entities[i]
+        if e.max_health ~= e.health then
+            e.health = e.health + e.max_health * 0.05 * COEFF_LOW[q_idx]
+            count = count + 1
         end
-        if count > 0 then
-            new_print(player, { 'tianfu.wxs_over' })
-            return true
-        end
+    end
+    if count > 0 then
+        new_print(player, { 'tianfu.wxs_over' })
+        return true
     end
     return false
 end
 
 local function junhuo(player, q_idx)
-    if check_tick(player, 'junhuo') then
-        -- 基础子弹数量
-        local base_bullets = 10
+    -- 基础子弹数量
+    local base_bullets = 10
 
-        -- 获取玩家的敏捷值
-        local rpg_t = rpgtable.get('rpg_t')
-        local agility = rpg_t[player.index].dexterity or 0
+    -- 获取玩家的敏捷值
+    local rpg_t = rpgtable.get('rpg_t')
+    local agility = rpg_t[player.index].dexterity or 0
 
-        -- 计算额外的子弹数量：每200点敏捷，额外多给10发
-        local extra_bullets = math.floor(agility / 200) * 10
+    -- 计算额外的子弹数量：每200点敏捷，额外多给10发
+    local extra_bullets = math.floor(agility / 200) * 10
 
-        -- 总子弹数量
-        local total_bullets = base_bullets + extra_bullets
+    -- 总子弹数量
+    local total_bullets = base_bullets + extra_bullets
 
-        -- 检查玩家背包中的子弹数量
-        local current_bullets = player.get_item_count('firearm-magazine')
+    -- 检查玩家背包中的子弹数量
+    local current_bullets = player.get_item_count('firearm-magazine')
 
-        -- 只有当子弹数量小于等于1000时才插入子弹
-        if current_bullets <= 500 then
-            insert_item_to_player(player, 'firearm-magazine', total_bullets, QUALITY_NAMES[q_idx])
-        end
-
-        -- 显示动态的子弹数量
-        new_print(player, { 'tianfu.junhuo_over', total_bullets })
+    -- 只有当子弹数量小于等于1000时才插入子弹
+    if current_bullets <= 500 then
+        insert_item_to_player(player, 'firearm-magazine', total_bullets, QUALITY_NAMES[q_idx])
     end
+
+    -- 显示动态的子弹数量
+    new_print(player, { 'tianfu.junhuo_over', total_bullets })
     return true
 end
 
 local function genben(player, q_idx)
-    if check_tick(player, 'genben') then
-        insert_item_to_player(player, 'defender-capsule', 1, QUALITY_NAMES[q_idx])
+    insert_item_to_player(player, 'defender-capsule', 1, QUALITY_NAMES[q_idx])
 
-        new_print(player, { 'tianfu.genben_over' })
-    end
+    new_print(player, { 'tianfu.genben_over' })
     return true
 end
 
 local function fish(player, q_idx)
-    if check_tick(player, 'fish') then
-        local times= upgrade_spell(player, "advanced_fishing", { 'spells.advanced_fishing' }, true)
-        local base_count = math.random(2, 5)
-        -- 添加魔法值加成：每200魔法多给的鱼随品质(11223)缩放
-        local rpg_t = rpgtable.get('rpg_t')
-        local magic_bonus = math.floor(rpg_t[player.index].magicka / 200) + times
-        local count = base_count + magic_bonus * ({1, 1, 2, 2, 3})[q_idx]
-        -- 最大鱼数为25
-        if count >= 25 then
-            count = 25
-        end
-        insert_item_to_player(player, 'raw-fish', count)
-        new_print(player, { 'tianfu.fish_over', count })
+    local times= RPG_spee.spells.upgrade_spell(player, "advanced_fishing", true)
+    local base_count = math.random(2, 5)
+    -- 添加魔法值加成：每200魔法多给的鱼随品质(11223)缩放
+    local rpg_t = rpgtable.get('rpg_t')
+    local magic_bonus = math.floor(rpg_t[player.index].magicka / 200) + times
+    local count = base_count + magic_bonus * ({1, 1, 2, 2, 3})[q_idx]
+    -- 最大鱼数为25
+    if count >= 25 then
+        count = 25
     end
+    insert_item_to_player(player, 'raw-fish', count)
+    new_print(player, { 'tianfu.fish_over', count })
     return true
 end
 
 local function lengdongyubaoxianshu(player, q_idx)
-    if check_tick(player, 'lengdongyubaoxianshu') then
-        local fish_count = player.get_item_count('raw-fish')
-        if fish_count > 0 then
-            player.remove_item({ name = 'raw-fish', count = fish_count })
-            insert_item_to_player(player, 'raw-fish', fish_count)
-            new_print(player, { 'tianfu.lengdongyubaoxianshu_over', fish_count })
-        end
+    local fish_count = player.get_item_count('raw-fish')
+    if fish_count > 0 then
+        player.remove_item({ name = 'raw-fish', count = fish_count })
+        insert_item_to_player(player, 'raw-fish', fish_count)
+        new_print(player, { 'tianfu.lengdongyubaoxianshu_over', fish_count })
     end
     return true
 end
@@ -3633,130 +3351,109 @@ end
 Public.ailunisi = ailunisi
 
 local function haiguanfang(player, q_idx)
-    if check_tick(player, 'haiguanfang') then
-        local main_table = WPT.get()
-        local player_index = player.index
-        
-        local car_entity = main_table.tank[player_index]
-        local car_surface = nil
-        local car_area = nil
-        
-        if car_entity and car_entity.valid then
-            local unit_number = car_entity.unit_number
-            if unit_number then
-                car_surface = game.surfaces[tostring(unit_number)]
-                if car_surface and car_surface.valid then
-                    local abc = main_table.world_number == 6 and 2 or 1
-                    local car_name = car_entity.name
-                    if car_name == 'car' then
-                        car_area = {left_top = {x = -20*abc, y = 0}, right_bottom = {x = 20*abc, y = 20*abc}}
-                    elseif car_name == 'tank' then
-                        car_area = {left_top = {x = -30*abc, y = 0}, right_bottom = {x = 30*abc, y = 40*abc}}
-                    elseif car_name == 'spidertron' or car_name == 'spider-vehicle' then
-                        car_area = {left_top = {x = -40*abc, y = 0}, right_bottom = {x = 40*abc, y = 60*abc}}
-                    end
+    local main_table = WPT.get()
+    local player_index = player.index
+    local car_entity = main_table.tank[player_index]
+    local car_surface = nil
+    local car_area = nil
+    if car_entity and car_entity.valid then
+        local unit_number = car_entity.unit_number
+        if unit_number then
+            car_surface = game.surfaces[tostring(unit_number)]
+            if car_surface and car_surface.valid then
+                local abc = main_table.world_number == 6 and 2 or 1
+                local car_name = car_entity.name
+                if car_name == 'car' then
+                    car_area = {left_top = {x = -20*abc, y = 0}, right_bottom = {x = 20*abc, y = 20*abc}}
+                elseif car_name == 'tank' then
+                    car_area = {left_top = {x = -30*abc, y = 0}, right_bottom = {x = 30*abc, y = 40*abc}}
+                elseif car_name == 'spidertron' or car_name == 'spider-vehicle' then
+                    car_area = {left_top = {x = -40*abc, y = 0}, right_bottom = {x = 40*abc, y = 60*abc}}
                 end
             end
         end
-        
-        if not car_surface then
-            return true
-        end
-        
-        local island_info = main_table.tianfu_islands[player_index]
-        local need_create = false
-        
-        if not island_info then
-            need_create = true
-        else
-            if main_table.islands and main_table.islands[island_info.island_id] then
-                local island = main_table.islands[island_info.island_id]
-                if not island.market_entity or not island.market_entity.valid then
-                    need_create = true
-                end
-            else
+    end
+    if not car_surface then
+        return true
+    end
+    local island_info = main_table.tianfu_islands[player_index]
+    local need_create = false
+    if not island_info then
+        need_create = true
+    else
+        if main_table.islands and main_table.islands[island_info.island_id] then
+            local island = main_table.islands[island_info.island_id]
+            if not island.market_entity or not island.market_entity.valid then
                 need_create = true
             end
+        else
+            need_create = true
         end
-        
-        if need_create then
-            local market_position = {x = 0, y = -4}
-            local market_entity = car_surface.create_entity({
-                name = 'market',
-                position = market_position,
-                force = 'player',
-                create_build_effect_smoke = false
-            })
-            
-            if market_entity then
-                market_entity.destructible = false
-                market_entity.minable_flag = false
-                
-                local this = WPT.get()
-                
-                if not this.islands then
-                    this.islands = {}
-                end
-                
-                local island_id = #this.islands + 1
-                
-                local tag_id = game.forces.player.add_chart_tag(car_surface, {
-                    position = market_position,
-                    text = 'Resource Island'
-                })
-                
-                local island_data = {
-                    id = island_id,
-                    level = 0,
-                    type = 'resource',
-                    owner = nil,
-                    owner_name = nil,
-                    market_entity = market_entity,
-                    production_items = {},
-                    production_capacity = 0,
-                    last_production_time = 0,
-                    text_id = nil,
-                    storage_chests = {},
-                    tag_id = tag_id,
-                    investments = {}
-                }
-                
-                this.islands[island_id] = island_data
-                
-                local buy_island_item = {
-                    price = {{name = "coin", count = 10000}},
-                    offer = {
-                        type = 'nothing',
-                        effect_description = {'amap.buy_island', {'amap.resource_island'}, 6, '10000'}
-                    }
-                }
-                
-                market_entity.add_market_item(buy_island_item)
-                
-                main_table.tianfu_islands[player_index] = {
-                    island_id = island_id,
-                    surface_index = car_surface.index
-                }
-                
-                new_print(player, {'tianfu.haiguanfang_island_created'})
-            end
-        end
-        
-        local water_tiles = car_surface.find_tiles_filtered({
-            name = 'water',
-            area = car_area
+    end
+    if need_create then
+        local market_position = {x = 0, y = -4}
+        local market_entity = car_surface.create_entity({
+            name = 'market',
+            position = market_position,
+            force = 'player',
+            create_build_effect_smoke = false
         })
-        
-        if #water_tiles > 0 then
-            local fish_count = ({1, 2, 3, 4, 5})[q_idx or 1]
-            for _ = 1, fish_count do
-                local random_tile = water_tiles[math.random(1, #water_tiles)]
-                car_surface.create_entity({
-                    name = 'fish',
-                    position = random_tile.position,
-                    force = 'player'
-                })
+        if market_entity then
+            market_entity.destructible = false
+            market_entity.minable_flag = false
+            local this = WPT.get()
+            if not this.islands then
+                this.islands = {}
             end
+            local island_id = #this.islands + 1
+            local tag_id = game.forces.player.add_chart_tag(car_surface, {
+                position = market_position,
+                text = 'Resource Island'
+            })
+            local island_data = {
+                id = island_id,
+                level = 0,
+                type = 'resource',
+                owner = nil,
+                owner_name = nil,
+                market_entity = market_entity,
+                production_items = {},
+                production_capacity = 0,
+                last_production_time = 0,
+                text_id = nil,
+                storage_chests = {},
+                tag_id = tag_id,
+                investments = {}
+            }
+            this.islands[island_id] = island_data
+            local buy_island_item = {
+                price = {{name = "coin", count = 10000}},
+                offer = {
+                    type = 'nothing',
+                    effect_description = {'amap.buy_island', {'amap.resource_island'}, 6, '10000'}
+                }
+            }
+            market_entity.add_market_item(buy_island_item)
+            main_table.tianfu_islands[player_index] = {
+                island_id = island_id,
+                surface_index = car_surface.index
+            }
+            new_print(player, {'tianfu.haiguanfang_island_created'})
+        end
+    end
+    local water_tiles = car_surface.find_tiles_filtered({
+        name = 'water',
+        area = car_area
+    })
+    if #water_tiles > 0 then
+        local fish_count = ({1, 2, 3, 4, 5})[q_idx or 1]
+        for _ = 1, fish_count do
+            local random_tile = water_tiles[math.random(1, #water_tiles)]
+            car_surface.create_entity({
+                name = 'fish',
+                position = random_tile.position,
+                force = 'player'
+            })
         end
     end
     return true
@@ -3765,9 +3462,6 @@ end
 Public.haiguanfang = haiguanfang
 
 local function emengyingrao(player, q_idx)
-    if not check_tick(player, 'emengyingrao') then
-        return false
-    end
     
     if not player.character or not player.character.valid then
         return false
@@ -3818,35 +3512,33 @@ end
 Public.emengyingrao = emengyingrao
 
 local function falibiqu(player, q_idx)
-    if check_tick(player, 'falibiqu') then
-        local rpg_t = rpgtable.get('rpg_t')
-        local player_position = player.physical_position
-        local surface = player.physical_surface
+    local rpg_t = rpgtable.get('rpg_t')
+    local player_position = player.physical_position
+    local surface = player.physical_surface
 
-        local max_mana = rpg_t[player.index].mana_max or 100
-        local damage = (10 + max_mana * 0.02) * COEFF_REG[q_idx]
+    local max_mana = rpg_t[player.index].mana_max or 100
+    local damage = (10 + max_mana * 0.02) * COEFF_REG[q_idx]
 
-        local nearby_enemies = EntityCache.find_entities_cached(surface, {
-            position = player_position,
-            radius = 4,
-            force = game.forces.enemy,
-            type = goal
-        })
+    local nearby_enemies = EntityCache.find_entities_cached(surface, {
+        position = player_position,
+        radius = 4,
+        force = game.forces.enemy,
+        type = goal
+    })
 
-        if #nearby_enemies > 0 then
-            local target = nearby_enemies[math.random(1, #nearby_enemies)]
-            if target.valid then
-                deal_damage_with_floating_text(target, player, damage, 'laser')
-                local heal_amount = damage
-                local max_health = player.character.max_health
-                local current_health = player.character.health
-                if current_health + heal_amount > max_health then
-                    player.character.health = max_health
-                else
-                    player.character.health = current_health + heal_amount
-                end
-                rpg_t[player.index].mana = math.min(rpg_t[player.index].mana + heal_amount, max_mana)
+    if #nearby_enemies > 0 then
+        local target = nearby_enemies[math.random(1, #nearby_enemies)]
+        if target.valid then
+            deal_damage_with_floating_text(target, player, damage, 'laser')
+            local heal_amount = damage
+            local max_health = player.character.max_health
+            local current_health = player.character.health
+            if current_health + heal_amount > max_health then
+                player.character.health = max_health
+            else
+                player.character.health = current_health + heal_amount
             end
+            rpg_t[player.index].mana = math.min(rpg_t[player.index].mana + heal_amount, max_mana)
         end
     end
     return true
@@ -3855,60 +3547,56 @@ end
 Public.falibiqu = falibiqu
 
 local function zdfs(player, q_idx)
-    if check_tick(player, 'zdfs') then
-        local position = player.physical_position
-        local entities = EntityCache.find_entities_cached(player.physical_surface, {
+    local position = player.physical_position
+    local entities = EntityCache.find_entities_cached(player.physical_surface, {
+        position = position,
+        type = goal,
+        radius = 27,
+        force = game.forces.enemy
+    })
+    if #entities ~= 0 then
+        local e = player.physical_surface.create_entity({
+            name = 'explosive-rocket',
             position = position,
-            type = goal,
-            radius = 27,
-            force = game.forces.enemy
+            force = 'player',
+            source = player.character,
+            target = entities[math.random(1, #entities)],
+            speed = 1,
+            quality = QUALITY_NAMES[q_idx or 1]
         })
-        if #entities ~= 0 then
-            local e = player.physical_surface.create_entity({
-                name = 'explosive-rocket',
-                position = position,
-                force = 'player',
-                source = player.character,
-                target = entities[math.random(1, #entities)],
-                speed = 1,
-                quality = QUALITY_NAMES[q_idx or 1]
-            })
-        end
     end
     return true
 end
 
 local function zdfs2(player, q_idx)
-    if check_tick(player, 'zdfs2') then
-        local position = player.physical_position
-        local entities = EntityCache.find_entities_cached(player.physical_surface, {
-            position = position,
-            type = goal,
-            radius = 27,
-            force = game.forces.enemy
-        })
+    local position = player.physical_position
+    local entities = EntityCache.find_entities_cached(player.physical_surface, {
+        position = position,
+        type = goal,
+        radius = 27,
+        force = game.forces.enemy
+    })
 
-        for i = 1, 2, 1 do
-            if #entities ~= 0 then
-                local index = math.random(1, #entities)
-                local target = entities[index]
-                if target and target.valid and target.health then
-                    if target.health > 0 then
-                        local e = player.physical_surface.create_entity({
-                            name = 'explosive-rocket',
-                            position = position,
-                            force = 'player',
-                            source = player.character,
-                            target = target,
-                            speed = 1,
-                            player = player,
-                            quality = QUALITY_NAMES[q_idx or 1]
+    for i = 1, 2, 1 do
+        if #entities ~= 0 then
+            local index = math.random(1, #entities)
+            local target = entities[index]
+            if target and target.valid and target.health then
+                if target.health > 0 then
+                    local e = player.physical_surface.create_entity({
+                        name = 'explosive-rocket',
+                        position = position,
+                        force = 'player',
+                        source = player.character,
+                        target = target,
+                        speed = 1,
+                        player = player,
+                        quality = QUALITY_NAMES[q_idx or 1]
 
-                        })
-                    end
+                    })
                 end
-                table.remove(entities, index)
             end
+            table.remove(entities, index)
         end
     end
     return true
@@ -3917,144 +3605,122 @@ end
 
 
 local function kejigongsi(player, q_idx)
-    if check_tick(player, 'kejigongsi') then
-        -- 获取已研发科技数量
-        local main_table=WPT.get()
-        local researched_count=main_table.science
-        -- 计算金币奖励：科技数量 * 3.5
-        local gold_reward = math.floor(researched_count * 3.5 * COEFF_REG[q_idx])
-        
-        if gold_reward > 0 then
-            insert_item_to_player(player, 'coin', gold_reward)
-            new_print(player, { 'tianfu.kejigongsi_over', researched_count, gold_reward })
-        end
+    -- 获取已研发科技数量
+    local main_table=WPT.get()
+    local researched_count=main_table.science
+    -- 计算金币奖励：科技数量 * 3.5
+    local gold_reward = math.floor(researched_count * 3.5 * COEFF_REG[q_idx])
+    if gold_reward > 0 then
+        insert_item_to_player(player, 'coin', gold_reward)
+        new_print(player, { 'tianfu.kejigongsi_over', researched_count, gold_reward })
     end
     return true
 end
 
 local function jingong(player, q_idx)
-    if check_tick(player, 'jingong') then
-        insert_item_to_player(player, 'destroyer-capsule', 1, QUALITY_NAMES[q_idx])
-        new_print(player, { 'tianfu.jingong_over' })
-    end
+    insert_item_to_player(player, 'destroyer-capsule', 1, QUALITY_NAMES[q_idx])
+    new_print(player, { 'tianfu.jingong_over' })
 
     return true
 end
 
 local function hd(player, q_idx)
-    if check_tick(player, 'hd') then
-        local something = player.get_inventory(defines.inventory.character_guns)
-        -- 检查inventory是否存在且有效
-        if not something then
-            return
-        end
-        for _, item_data in pairs(something.get_contents()) do
-            player.remove_item {
-                name = item_data.name,
-                count = item_data.count,
-                quality = item_data.quality
-            }
-        end
+    local something = player.get_inventory(defines.inventory.character_guns)
+    -- 检查inventory是否存在且有效
+    if not something then
+        return
+    end
+    for _, item_data in pairs(something.get_contents()) do
+        player.remove_item {
+            name = item_data.name,
+            count = item_data.count,
+            quality = item_data.quality
+        }
+    end
 
-        local rpg_t = rpgtable.get('rpg_t')
-        rpg_t[player.index].vitality = 10
+    local rpg_t = rpgtable.get('rpg_t')
+    rpg_t[player.index].vitality = 10
 
-        local all = 0
-        local k = 0
-        for l, playerl in pairs(game.connected_players) do
-            if playerl.character and playerl.character.valid then
-                k = playerl.character.get_item_count('coin')
-                all = all + k
-                k = 0
-            end
+    local all = 0
+    local k = 0
+    for l, playerl in pairs(game.connected_players) do
+        if playerl.character and playerl.character.valid then
+            k = playerl.character.get_item_count('coin')
+            all = all + k
+            k = 0
         end
-        local count = math.floor(all * 0.05 * COEFF_REG[q_idx])
-        if count >= 50000 then
-            count = 50000
-        end
-        if count > 1 then
-            insert_item_to_player(player, 'coin', count)
-            new_print(player, { 'tianfu.hd_over', count })
-        end
+    end
+    local count = math.floor(all * 0.05 * COEFF_REG[q_idx])
+    if count >= 50000 then
+        count = 50000
+    end
+    if count > 1 then
+        insert_item_to_player(player, 'coin', count)
+        new_print(player, { 'tianfu.hd_over', count })
     end
     return true
 end
 
 local function fali(player, q_idx)
-    if check_tick(player, 'fali') then
-        local rpg_t = rpgtable.get('rpg_t')
-        local player_position = player.physical_position
-        local count = 0
-        
-        for l, target_player in pairs(game.connected_players) do
-            if count >= 5 then break end
-            -- 计算距离，只对50米内的玩家生效
-            --只有玩家图层一致才生效
-            if target_player.surface == player.surface then
-                local distance = math.sqrt(
-                    (target_player.physical_position.x - player_position.x)^2 + 
-                    (target_player.physical_position.y - player_position.y)^2
-                )
-                
-                if distance <= 50 and rpg_t[target_player.index].mana ~= rpg_t[target_player.index].mana_max then
-                rpg_t[target_player.index].mana = math.floor(rpg_t[target_player.index].mana * 1.05 * COEFF_LOW[q_idx])
-                count = count + 1
-            end
+    local rpg_t = rpgtable.get('rpg_t')
+    local player_position = player.physical_position
+    local count = 0
+    for l, target_player in pairs(game.connected_players) do
+        if count >= 5 then break end
+        -- 计算距离，只对50米内的玩家生效
+        --只有玩家图层一致才生效
+        if target_player.surface == player.surface then
+            local distance = math.sqrt(
+                (target_player.physical_position.x - player_position.x)^2 +
+                (target_player.physical_position.y - player_position.y)^2
+            )
+            if distance <= 50 and rpg_t[target_player.index].mana ~= rpg_t[target_player.index].mana_max then
+            rpg_t[target_player.index].mana = math.floor(rpg_t[target_player.index].mana * 1.05 * COEFF_LOW[q_idx])
+            count = count + 1
         end
-        
-        end
-        -- new_print({'tianfu.fali_over',player.name})
     end
+    end
+    -- new_print({'tianfu.fali_over',player.name})
     return true
 end
 
 local function juqichengjian(player, q_idx)
-    if check_tick(player, 'juqichengjian') then
-        local rpg_t = rpgtable.get('rpg_t')
-        local player_index = player.index
-        
-        local current_mana = rpg_t[player_index].mana or 0
-        local mana_cost = math.floor(current_mana * 0.1)
-        
-        if mana_cost > 1 then
-           
-            
-            local level = rpg_t[player_index].level
-            local magic = rpg_t[player_index].magicka or 0
-            local damage = (mana_cost + level + math.floor(magic * 0.1)) * COEFF_REG[q_idx]
-            
-            local surface = player.physical_surface
-            local enemies = surface.find_entities_filtered({
-                position = player.physical_position,
-                radius = 4,
-                force = game.forces.enemy,
-                type = goal
-            })
-            
-            if #enemies > 0 then
-                rpg_t[player_index].mana = current_mana - mana_cost
-                table.sort(enemies, function(a, b)
-                    local dist_a = (a and a.valid) and
-                    ((a.position.x - player.physical_position.x) ^ 2 + (a.position.y - player.physical_position.y) ^ 2) or math.huge
-                    local dist_b = (b and b.valid) and
-                    ((b.position.x - player.physical_position.x) ^ 2 + (b.position.y - player.physical_position.y) ^ 2) or math.huge
-                    return dist_a < dist_b
-                end)
-                
-                local max_targets = math.min(#enemies, 5)
-                for i = 1, max_targets do
-                    local target = enemies[i]
-                    if target.valid then
-                        surface.create_entity({
-                            name = 'electric-beam',
-                            position = player.physical_position,
-                            target = target,
-                            source = player.character,
-                            duration = 10
-                        })
-                        
-                        deal_damage_with_floating_text(target, player, damage, 'laser')
-                    end
+    local rpg_t = rpgtable.get('rpg_t')
+    local player_index = player.index
+    local current_mana = rpg_t[player_index].mana or 0
+    local mana_cost = math.floor(current_mana * 0.1)
+    if mana_cost > 1 then
+        local level = rpg_t[player_index].level
+        local magic = rpg_t[player_index].magicka or 0
+        local damage = (mana_cost + level + math.floor(magic * 0.1)) * COEFF_REG[q_idx]
+        local surface = player.physical_surface
+        local enemies = surface.find_entities_filtered({
+            position = player.physical_position,
+            radius = 4,
+            force = game.forces.enemy,
+            type = goal
+        })
+        if #enemies > 0 then
+            rpg_t[player_index].mana = current_mana - mana_cost
+            table.sort(enemies, function(a, b)
+                local dist_a = (a and a.valid) and
+                ((a.position.x - player.physical_position.x) ^ 2 + (a.position.y - player.physical_position.y) ^ 2) or math.huge
+                local dist_b = (b and b.valid) and
+                ((b.position.x - player.physical_position.x) ^ 2 + (b.position.y - player.physical_position.y) ^ 2) or math.huge
+                return dist_a < dist_b
+            end)
+            local max_targets = math.min(#enemies, 5)
+            for i = 1, max_targets do
+                local target = enemies[i]
+                if target.valid then
+                    surface.create_entity({
+                        name = 'electric-beam',
+                        position = player.physical_position,
+                        target = target,
+                        source = player.character,
+                        duration = 10
+                    })
+                    deal_damage_with_floating_text(target, player, damage, 'laser')
                 end
             end
         end
@@ -4065,174 +3731,149 @@ end
 Public.juqichengjian = juqichengjian
 
 local function carxiu(player, q_idx)
-    if check_tick(player, 'carxiu') then
-        local position = player.physical_position
-        local entities = player.physical_surface.find_entities_filtered {
-            name = car_name,
-            force = player.force,
-            area = { { position.x - 3, position.y - 3 }, { position.x + 3, position.y + 3 } }
-        }
-        local count = 0
-        for i = 1, #entities do
-            local e = entities[i]
-            if e.max_health ~= e.health then
-                e.health = e.health + e.max_health * 0.05 * COEFF_LOW[q_idx]
-            end
+    local position = player.physical_position
+    local entities = player.physical_surface.find_entities_filtered {
+        name = car_name,
+        force = player.force,
+        area = { { position.x - 3, position.y - 3 }, { position.x + 3, position.y + 3 } }
+    }
+    local count = 0
+    for i = 1, #entities do
+        local e = entities[i]
+        if e.max_health ~= e.health then
+            e.health = e.health + e.max_health * 0.05 * COEFF_LOW[q_idx]
         end
-        if #entities ~= 0 then
-            new_print(player, { 'tianfu.carxiu_over' })
-        end
+    end
+    if #entities ~= 0 then
+        new_print(player, { 'tianfu.carxiu_over' })
     end
     return true
 end
 
 local function ftlt(player, q_idx)
-    if check_tick(player, 'ftlt') then
-        local all = 100
-        local t = math.random(30, 45)
-        
-        -- 检查玩家已有物品数量
-        local current_iron = player.get_item_count("iron-plate")
-        local current_copper = player.get_item_count("copper-plate")
-        
-        -- 只有当铁板数量不超过200时才给予铁板奖励
-        if current_iron <= 200 then
-            insert_item_to_player(player, 'iron-plate', math.floor((all - t) * COEFF_REG[q_idx]))
-        end
-        
-        -- 只有当铜板数量不超过200时才给予铜板奖励
-        if current_copper <= 200 then
-            insert_item_to_player(player, 'copper-plate', math.floor(t * COEFF_REG[q_idx]))
-        end
-        
-        new_print(player, { 'tianfu.ftlt_over', all - t, t })
+    local all = 100
+    local t = math.random(30, 45)
+    -- 检查玩家已有物品数量
+    local current_iron = player.get_item_count("iron-plate")
+    local current_copper = player.get_item_count("copper-plate")
+    -- 只有当铁板数量不超过200时才给予铁板奖励
+    if current_iron <= 200 then
+        insert_item_to_player(player, 'iron-plate', math.floor((all - t) * COEFF_REG[q_idx]))
     end
+    -- 只有当铜板数量不超过200时才给予铜板奖励
+    if current_copper <= 200 then
+        insert_item_to_player(player, 'copper-plate', math.floor(t * COEFF_REG[q_idx]))
+    end
+    new_print(player, { 'tianfu.ftlt_over', all - t, t })
     return true
 end
 
 local function tdlx(player, q_idx)
-    if check_tick(player, 'tdlx') then
-        local players = game.connected_players
-        local count = #players
-        local xp = #players * 5 * COEFF_LOW[q_idx]
+    local players = game.connected_players
+    local count = #players
+    local xp = #players * 5 * COEFF_LOW[q_idx]
 
-        local rpg_t = rpgtable.get('rpg_t')
-        rpg_t[player.index].xp = rpg_t[player.index].xp + xp
+    local rpg_t = rpgtable.get('rpg_t')
+    rpg_t[player.index].xp = rpg_t[player.index].xp + xp
 
-        new_print(player, { 'tianfu.tdlx_over', xp })
-    end
+    new_print(player, { 'tianfu.tdlx_over', xp })
     return true
 end
 
 local function fangshou(player, q_idx)
-    if check_tick(player, 'fangshou') then
-        -- 获取玩家的敏捷属性
-        local rpg_t = rpgtable.get('rpg_t')
-        local agility = rpg_t[player.index].dexterity
+    -- 获取玩家的敏捷属性
+    local rpg_t = rpgtable.get('rpg_t')
+    local agility = rpg_t[player.index].dexterity
 
-        -- 计算倍数：基础为1，每250敏捷加1倍
-        local multiplier = 1 + math.floor(agility / 250)
-        if multiplier > 3 then
-            multiplier = 3
-        end
+    -- 计算倍数：基础为1，每250敏捷加1倍
+    local multiplier = 1 + math.floor(agility / 250)
+    if multiplier > 3 then
+        multiplier = 3
+    end
 
-        -- 计算最终数量
-        local magazine_count = 20 * multiplier
-        local turret_count = 2 * multiplier
-        
-        -- 检查玩家当前的机枪炮塔和子弹数量
-        local current_turret_count = player.get_item_count('gun-turret')
-        local current_magazine_count = player.get_item_count('firearm-magazine')
-        
-        local given_turret = 0
-        local given_magazine = 0
-        
-        -- 只有在机枪炮塔少于50个时才给予机枪炮塔
-        if current_turret_count < 50 then
-            insert_item_to_player(player, 'gun-turret', turret_count, QUALITY_NAMES[q_idx])
-            given_turret = turret_count
-        end
-        
-        -- 只有在子弹少于600发时才给予子弹
-        if current_magazine_count < 600 then
-            insert_item_to_player(player, 'firearm-magazine', magazine_count, QUALITY_NAMES[q_idx])
-            given_magazine = magazine_count
-        end
-        
-        -- 只有在实际给予了物品时才显示消息
-        if given_turret > 0 or given_magazine > 0 then
-            -- 如果有倍数加成，显示带有倍数信息的消息
-            if multiplier > 1 then
-                new_print(player, { 'tianfu.fangshou_over_bonus', multiplier, given_turret, given_magazine })
-            else
-                new_print(player, { 'tianfu.fangshou_over' })
-            end
+    -- 计算最终数量
+    local magazine_count = 20 * multiplier
+    local turret_count = 2 * multiplier
+    -- 检查玩家当前的机枪炮塔和子弹数量
+    local current_turret_count = player.get_item_count('gun-turret')
+    local current_magazine_count = player.get_item_count('firearm-magazine')
+    local given_turret = 0
+    local given_magazine = 0
+    -- 只有在机枪炮塔少于50个时才给予机枪炮塔
+    if current_turret_count < 50 then
+        insert_item_to_player(player, 'gun-turret', turret_count, QUALITY_NAMES[q_idx])
+        given_turret = turret_count
+    end
+    -- 只有在子弹少于600发时才给予子弹
+    if current_magazine_count < 600 then
+        insert_item_to_player(player, 'firearm-magazine', magazine_count, QUALITY_NAMES[q_idx])
+        given_magazine = magazine_count
+    end
+    -- 只有在实际给予了物品时才显示消息
+    if given_turret > 0 or given_magazine > 0 then
+        -- 如果有倍数加成，显示带有倍数信息的消息
+        if multiplier > 1 then
+            new_print(player, { 'tianfu.fangshou_over_bonus', multiplier, given_turret, given_magazine })
+        else
+            new_print(player, { 'tianfu.fangshou_over' })
         end
     end
     return true
 end
 
 local function dianluban(player, q_idx)
-    if check_tick(player, 'dianluban') then
-        -- 获取玩家的敏捷属性
-        local rpg_t = rpgtable.get('rpg_t')
-        local agility = rpg_t[player.index].dexterity
+    -- 获取玩家的敏捷属性
+    local rpg_t = rpgtable.get('rpg_t')
+    local agility = rpg_t[player.index].dexterity
 
-        -- 计算倍数：基础为1，每300敏捷加1倍
-        local multiplier = 1 + math.floor(agility / 300)
+    -- 计算倍数：基础为1，每300敏捷加1倍
+    local multiplier = 1 + math.floor(agility / 300)
 
-        -- 计算最终数量
-        local iron_count = 6 * multiplier
-        local copper_count = 18 * multiplier
+    -- 计算最终数量
+    local iron_count = 6 * multiplier
+    local copper_count = 18 * multiplier
 
-        -- 检查玩家已有物品数量
-        local current_iron = player.get_item_count("iron-plate")
-        local current_copper = player.get_item_count("copper-cable")
-        
-        -- 只有当铁板数量不超过200时才给予铁板奖励
-        if current_iron <= 400 then
-            insert_item_to_player(player, 'iron-plate', math.floor(iron_count * COEFF_REG[q_idx]))
-        end
-        
-        -- 只有当铜线数量不超过200时才给予铜线奖励
-        if current_copper <= 400 then
-            insert_item_to_player(player, 'copper-cable', math.floor(copper_count * COEFF_REG[q_idx]))
-        end
+    -- 检查玩家已有物品数量
+    local current_iron = player.get_item_count("iron-plate")
+    local current_copper = player.get_item_count("copper-cable")
+    -- 只有当铁板数量不超过200时才给予铁板奖励
+    if current_iron <= 400 then
+        insert_item_to_player(player, 'iron-plate', math.floor(iron_count * COEFF_REG[q_idx]))
+    end
+    -- 只有当铜线数量不超过200时才给予铜线奖励
+    if current_copper <= 400 then
+        insert_item_to_player(player, 'copper-cable', math.floor(copper_count * COEFF_REG[q_idx]))
+    end
 
-        -- 如果有倍数加成，显示消息
-        if multiplier > 1 then
-            new_print(player, { 'tianfu.dianluban_over', multiplier, iron_count, copper_count })
-        end
+    -- 如果有倍数加成，显示消息
+    if multiplier > 1 then
+        new_print(player, { 'tianfu.dianluban_over', multiplier, iron_count, copper_count })
     end
     return true
 end
 
 local function xueqiu(player, q_idx)
-    if check_tick(player, 'xueqiu') then
-        local rpg_t = rpgtable.get('rpg_t')
-        rpg_t[player.index].xp = rpg_t[player.index].xp + math.floor(2 * COEFF_LOW[q_idx] + 0.5)
-    end
+    local rpg_t = rpgtable.get('rpg_t')
+    rpg_t[player.index].xp = rpg_t[player.index].xp + math.floor(2 * COEFF_LOW[q_idx] + 0.5)
     return true
 end
 
 local function jiguang(player, q_idx)
-    if check_tick(player, 'jiguang') then
-        -- 基础获得1个激光炮塔
-        local count = 1
-        -- 获取玩家的敏捷属性
-        local rpg_t = rpgtable.get('rpg_t')
-        if rpg_t[player.index] then
-            local dexterity = rpg_t[player.index].dexterity or 0
-            -- 每200敏捷增加1个额外的激光炮塔
-            count = count + math.floor(dexterity / 300)
-        end
-        insert_item_to_player(player, 'laser-turret', count, QUALITY_NAMES[q_idx])
-        -- 如果获得多个，显示不同的提示信息
-        if count > 1 then
-            new_print(player, { 'tianfu.jiguang_over_multiple', count })
-        else
-            new_print(player, { 'tianfu.jiguang_over' })
-        end
+    -- 基础获得1个激光炮塔
+    local count = 1
+    -- 获取玩家的敏捷属性
+    local rpg_t = rpgtable.get('rpg_t')
+    if rpg_t[player.index] then
+        local dexterity = rpg_t[player.index].dexterity or 0
+        -- 每200敏捷增加1个额外的激光炮塔
+        count = count + math.floor(dexterity / 300)
+    end
+    insert_item_to_player(player, 'laser-turret', count, QUALITY_NAMES[q_idx])
+    -- 如果获得多个，显示不同的提示信息
+    if count > 1 then
+        new_print(player, { 'tianfu.jiguang_over_multiple', count })
+    else
+        new_print(player, { 'tianfu.jiguang_over' })
     end
     return true
 end
@@ -4241,264 +3882,243 @@ local function wudi(player, q_idx)
     if math.random(1, 7) ~= 1 then
         return true
     end
-    if check_tick(player, 'wudi') then
-        player.character.destructible = false
-        Task.set_timeout_in_ticks(math.floor(60 * 3 * COEFF_REG[q_idx]), un_wudi, player)
-        new_print(player, { 'tianfu.wudi_over' })
-    end
+    player.character.destructible = false
+    Task.set_timeout_in_ticks(math.floor(60 * 3 * COEFF_REG[q_idx]), un_wudi, player)
+    new_print(player, { 'tianfu.wudi_over' })
     return true
 end
 
 local function pailei(player, q_idx)
-    if check_tick(player, 'pailei') then
-        local entities = player.physical_surface.find_entities_filtered {
-            position = player.physical_position,
-            radius = 20,
-            name = "land-mine",
-            force = game.forces.enemy
-        }
-        if #entities ~= 0 then
-            for k, v in pairs(entities) do
-                v.destroy()
-            end
-            insert_item_to_player(player, 'coin', math.floor(#entities * 500 * COEFF_REG[q_idx]))
-            new_print(player, { 'tianfu.pailei_over', math.floor(#entities * 500 * COEFF_REG[q_idx]) })
+    local entities = player.physical_surface.find_entities_filtered {
+        position = player.physical_position,
+        radius = 20,
+        name = "land-mine",
+        force = game.forces.enemy
+    }
+    if #entities ~= 0 then
+        for k, v in pairs(entities) do
+            v.destroy()
         end
+        insert_item_to_player(player, 'coin', math.floor(#entities * 500 * COEFF_REG[q_idx]))
+        new_print(player, { 'tianfu.pailei_over', math.floor(#entities * 500 * COEFF_REG[q_idx]) })
     end
     return true
 end
 
 local function sansan(player, q_idx)
-    if check_tick(player, 'sansan') then
-        -- 获取玩家的敏捷属性
-        local rpg_t = rpgtable.get('rpg_t')
-        local dexterity = rpg_t[player.index].dexterity or 0
-        -- 计算重复次数：基础1次 + 每300点敏捷多1次
-        local repeat_times = 1 + math.floor(dexterity / 300)
+    -- 获取玩家的敏捷属性
+    local rpg_t = rpgtable.get('rpg_t')
+    local dexterity = rpg_t[player.index].dexterity or 0
+    -- 计算重复次数：基础1次 + 每300点敏捷多1次
+    local repeat_times = 1 + math.floor(dexterity / 300)
 
-        for i = 1, repeat_times do
-            -- 1. 子弹合成：30个相同的子弹升级为更高品质的10个子弹
-            local bullet_types = {
-                "firearm-magazine",         -- 基础子弹
-                "piercing-rounds-magazine", -- 穿甲弹
-                "uranium-rounds-magazine"   -- 铀弹
+    for i = 1, repeat_times do
+        -- 1. 子弹合成：30个相同的子弹升级为更高品质的10个子弹
+        local bullet_types = {
+            "firearm-magazine",         -- 基础子弹
+            "piercing-rounds-magazine", -- 穿甲弹
+            "uranium-rounds-magazine"   -- 铀弹
+        }
+
+        -- 创建可升级的子弹池
+        local upgradable_bullets = {}
+        for j = 1, #bullet_types - 1 do -- 排除最高级子弹
+            if player.get_item_count(bullet_types[j]) >= 30 then
+                table.insert(upgradable_bullets, j)
+            end
+        end
+
+        -- 随机选择一种可升级的子弹
+        if #upgradable_bullets > 0 then
+            local choice = upgradable_bullets[math.random(1, #upgradable_bullets)]
+            local from_bullet = bullet_types[choice]
+            local to_bullet = bullet_types[choice + 1]
+
+            -- 消耗30个低级子弹，生成10个高级子弹
+            player.remove_item {
+                name = from_bullet,
+                count = 30
             }
+            insert_item_to_player(player, to_bullet, 10, QUALITY_NAMES[q_idx])
+        end
 
-            -- 创建可升级的子弹池
-            local upgradable_bullets = {}
-            for j = 1, #bullet_types - 1 do -- 排除最高级子弹
-                if player.get_item_count(bullet_types[j]) >= 30 then
-                    table.insert(upgradable_bullets, j)
-                end
-            end
+        -- 2. 霰弹合成：30发霰弹合成为10发穿甲霰弹
+        if player.get_item_count("shotgun-shell") >= 30 then
+            player.remove_item {
+                name = "shotgun-shell",
+                count = 30
+            }
+            insert_item_to_player(player, 'piercing-shotgun-shell', 10, QUALITY_NAMES[q_idx])
+        end
 
-            -- 随机选择一种可升级的子弹
-            if #upgradable_bullets > 0 then
-                local choice = upgradable_bullets[math.random(1, #upgradable_bullets)]
-                local from_bullet = bullet_types[choice]
-                local to_bullet = bullet_types[choice + 1]
-
-                -- 消耗30个低级子弹，生成10个高级子弹
-                player.remove_item {
-                    name = from_bullet,
-                    count = 30
-                }
-                insert_item_to_player(player, to_bullet, 10, QUALITY_NAMES[q_idx])
-            end
-
-            -- 2. 霰弹合成：30发霰弹合成为10发穿甲霰弹
-            if player.get_item_count("shotgun-shell") >= 30 then
-                player.remove_item {
-                    name = "shotgun-shell",
-                    count = 30
-                }
-                insert_item_to_player(player, 'piercing-shotgun-shell', 10, QUALITY_NAMES[q_idx])
-            end
-
-            -- 3. 火箭弹合成：9个标准火箭弹合并成3个爆破火箭弹
-            if player.get_item_count("rocket") >= 9 then
-                player.remove_item {
-                    name = "rocket",
-                    count = 9
-                }
-                insert_item_to_player(player, 'explosive-rocket', 3, QUALITY_NAMES[q_idx])
-            end
+        -- 3. 火箭弹合成：9个标准火箭弹合并成3个爆破火箭弹
+        if player.get_item_count("rocket") >= 9 then
+            player.remove_item {
+                name = "rocket",
+                count = 9
+            }
+            insert_item_to_player(player, 'explosive-rocket', 3, QUALITY_NAMES[q_idx])
         end
     end
     return true
 end
 
 local function mlst(player, q_idx)
-    if check_tick(player, 'mlst') then
-        local rpg_t = rpgtable.get('rpg_t')
-        local k = math.floor(rpg_t[player.index].magicka / 200) + 1
-        if k <= 1 then
-            k = 1
-        end
-        if k >= 5 then
-            k = 5
-        end
-        local mlst_gain = TianfuQuality.qround(k * COEFF_LOW[q_idx])
-        rpg_t[player.index].vitality = rpg_t[player.index].vitality + mlst_gain
-        new_print(player, { 'tianfu.mlst_over', mlst_gain })
+    local rpg_t = rpgtable.get('rpg_t')
+    local k = math.floor(rpg_t[player.index].magicka / 200) + 1
+    if k <= 1 then
+        k = 1
     end
+    if k >= 5 then
+        k = 5
+    end
+    local mlst_gain = TianfuQuality.qround(k * COEFF_LOW[q_idx])
+    rpg_t[player.index].vitality = rpg_t[player.index].vitality + mlst_gain
+    new_print(player, { 'tianfu.mlst_over', mlst_gain })
     return true
 end
 
 local function xxyd(player, q_idx)
-    if check_tick(player, 'xxyd') then
-        local rpg_t = rpgtable.get('rpg_t')
-        local k = math.floor(rpg_t[player.index].vitality / 200) + 1
-        if k <= 1 then
-            k = 1
-        end
-        if k >= 5 then
-            k = 5
-        end
-        local xxyd_gain = TianfuQuality.qround(k * COEFF_LOW[q_idx])
-        rpg_t[player.index].magicka = rpg_t[player.index].magicka + xxyd_gain
-        new_print(player, { 'tianfu.xxyd_over', xxyd_gain })
+    local rpg_t = rpgtable.get('rpg_t')
+    local k = math.floor(rpg_t[player.index].vitality / 200) + 1
+    if k <= 1 then
+        k = 1
     end
+    if k >= 5 then
+        k = 5
+    end
+    local xxyd_gain = TianfuQuality.qround(k * COEFF_LOW[q_idx])
+    rpg_t[player.index].magicka = rpg_t[player.index].magicka + xxyd_gain
+    new_print(player, { 'tianfu.xxyd_over', xxyd_gain })
     return true
 end
 
 local function morefali(player, q_idx)
-    if check_tick(player, 'morefali') then
-        local rpg_t = rpgtable.get('rpg_t')
-        local coin = 0
-        local huifu = math.floor(rpg_t[player.index].mana_max * 0.3 * COEFF_LOW[q_idx])
-        if rpg_t[player.index].mana + huifu > rpg_t[player.index].mana_max then
-            coin = rpg_t[player.index].mana + huifu - rpg_t[player.index].mana_max
-            coin = math.floor(coin * 0.5)
-            rpg_t[player.index].mana = rpg_t[player.index].mana
-            rpg_t[player.index].xp = rpg_t[player.index].xp + coin
-        else
-            rpg_t[player.index].mana = rpg_t[player.index].mana + huifu
-        end
-        new_print(player, { 'tianfu.morefali_over', coin })
+    local rpg_t = rpgtable.get('rpg_t')
+    local coin = 0
+    local huifu = math.floor(rpg_t[player.index].mana_max * 0.3 * COEFF_LOW[q_idx])
+    if rpg_t[player.index].mana + huifu > rpg_t[player.index].mana_max then
+        coin = rpg_t[player.index].mana + huifu - rpg_t[player.index].mana_max
+        coin = math.floor(coin * 0.5)
+        rpg_t[player.index].mana = rpg_t[player.index].mana
+        rpg_t[player.index].xp = rpg_t[player.index].xp + coin
+    else
+        rpg_t[player.index].mana = rpg_t[player.index].mana + huifu
     end
+    new_print(player, { 'tianfu.morefali_over', coin })
 end
 
 local function rlfdz(player, q_idx)
     --判断冷却时间是否到了
-    if check_tick(player, 'rlfdz') then
-        insert_item_to_player(player, 'accumulator', 3, QUALITY_NAMES[q_idx])
-    end
+    insert_item_to_player(player, 'accumulator', 3, QUALITY_NAMES[q_idx])
     return true
 end
 
 local function yuer(player, q_idx)
-    if check_tick(player, 'yuer') then
-        local rpg_t = rpgtable.get('rpg_t')
-        local position = player.physical_position
-        --每有200点法力就额外给一条鱼
-        local extra_fish = math.floor(rpg_t[player.index].magicka / 300) + 1
+    local rpg_t = rpgtable.get('rpg_t')
+    local position = player.physical_position
+    --每有200点法力就额外给一条鱼
+    local extra_fish = math.floor(rpg_t[player.index].magicka / 300) + 1
 
-        local entities = player.physical_surface.find_entities_filtered({
-            position = position,
-            radius = 33,
-            type = 'corpse'
-        })
-        local i = 0
-        if #entities == 0 then
-            return false
-        end
-        for _, entity in pairs(entities) do
-
-                entity.destroy()
-                i = i + 1
-          
-        end
-
-        -- 计算鱼的数量，使用变量代替固定值
-        --每有30个尸体就给一条鱼
-        local k = math.floor(i / 35)
-        local total_fish = extra_fish * k
-        if total_fish ~= 0 then
-            insert_item_to_player(player, 'raw-fish', math.floor(total_fish * COEFF_REG[q_idx]))
-
-            new_print(player, { 'tianfu.yuer_over', math.floor(total_fish * COEFF_REG[q_idx]) })
-        end
-        -- 给玩家添加鱼
-
-        return true
+    local entities = player.physical_surface.find_entities_filtered({
+        position = position,
+        radius = 33,
+        type = 'corpse'
+    })
+    local i = 0
+    if #entities == 0 then
+        return false
     end
+    for _, entity in pairs(entities) do
+
+            entity.destroy()
+            i = i + 1
+    end
+
+    -- 计算鱼的数量，使用变量代替固定值
+    --每有30个尸体就给一条鱼
+    local k = math.floor(i / 35)
+    local total_fish = extra_fish * k
+    if total_fish ~= 0 then
+        insert_item_to_player(player, 'raw-fish', math.floor(total_fish * COEFF_REG[q_idx]))
+
+        new_print(player, { 'tianfu.yuer_over', math.floor(total_fish * COEFF_REG[q_idx]) })
+    end
+    -- 给玩家添加鱼
+
+    return true
 end
 
 local function shen_fa(player, q_idx)
   
-    if check_tick(player, 'shen_fa') then
-      
-        -- 基于玩家魔力计算伤害
-        local rpg_t = rpgtable.get('rpg_t')
-        local magic_power = rpg_t[player.index].magicka or 0
-        local times = upgrade_spell(player, "lightning_chain", { 'spells.lightning_chain' }, true)
+    -- 基于玩家魔力计算伤害
+    local rpg_t = rpgtable.get('rpg_t')
+    local magic_power = rpg_t[player.index].magicka or 0
+    local times = RPG_spee.spells.upgrade_spell(player, "lightning_chain", true)
 
-        -- 变量：基于魔力的伤害系数
-        local damage_per_magic = 0.3      -- 每点魔力增加的伤害
-        local base_damage = 20 + times * 10 -- 基础伤害+
+    -- 变量：基于魔力的伤害系数
+    local damage_per_magic = 0.3      -- 每点魔力增加的伤害
+    local base_damage = 20 + times * 10 -- 基础伤害+
 
-        -- 计算总伤害：基础伤害 + (魔力/10)*额外伤害
-        local magic_bonus = math.floor(magic_power) * damage_per_magic
-        local total_damage = (base_damage + magic_bonus) * COEFF_REG[q_idx]
+    -- 计算总伤害：基础伤害 + (魔力/10)*额外伤害
+    local magic_bonus = math.floor(magic_power) * damage_per_magic
+    local total_damage = (base_damage + magic_bonus) * COEFF_REG[q_idx]
 
-        -- 查找周围的敌对虫子
-        local surface = player.physical_surface
-        local enemies = EntityCache.find_entities_cached(surface, {
-            position = player.physical_position,
-            radius = 20,
-            force = game.forces.enemy,
-            type = goal
-        })
+    -- 查找周围的敌对虫子
+    local surface = player.physical_surface
+    local enemies = EntityCache.find_entities_cached(surface, {
+        position = player.physical_position,
+        radius = 20,
+        force = game.forces.enemy,
+        type = goal
+    })
 
-        if #enemies > 0 then
-            -- 变量：最大攻击目标数量
-            local max_targets = 15 -- 最多攻击的虫子数量
+    if #enemies > 0 then
+        -- 变量：最大攻击目标数量
+        local max_targets = 15 -- 最多攻击的虫子数量
 
-            -- 按血量排序敌人，优先选择血量最低的
-            table.sort(enemies, function(a, b)
-                -- 安全检查，确保实体有效且有health属性
-                local health_a = (a and a.valid and a.health) and a.health or 0
-                local health_b = (b and b.valid and b.health) and b.health or 0
-                return health_a < health_b
-            end)
+        -- 按血量排序敌人，优先选择血量最低的
+        table.sort(enemies, function(a, b)
+            -- 安全检查，确保实体有效且有health属性
+            local health_a = (a and a.valid and a.health) and a.health or 0
+            local health_b = (b and b.valid and b.health) and b.health or 0
+            return health_a < health_b
+        end)
 
-            -- 限制目标数量
-            local targets = {}
-            for i = 1, math.min(#enemies, max_targets) do
-                table.insert(targets, enemies[i])
-            end
-
-            -- 分配伤害直到杀死虫子，多余伤害传递给下一个目标
-            local remaining_damage = total_damage
-            local total_dealt_damage = 0
-
-            for _, enemy in pairs(targets) do
-                if enemy.valid then
-                    -- 创建视觉效果
-                    surface.create_entity({
-                        name = 'electric-beam',
-                        position = player.physical_position,
-                        target = enemy.position,
-                        source = player.physical_position,
-                        duration = 20
-                    })
-
-                    remaining_damage = remaining_damage * 0.8
-                    deal_damage_with_floating_text(enemy, player, remaining_damage, 'electric')
-                    total_dealt_damage = total_dealt_damage + remaining_damage
-                    
-                    if remaining_damage <= total_damage * 0.4 then
-                        remaining_damage = total_damage * 0.4
-                    end
-                end
-            end
-
-            new_print(player, { 'tianfu.shen_fa_over', math.floor(total_dealt_damage) })
+        -- 限制目标数量
+        local targets = {}
+        for i = 1, math.min(#enemies, max_targets) do
+            table.insert(targets, enemies[i])
         end
 
-        return true
+        -- 分配伤害直到杀死虫子，多余伤害传递给下一个目标
+        local remaining_damage = total_damage
+        local total_dealt_damage = 0
+
+        for _, enemy in pairs(targets) do
+            if enemy.valid then
+                -- 创建视觉效果
+                surface.create_entity({
+                    name = 'electric-beam',
+                    position = player.physical_position,
+                    target = enemy.position,
+                    source = player.physical_position,
+                    duration = 20
+                })
+
+                remaining_damage = remaining_damage * 0.8
+                deal_damage_with_floating_text(enemy, player, remaining_damage, 'electric')
+                total_dealt_damage = total_dealt_damage + remaining_damage
+                if remaining_damage <= total_damage * 0.4 then
+                    remaining_damage = total_damage * 0.4
+                end
+            end
+        end
+
+        new_print(player, { 'tianfu.shen_fa_over', math.floor(total_dealt_damage) })
     end
+
+    return true
 end
      local lava_eruption_task = Token.register(function(data)
                     local target = data.target
@@ -4527,75 +4147,60 @@ end
                    
                 end)
 local function diyu_rongyan(player, q_idx)
-    if check_tick(player, 'diyu_rongyan') then
-        local surface = player.physical_surface
-        local position = player.physical_position
-        local times = upgrade_spell(player, "huanxing_huoshan_penfa", { 'spells.huanxing_huoshan_penfa' }, true)
-        -- 搜寻附近的敌方虫子
-        local enemies = EntityCache.find_entities_cached(surface, {
-            position = position,
-            radius = 20,
+    local surface = player.physical_surface
+    local position = player.physical_position
+    local times = RPG_spee.spells.upgrade_spell(player, "huanxing_huoshan_penfa", true)
+    -- 搜寻附近的敌方虫子
+    local enemies = EntityCache.find_entities_cached(surface, {
+        position = position,
+        radius = 20,
+        force = game.forces.enemy,
+        type = goal
+    })
+    if #enemies > 0 then
+        -- 随机选择一个敌人
+        local target = enemies[math.random(1, #enemies)]
+        local target_pos = target.position
+        local rpg_t = rpgtable.get('rpg_t')
+        local magic_power = rpg_t[player.index].magicka or 0
+        -- 创建熔岩效果（使用火焰云效果）
+        local lava_effect = surface.create_entity({
+            name = 'small-demolisher-fissure',
+            position = target_pos,
+            force = player.force,
+             source = player.character,
+             player = player
+        })
+        -- 立刻对目标周围2米内所有虫子造成微量伤害（基于魔力值）
+        local immediate_enemies = EntityCache.find_entities_cached(surface, {
+            position = target_pos,
+            radius = 2,
             force = game.forces.enemy,
             type = goal
         })
-        
-        if #enemies > 0 then
-            -- 随机选择一个敌人
-            local target = enemies[math.random(1, #enemies)]
-            
-            local target_pos = target.position
-            local rpg_t = rpgtable.get('rpg_t')
-            local magic_power = rpg_t[player.index].magicka or 0
-            
-            -- 创建熔岩效果（使用火焰云效果）
-            local lava_effect = surface.create_entity({
-                name = 'small-demolisher-fissure',
-                position = target_pos,
-                force = player.force,
-                 source = player.character,
-                 player = player
-            })
-            
-            -- 立刻对目标周围2米内所有虫子造成微量伤害（基于魔力值）
-            local immediate_enemies = EntityCache.find_entities_cached(surface, {
-                position = target_pos,
-                radius = 2,
-                force = game.forces.enemy,
-                type = goal
-            })
-            
-            local immediate_damage = (10 + math.floor(magic_power / 10) + times * 5) * COEFF_REG[q_idx]
-            local immediate_killed_count = 0
-            
-            for _, enemy in pairs(immediate_enemies) do
-                -- 对每个敌人造成伤害
-                deal_damage_with_floating_text(enemy, player, immediate_damage, 'fire')
-            end
-            
-            -- 注册2秒后的延迟任务
-       
-            
-            -- 2秒后执行（120 ticks）
-            Task.set_timeout_in_ticks(100, lava_eruption_task, {
-                target = target,
-                target_pos = target_pos,
-                surface = surface,
-                player = player,
-                magic_power = magic_power,
-                q_idx = q_idx
-            })
-            new_print(player, { 'tianfu.diyu_rongyan_over' })
+        local immediate_damage = (10 + math.floor(magic_power / 10) + times * 5) * COEFF_REG[q_idx]
+        local immediate_killed_count = 0
+        for _, enemy in pairs(immediate_enemies) do
+            -- 对每个敌人造成伤害
+            deal_damage_with_floating_text(enemy, player, immediate_damage, 'fire')
         end
-        
-        return true
+        -- 注册2秒后的延迟任务
+        -- 2秒后执行（120 ticks）
+        Task.set_timeout_in_ticks(100, lava_eruption_task, {
+            target = target,
+            target_pos = target_pos,
+            surface = surface,
+            player = player,
+            magic_power = magic_power,
+            q_idx = q_idx
+        })
+        new_print(player, { 'tianfu.diyu_rongyan_over' })
     end
+    return true
 end
 
 local function lanhuangjiaonang(player, q_idx)
     --检查冷却时间
-    if not check_tick(player, 'lanhuangjiaonang') then
-        return false
-    end
 
     -- 随机决定是减速胶囊还是剧毒胶囊
     local capsule_type
@@ -4619,7 +4224,6 @@ local function lanhuangjiaonang(player, q_idx)
 end
 
 local function zishenzhuanjia(player, q_idx)
-    if not check_tick(player, 'zishenzhuanjia') then return false end
     if math.random(1, 100) > math.floor(10 * COEFF_REG[q_idx]) then return false end
     
     local surface = player.physical_surface
@@ -4740,9 +4344,6 @@ end
 
 local function daodaoku(player, q_idx)
     -- 检查冷却时间
-    if not check_tick(player, 'daodaoku') then
-        return false
-    end
 
     -- 获取玩家力量属性
     local rpg_t = rpgtable.get('rpg_t')
@@ -4799,9 +4400,6 @@ end
 local function xiandanhecheng(player, q_idx)
 
     -- 检查冷却时间
-    if not check_tick(player, 'xiandanhecheng') then
-        return false
-    end
 
     -- 获取玩家敏捷属性
     local rpg_t = rpgtable.get('rpg_t')
@@ -4841,48 +4439,43 @@ local function xiandanhecheng(player, q_idx)
 end
 local function hushenfu(player, q_idx)
     local this = TPT.get()
-    if check_tick(player, 'hushenfu') then
-        if not player.character or not player.character.valid then
-            return true
-        end
+    if not player.character or not player.character.valid then
+        return true
+    end
 
-        -- 确保护盾数据结构存在
-        if not this.hushenfu_shield[player.index] then
-            this.hushenfu_shield[player.index] = 0
-        end
+    -- 确保护盾数据结构存在
+    if not this.hushenfu_shield[player.index] then
+        this.hushenfu_shield[player.index] = 0
+    end
 
-        local actual_max_health = player.character.max_health
-        local limited_max_health = math.min(actual_max_health, 30000)
-        local current_health = player.character.health
-        local heal_amount = limited_max_health * 0.1 * COEFF_LOW[q_idx] * get_heal_mult(player) -- 10%限制后最大生命值
-        local max_shield = limited_max_health * 0.5  -- 最大护盾为限制后最大生命值的50%
+    local actual_max_health = player.character.max_health
+    local limited_max_health = math.min(actual_max_health, 30000)
+    local current_health = player.character.health
+    local heal_amount = limited_max_health * 0.1 * COEFF_LOW[q_idx] * get_heal_mult(player) -- 10%限制后最大生命值
+    local max_shield = limited_max_health * 0.5  -- 最大护盾为限制后最大生命值的50%
 
-        -- 计算治疗效果
-        if current_health + heal_amount > actual_max_health then
-            -- 治疗溢出，转化为护盾
-            local overflow = current_health + heal_amount - actual_max_health
-            player.character.health = actual_max_health
+    -- 计算治疗效果
+    if current_health + heal_amount > actual_max_health then
+        -- 治疗溢出，转化为护盾
+        local overflow = current_health + heal_amount - actual_max_health
+        player.character.health = actual_max_health
 
-            -- 添加护盾，不超过最大护盾值
-            this.hushenfu_shield[player.index] = math.min(this.hushenfu_shield[player.index] + overflow, max_shield)
-            new_print(player,
-                { 'tianfu.hushenfu_over', math.floor(heal_amount), math.floor(this.hushenfu_shield[player.index]) })
-        else
-            -- 直接治疗
-            player.character.health = current_health + heal_amount
-            new_print(player,
-                { 'tianfu.hushenfu_over', math.floor(heal_amount), math.floor(this.hushenfu_shield[player.index]) })
-        end
+        -- 添加护盾，不超过最大护盾值
+        this.hushenfu_shield[player.index] = math.min(this.hushenfu_shield[player.index] + overflow, max_shield)
+        new_print(player,
+            { 'tianfu.hushenfu_over', math.floor(heal_amount), math.floor(this.hushenfu_shield[player.index]) })
+    else
+        -- 直接治疗
+        player.character.health = current_health + heal_amount
+        new_print(player,
+            { 'tianfu.hushenfu_over', math.floor(heal_amount), math.floor(this.hushenfu_shield[player.index]) })
     end
     return true
 end
 
 -- 灼烧技能实现
 local function zhuoshao(player, q_idx)
-    if not check_tick(player, 'zhuoshao') then
-        return false
-    end
-     local huo_dun_level = upgrade_spell(player, "huo_dun", { 'spells.huo_dun' }, true)
+     local huo_dun_level = RPG_spee.spells.upgrade_spell(player, "huo_dun", true)
     if not player.character or not player.character.valid then
         return false
     end
@@ -4937,11 +4530,8 @@ end
 
 -- 贴身护卫技能实现
 local function tieshenhuwei(player, q_idx)
-    if not check_tick(player, 'tieshenhuwei') then
-        return false
-    end
 
-    local ammo_name = upgrade_spell(player, "wudi_turret", { 'spells.wudi_turret' }, false)
+    local ammo_name = RPG_spee.spells.upgrade_spell(player, "wudi_turret", false)
     
     if not player.character or not player.character.valid then
         return false
@@ -5005,12 +4595,9 @@ end
 
 -- 水护符充能恢复技能实现
 local function shui_hu_fu(player, q_idx)
-    if not check_tick(player, 'shui_hu_fu') then
-        return false
-    end
 
     local this = TPT.get()
-    local times = upgrade_spell(player, "shui_long_dan", {'spells.shui_long_dan'}, true)
+    local times = RPG_spee.spells.upgrade_spell(player, "shui_long_dan", true)
     -- 确保充能数据结构存在
     if not this.shui_hu_fu_charge then
         this.shui_hu_fu_charge = {}
@@ -5036,10 +4623,7 @@ end
 -- 水遁天赋：每10秒释放一次劣化版水龙弹
 local function shui_dun(player, q_idx)
     -- 1. 基础检查
-    if not check_tick(player, 'shui_dun') then
-        return false
-    end
-    local times = upgrade_spell(player, "shui_long_dan", {'spells.shui_long_dan'}, true)
+    local times = RPG_spee.spells.upgrade_spell(player, "shui_long_dan", true)
     if not player.character or not player.character.valid then
         return false
     end
@@ -5123,9 +4707,6 @@ end
 
 -- 力大砖飞天赋实现
 local function lidazhuanfei(player, q_idx)
-    if not check_tick(player, 'lidazhuanfei') then
-        return false
-    end
     
     
     local surface = player.physical_surface
@@ -5240,9 +4821,6 @@ end
 Public.lidazhuanfei = lidazhuanfei
 -- 传说宝藏技能实现
 local function chuanqibaozang(player, q_idx)
-    if not check_tick(player, 'chuanqibaozang') then
-        return false
-    end
     
     if not player.character or not player.character.valid then
         return false
@@ -5493,9 +5071,6 @@ actual_chance=actual_chance-base_chance/2
 end
 
 local function xuyiyiquan(player, q_idx)
-    if not check_tick(player, 'xuyiyiquan') then
-        return false
-    end
     
     local rpg_t = rpgtable.get('rpg_t')
     local player_index = player.index
@@ -5579,7 +5154,7 @@ end
 local function guajichengsheng(player, q_idx)
     local this = WPT.get()
     local index = player.index
-    -- 自维护「未移动」检测（不依赖 check_tick 的 AFK 守卫，挂机反而应生效）
+    -- 技能内部另行检测未移动时长，周期派发的 AFK 门槛仍由天赋时钟判断。
     if not this.guaji then this.guaji = {} end
     if not this.guaji[index] then
         this.guaji[index] = {
@@ -5613,80 +5188,76 @@ local function guajichengsheng(player, q_idx)
 end
 
 local function yuediaoyuerou(player, q_idx)
-    if check_tick(player, 'yuediaoyuerou') then
-        local this = WPT.get()
-        local index = player.index
-        if not this.yuediao then this.yuediao = {} end
-        if not this.yuediao[index] then
-            this.yuediao[index] = { fish_total = 0 }
-        end
-        local fish = math.floor(10 * COEFF_REG[q_idx or 1])
-        insert_item_to_player(player, 'raw-fish', fish)
-        this.yuediao[index].fish_total = this.yuediao[index].fish_total + fish
-        -- 每累积 100 条鱼 +1 活力（品质只作用于鱼数量，活力固定 +1）
-        -- 与其他天赋一致：直接经 rpg_t 写属性（本文件局部 rpgtable = require 'modules.rpg.table'，即 RPG 底层单例，等价于原记忆里的 RPG.get('rpg_t')）
-        local rpg_t = rpgtable.get('rpg_t')
-        while this.yuediao[index].fish_total >= 100 do
-            this.yuediao[index].fish_total = this.yuediao[index].fish_total - 100
-            rpg_t[player.index].vitality = rpg_t[player.index].vitality + 1
-        end
-        new_print(player, { 'tianfu.yuediaoyuerou_over', fish })
-        return true
+    local this = WPT.get()
+    local index = player.index
+    if not this.yuediao then this.yuediao = {} end
+    if not this.yuediao[index] then
+        this.yuediao[index] = { fish_total = 0 }
     end
+    local fish = math.floor(10 * COEFF_REG[q_idx or 1])
+    insert_item_to_player(player, 'raw-fish', fish)
+    this.yuediao[index].fish_total = this.yuediao[index].fish_total + fish
+    -- 每累积 100 条鱼 +1 活力（品质只作用于鱼数量，活力固定 +1）
+    -- 与其他天赋一致：直接经 rpg_t 写属性（本文件局部 rpgtable = require 'modules.rpg.table'，即 RPG 底层单例，等价于原记忆里的 RPG.get('rpg_t')）
+    local rpg_t = rpgtable.get('rpg_t')
+    while this.yuediao[index].fish_total >= 100 do
+        this.yuediao[index].fish_total = this.yuediao[index].fish_total - 100
+        rpg_t[player.index].vitality = rpg_t[player.index].vitality + 1
+    end
+    new_print(player, { 'tianfu.yuediaoyuerou_over', fish })
+    return true
 end
 
 local function linghang(player, q_idx)
-    if check_tick(player, 'linghang') then
-        local rpg_t = rpgtable.get('rpg_t')
-        local my_level = rpg_t[player.index].level or 0
-        if my_level <= 0 then
-            return
-        end
-        -- 品质作用于经验获取量
-        local exp_each = math.floor(my_level * COEFF_REG[q_idx or 1])
-        if exp_each <= 0 then
-            return
-        end
-        local players = game.connected_players
-        local recipients = {}
-        local total_exp = 0
-        for i = 1, #players do
-            local p = players[i]
-            if p.index ~= player.index and p.valid then
-                local pr = rpg_t[p.index]
-                if pr and (pr.level or 0) < my_level then
-                    recipients[#recipients + 1] = p
-                    total_exp = total_exp + exp_each
-                end
+    local rpg_t = rpgtable.get('rpg_t')
+    local my_level = rpg_t[player.index].level or 0
+    if my_level <= 0 then
+        return
+    end
+    -- 品质作用于经验获取量
+    local exp_each = math.floor(my_level * COEFF_REG[q_idx or 1])
+    if exp_each <= 0 then
+        return
+    end
+    local players = game.connected_players
+    local recipients = {}
+    local total_exp = 0
+    for i = 1, #players do
+        local p = players[i]
+        if p.index ~= player.index and p.valid then
+            local pr = rpg_t[p.index]
+            if pr and (pr.level or 0) < my_level then
+                recipients[#recipients + 1] = p
+                total_exp = total_exp + exp_each
             end
         end
-        if #recipients == 0 then
-            return
-        end
-        -- 每经验值扣除你的 6 金币（金币不足则不发放）
-        local cost = total_exp * 6
-        local my_gold = 0
-        if player.character and player.character.valid then
-            my_gold = player.character.get_item_count('coin')
-        end
-        if my_gold < cost then
-            return
-        end
-        player.remove_item({ name = 'coin', count = cost })
-        for i = 1, #recipients do
-            local p = recipients[i]
-            local pr = rpg_t[p.index]
-            pr.xp = pr.xp + exp_each
-            p.create_local_flying_text({
-                text = { 'tianfu.linghang_receive', exp_each, player.name },
-                color = { r = 0.2, g = 0.8, b = 1.0 },
-                position = p.physical_position,
-                speed = 0.8
-            })
-        end
-        new_print(player, { 'tianfu.linghang_over', total_exp, cost })
-        return true
     end
+    if #recipients == 0 then
+        return
+    end
+    -- 每经验值扣除你的 6 金币（金币不足则不发放）
+    local cost = total_exp * 6
+    local my_gold = 0
+    if player.character and player.character.valid then
+        my_gold = player.character.get_item_count('coin')
+    end
+    if my_gold < cost then
+        return
+    end
+    player.remove_item({ name = 'coin', count = cost })
+    for i = 1, #recipients do
+        local p = recipients[i]
+        local pr = rpg_t[p.index]
+        pr.xp = pr.xp + exp_each
+        p.create_local_flying_text({
+            text = { 'tianfu.linghang_receive', exp_each, player.name },
+            color = { r = 0.2, g = 0.8, b = 1.0 },
+            position = p.physical_position,
+            speed = 0.8
+        })
+    end
+    new_print(player, { 'tianfu.linghang_over', total_exp, cost })
+    return true
 end
 
 local DUODUO_ENEMY_POOL = {
@@ -5698,9 +5269,6 @@ local DUODUO_ENEMY_POOL = {
 local DUODUO_SPAWN_CAP = 30  -- 每轮生成实体硬上限（单轮安全闸，由 200 下调至 30）
 
 local function duoduoyishan(player, q_idx)
-    if not check_tick(player, 'duoduoyishan') then
-        return
-    end
     local rpg_t = rpgtable.get('rpg_t')
     local level = rpg_t[player.index].level or 1
     if level <= 0 then
@@ -5742,9 +5310,6 @@ local FISH_SHOP_PRICE = 4
 local FISH_BASE_THRESHOLD = 1000 -- 卖鱼阈值 = 1000
 
 local function zidongfanmai(player, q_idx)
-    if not check_tick(player, 'zidongfanmai') then
-        return
-    end
     local threshold = FISH_BASE_THRESHOLD
     -- 背包鱼数量
     local fish_count = player.get_item_count('raw-fish')
@@ -5762,9 +5327,6 @@ local function zidongfanmai(player, q_idx)
 end
 
 local function huoliyu(player, q_idx)
-    if not check_tick(player, 'huoliyu') then
-        return
-    end
     local rpg_t = rpgtable.get('rpg_t')
     local magicka = rpg_t[player.index].magicka or 0
     -- 触发次数 = 1 + 每450魔力一次，封顶20
@@ -5904,79 +5466,61 @@ Public.xuyiyiquan = xuyiyiquan
 
 -- 工业城市天赋：每分钟吸收周围污染转化为金币
 local function gycs(player, q_idx)
-    if check_tick(player, 'gycs') then
-    
-            local rpg_t = rpgtable.get('rpg_t')
-        
-            -- 获取玩家坦克位置和表面
-            local position = player.physical_position
-            local surface = player.physical_surface
-            
-            -- 获取玩家敏捷属性
-            local dexterity = rpg_t[player.index].dexterity
-            
-            -- 基础污染吸收范围（半径20格）
-            local pollution_radius = 20
-            
-            -- 计算区域内的总污染量
-            local total_pollution = 0
-            local pollution_chunks = {}
-            
-            -- 扫描污染区域内的区块
-            for x = -pollution_radius, pollution_radius, 16 do
-                for y = -pollution_radius, pollution_radius, 16 do
-                    local chunk_position = {
-                        x = math.floor((position.x + x) / 16),
-                        y = math.floor((position.y + y) / 16)
-                    }
-                    local pollution_amount = surface.get_pollution(chunk_position)
-                    if pollution_amount > 0 then
-                        table.insert(pollution_chunks, {
-                            position = chunk_position,
-                            pollution = pollution_amount
-                        })
-                        total_pollution = total_pollution + pollution_amount
-                    end
+        local rpg_t = rpgtable.get('rpg_t')
+        -- 获取玩家坦克位置和表面
+        local position = player.physical_position
+        local surface = player.physical_surface
+        -- 获取玩家敏捷属性
+        local dexterity = rpg_t[player.index].dexterity
+        -- 基础污染吸收范围（半径20格）
+        local pollution_radius = 20
+        -- 计算区域内的总污染量
+        local total_pollution = 0
+        local pollution_chunks = {}
+        -- 扫描污染区域内的区块
+        for x = -pollution_radius, pollution_radius, 16 do
+            for y = -pollution_radius, pollution_radius, 16 do
+                local chunk_position = {
+                    x = math.floor((position.x + x) / 16),
+                    y = math.floor((position.y + y) / 16)
+                }
+                local pollution_amount = surface.get_pollution(chunk_position)
+                if pollution_amount > 0 then
+                    table.insert(pollution_chunks, {
+                        position = chunk_position,
+                        pollution = pollution_amount
+                    })
+                    total_pollution = total_pollution + pollution_amount
                 end
             end
-            
-            if total_pollution <= 0 then
-                return true
+        end
+        if total_pollution <= 0 then
+            return true
+        end
+        -- 每1点敏捷多吸收10点污染
+        local bonus_absorption = dexterity
+        local max_absorption = math.min(total_pollution, 1000 + bonus_absorption)
+        -- 清除吸收的污染
+        local absorbed_pollution = 0
+        for _, chunk in ipairs(pollution_chunks) do
+            if absorbed_pollution >= max_absorption then
+                break
             end
-            
-            -- 每1点敏捷多吸收10点污染
-            local bonus_absorption = dexterity 
-            local max_absorption = math.min(total_pollution, 1000 + bonus_absorption)
-            
-            -- 清除吸收的污染
-            local absorbed_pollution = 0
-            for _, chunk in ipairs(pollution_chunks) do
-                if absorbed_pollution >= max_absorption then
-                    break
-                end
-                
-                local chunk_absorption = math.min(chunk.pollution, max_absorption - absorbed_pollution)
-                surface.pollute({
-                    x = chunk.position.x * 32 + 16,
-                    y = chunk.position.y * 32 + 16
-                }, -chunk_absorption)
-                absorbed_pollution = absorbed_pollution + chunk_absorption
+            local chunk_absorption = math.min(chunk.pollution, max_absorption - absorbed_pollution)
+            surface.pollute({
+                x = chunk.position.x * 32 + 16,
+                y = chunk.position.y * 32 + 16
+            }, -chunk_absorption)
+            absorbed_pollution = absorbed_pollution + chunk_absorption
+        end
+        -- 每12点污染转化为1金币
+            local coin_count = math.floor(dexterity*0.4*COEFF_REG[q_idx or 1])
+            if coin_count >= 1500 then
+                coin_count = 1500
             end
-            
-            -- 每12点污染转化为1金币
-            
-           
-                local coin_count = math.floor(dexterity*0.4*COEFF_REG[q_idx or 1])
-                if coin_count >= 1500 then
-                    coin_count = 1500
-                end
-                insert_item_to_player(player, 'coin', coin_count)
-                
-                -- 显示效果信息
-                new_print(player, { 'tianfu.gycs_over',  coin_count })
-            
-        
-    end
+            insert_item_to_player(player, 'coin', coin_count)
+            -- 显示效果信息
+            new_print(player, { 'tianfu.gycs_over',  coin_count })
     return true
 end
 
@@ -5987,129 +5531,104 @@ local is_highest_attribute = functions.is_highest_attribute
 
 -- 电磁干扰天赋：敏捷大于1200且为4个属性中最高时，每秒消耗装甲电池电量对附近虫子造成激光伤害
 local function dcrg(player, q_idx)
-    if check_tick(player, 'dcrg') then
-        local rpg_t = rpgtable.get('rpg_t')
-        
-        -- 检查敏捷是否大于1200且为4个属性中最高
-        local dexterity = rpg_t[player.index].dexterity or 0
-        if dexterity < 1200 or not is_highest_attribute(player, 'dexterity') then
-            return true
-        end
-        
-        -- 检查玩家是否有角色和装甲
-        if not player.character or not player.character.valid then
-            return true
-        end
-        
-        local armor_inventory = player.get_inventory(defines.inventory.character_armor)
-        if not armor_inventory or not armor_inventory.valid then
-            return true
-        end
-        
-        local armor = armor_inventory[1]
-        if not armor or not armor.valid_for_read then
-            return true
-        end
-        
-        local grid = armor.grid
-        if not grid or not grid.valid then
-            return true
-        end
-        
-        -- 查找装甲中的电池设备
-        local battery_equipment = {}
-        local total_battery_energy = 0
-        local total_battery_max_energy = 0
-        
-        for _, equipment in pairs(grid.equipment) do
-            if equipment.valid and equipment.type == "battery-equipment" then
-                table.insert(battery_equipment, equipment)
-                total_battery_energy = total_battery_energy + equipment.energy
-                total_battery_max_energy = total_battery_max_energy + equipment.max_energy
-            end
-        end
-        
-        -- 如果没有电池设备，返回
-        if #battery_equipment == 0 or total_battery_max_energy == 0 then
-            return true
-        end
-        
-        -- 查找附近的敌对虫子（最多24只）
-        local surface = player.physical_surface
-        local position = player.physical_position
-        
-        local enemies = EntityCache.find_entities_cached(surface, {
-            position = position,
-            radius = 20,  -- 20格范围
-            force = game.forces.enemy,
-            type = goal,
-            limit = 24
-        })
-        
-        if #enemies == 0 then
-            return true
-        end
-        
-        -- 最大计提电量：50千焦 * 24 = 1200千焦
-        local max_extractable_energy = 50000 * 24  -- 1200千焦
-        
-        -- 检查电池电量是否达到最大计提要求
-        if total_battery_energy < max_extractable_energy then
-            return true  -- 电量不足，不触发伤害
-        end
-        
-        -- 计算电量到伤害的转换率：50千焦电力 = 20点激光伤害
-        local energy_to_damage_ratio = 2500 / 1  -- 每1点伤害需要2500电量
-        
-        -- 按最大计提电量计算总伤害额
-        local total_damage_possible = math.floor(max_extractable_energy / energy_to_damage_ratio * COEFF_REG[q_idx or 1])
-        
-        -- 从电池中提取最大计提电量
-        local remaining_extract = max_extractable_energy
-        for _, battery in ipairs(battery_equipment) do
-            if remaining_extract <= 0 then
-                break
-            end
-            
-            local available_energy = battery.energy
-            local extract_from_this = math.min(available_energy, remaining_extract)
-            battery.energy = battery.energy - extract_from_this
-            remaining_extract = remaining_extract - extract_from_this
-        end
-        
-        -- 计算平均分配给每个敌人的伤害（基于最大计提电量）
-        local enemy_count = #enemies
-        local damage_per_enemy = math.floor(total_damage_possible / enemy_count)
-        
-        -- 检查是否有激光伤害加成
-        local laser_damage_bonus = game.forces.player.get_ammo_damage_modifier("laser")+1
-        local attack_speed_bonus = game.forces.player.get_gun_speed_modifier('laser') + 1
-
-        -- 计算最终伤害
-        local final_damage_per_enemy = damage_per_enemy * laser_damage_bonus * attack_speed_bonus
-        
-        -- 对每个敌人造成平均分配的激光伤害
-        for _, enemy in ipairs(enemies) do
-            if enemy.valid then
-                -- 创建电磁干扰视觉效果
-                surface.create_entity({
-                    name = 'electric-beam',
-                    position = position,
-                    target = enemy.position,
-                    source = position,
-                    duration = 10
-                })
-                
-                -- 造成平均分配的激光伤害
-                deal_damage_with_floating_text(enemy, player, final_damage_per_enemy, 'laser')
-            end
-        end
-        
-        -- 显示效果信息
-        new_print(player, { 'tianfu.dcrg_over', enemy_count, final_damage_per_enemy })
-        
+    local rpg_t = rpgtable.get('rpg_t')
+    -- 检查敏捷是否大于1200且为4个属性中最高
+    local dexterity = rpg_t[player.index].dexterity or 0
+    if dexterity < 1200 or not is_highest_attribute(player, 'dexterity') then
         return true
     end
+    -- 检查玩家是否有角色和装甲
+    if not player.character or not player.character.valid then
+        return true
+    end
+    local armor_inventory = player.get_inventory(defines.inventory.character_armor)
+    if not armor_inventory or not armor_inventory.valid then
+        return true
+    end
+    local armor = armor_inventory[1]
+    if not armor or not armor.valid_for_read then
+        return true
+    end
+    local grid = armor.grid
+    if not grid or not grid.valid then
+        return true
+    end
+    -- 查找装甲中的电池设备
+    local battery_equipment = {}
+    local total_battery_energy = 0
+    local total_battery_max_energy = 0
+    for _, equipment in pairs(grid.equipment) do
+        if equipment.valid and equipment.type == "battery-equipment" then
+            table.insert(battery_equipment, equipment)
+            total_battery_energy = total_battery_energy + equipment.energy
+            total_battery_max_energy = total_battery_max_energy + equipment.max_energy
+        end
+    end
+    -- 如果没有电池设备，返回
+    if #battery_equipment == 0 or total_battery_max_energy == 0 then
+        return true
+    end
+    -- 查找附近的敌对虫子（最多24只）
+    local surface = player.physical_surface
+    local position = player.physical_position
+    local enemies = EntityCache.find_entities_cached(surface, {
+        position = position,
+        radius = 20,  -- 20格范围
+        force = game.forces.enemy,
+        type = goal,
+        limit = 24
+    })
+    if #enemies == 0 then
+        return true
+    end
+    -- 最大计提电量：50千焦 * 24 = 1200千焦
+    local max_extractable_energy = 50000 * 24  -- 1200千焦
+    -- 检查电池电量是否达到最大计提要求
+    if total_battery_energy < max_extractable_energy then
+        return true  -- 电量不足，不触发伤害
+    end
+    -- 计算电量到伤害的转换率：50千焦电力 = 20点激光伤害
+    local energy_to_damage_ratio = 2500 / 1  -- 每1点伤害需要2500电量
+    -- 按最大计提电量计算总伤害额
+    local total_damage_possible = math.floor(max_extractable_energy / energy_to_damage_ratio * COEFF_REG[q_idx or 1])
+    -- 从电池中提取最大计提电量
+    local remaining_extract = max_extractable_energy
+    for _, battery in ipairs(battery_equipment) do
+        if remaining_extract <= 0 then
+            break
+        end
+        local available_energy = battery.energy
+        local extract_from_this = math.min(available_energy, remaining_extract)
+        battery.energy = battery.energy - extract_from_this
+        remaining_extract = remaining_extract - extract_from_this
+    end
+    -- 计算平均分配给每个敌人的伤害（基于最大计提电量）
+    local enemy_count = #enemies
+    local damage_per_enemy = math.floor(total_damage_possible / enemy_count)
+    -- 检查是否有激光伤害加成
+    local laser_damage_bonus = game.forces.player.get_ammo_damage_modifier("laser")+1
+    local attack_speed_bonus = game.forces.player.get_gun_speed_modifier('laser') + 1
+
+    -- 计算最终伤害
+    local final_damage_per_enemy = damage_per_enemy * laser_damage_bonus * attack_speed_bonus
+    -- 对每个敌人造成平均分配的激光伤害
+    for _, enemy in ipairs(enemies) do
+        if enemy.valid then
+            -- 创建电磁干扰视觉效果
+            surface.create_entity({
+                name = 'electric-beam',
+                position = position,
+                target = enemy.position,
+                source = position,
+                duration = 10
+            })
+            -- 造成平均分配的激光伤害
+            deal_damage_with_floating_text(enemy, player, final_damage_per_enemy, 'laser')
+        end
+    end
+    -- 显示效果信息
+    new_print(player, { 'tianfu.dcrg_over', enemy_count, final_damage_per_enemy })
+    return true
 end
 
 Public.dcrg = dcrg
@@ -6125,56 +5644,45 @@ local item_sequence = {
     'construction-robot', 'logistic-robot', 'requester-chest', 'passive-provider-chest'
 }
 local function gongchengche(player, q_idx)
-    if check_tick(player, 'gongchengche') then
 
-        local this=WPT.get()
-        local car = get_player_car_entity(player)
-        if not car or not car.valid then
-            return true
+    local this=WPT.get()
+    local car = get_player_car_entity(player)
+    if not car or not car.valid then
+        return true
+    end
+    -- 物品序列
+    if not this.gongchengche_index[player.index] then
+        this.gongchengche_index[player.index] = 1
+    end
+    -- 记录每个物品已给予的数量
+    if not this.gongchengche_count[player.index] then
+        this.gongchengche_count[player.index] = {}
+    end
+    local current_index = this.gongchengche_index[player.index]
+    local current_item = item_sequence[current_index]
+    -- 获取当前物品已给予的数量
+    local given_count = this.gongchengche_count[player.index][current_item] or 0
+    -- 检查当前物品是否已给予6个
+    if given_count < 5 then
+        -- 给予当前物品
+        car.insert({name = current_item, count = 1, quality = QUALITY_NAMES[q_idx or 1]})
+       new_print(player, { 'tianfu.gongchengche_over', current_item })
+        -- 更新已给予的数量
+        this.gongchengche_count[player.index][current_item] = given_count + 1
+    else
+        -- 移动到下一个物品
+        this.gongchengche_count[player.index][current_item] = 0
+        local next_index = current_index + 1
+        if next_index > #item_sequence then
+            next_index = 1  -- 重置序列
         end
-        
-        -- 物品序列
-        
-        
-        if not this.gongchengche_index[player.index] then
-            this.gongchengche_index[player.index] = 1
-        end
-        
-        -- 记录每个物品已给予的数量
-        if not this.gongchengche_count[player.index] then
-            this.gongchengche_count[player.index] = {}
-        end
-        
-        local current_index = this.gongchengche_index[player.index]
-        local current_item = item_sequence[current_index]
-        
-        -- 获取当前物品已给予的数量
-        local given_count = this.gongchengche_count[player.index][current_item] or 0
-        
-        -- 检查当前物品是否已给予6个
-        if given_count < 5 then
-            -- 给予当前物品 
-            car.insert({name = current_item, count = 1, quality = QUALITY_NAMES[q_idx or 1]})
-           new_print(player, { 'tianfu.gongchengche_over', current_item })
-            
-            -- 更新已给予的数量
-            this.gongchengche_count[player.index][current_item] = given_count + 1
-        else
-            -- 移动到下一个物品
-            this.gongchengche_count[player.index][current_item] = 0
-            local next_index = current_index + 1
-            if next_index > #item_sequence then
-                next_index = 1  -- 重置序列
-            end
-            this.gongchengche_index[player.index] = next_index
-            
-            -- 给予新的当前物品
-            local new_item = item_sequence[next_index]
-            car.insert({name = new_item, count = 1, quality = QUALITY_NAMES[q_idx or 1]})
-            new_print(player, { 'tianfu.gongchengche_over', current_item })
-            -- 重置新物品的已给予数量为1
-            this.gongchengche_count[player.index][new_item] = 1
-        end
+        this.gongchengche_index[player.index] = next_index
+        -- 给予新的当前物品
+        local new_item = item_sequence[next_index]
+        car.insert({name = new_item, count = 1, quality = QUALITY_NAMES[q_idx or 1]})
+        new_print(player, { 'tianfu.gongchengche_over', current_item })
+        -- 重置新物品的已给予数量为1
+        this.gongchengche_count[player.index][new_item] = 1
     end
     return true
 end
@@ -6183,74 +5691,60 @@ Public.gongchengche = gongchengche
 
 -- 冶炼车天赋：每10秒基于附近矿物类型获得对应冶炼成品
 local function yelianche(player, q_idx)
-    if check_tick(player, 'yelianche') then
-        local car = get_player_car_entity(player)
-        if not car or not car.valid then
-            return true
-        end
-        -- 获取玩家敏捷属性
-        local rpg_t = rpgtable.get('rpg_t')
-        if not rpg_t or not rpg_t[player.index] then
-            return true
-        end
-        
-        local agility = rpg_t[player.index].dexterity or 0
-        local amount = math.floor(agility * 0.5 * COEFF_REG[q_idx or 1])  -- 敏捷的50%
-        amount = math.min(amount, 500)  -- 最大500
-        
-        if amount <= 0 then
-            return true
-        end
-        
-        -- 查找附近的矿物
-        local position = car.position
-        local surface = car.surface
-        
-        -- 定义矿物与对应冶炼成品的映射
-        local resource_to_product = {
-            ['iron-ore'] = 'iron-plate',
-            ['copper-ore'] = 'copper-plate',
-            ['stone'] = 'stone-brick'
-        }
-        
-        -- 查找附近的矿物（范围设为20格）
-        local nearby_resources = surface.find_entities_filtered({
-            position = position,
-            radius = 5,
-            type = 'resource'
-        })
-        
-        if #nearby_resources == 0 then
-            return true
-        end
-        
-        -- 收集所有可用的产品
-        local available_products = {}
-        for _, entity in pairs(nearby_resources) do
-            if entity.valid and resource_to_product[entity.name] then
-                table.insert(available_products, resource_to_product[entity.name])
-               
-            end
-        end
-        
-        -- 如果没有可用的产品
-        if #available_products == 0 then
-            return true
-        end
-        
-        -- 从可用产品中随机选择一个
-        local product_name = available_products[math.random(#available_products)]
-        
-        -- 检查车背包内是否已有超过3.6k的对应冶炼成品
-        local current_count = car.get_item_count(product_name)
-        if current_count >= 2000 then
-            return true
-        end
-        
-        -- 给予冶炼成品
-        car.insert({name = product_name, count = amount})
-        new_print(player, { 'tianfu.yelianche_over', amount, product_name })
+    local car = get_player_car_entity(player)
+    if not car or not car.valid then
+        return true
     end
+    -- 获取玩家敏捷属性
+    local rpg_t = rpgtable.get('rpg_t')
+    if not rpg_t or not rpg_t[player.index] then
+        return true
+    end
+    local agility = rpg_t[player.index].dexterity or 0
+    local amount = math.floor(agility * 0.5 * COEFF_REG[q_idx or 1])  -- 敏捷的50%
+    amount = math.min(amount, 500)  -- 最大500
+    if amount <= 0 then
+        return true
+    end
+    -- 查找附近的矿物
+    local position = car.position
+    local surface = car.surface
+    -- 定义矿物与对应冶炼成品的映射
+    local resource_to_product = {
+        ['iron-ore'] = 'iron-plate',
+        ['copper-ore'] = 'copper-plate',
+        ['stone'] = 'stone-brick'
+    }
+    -- 查找附近的矿物（范围设为20格）
+    local nearby_resources = surface.find_entities_filtered({
+        position = position,
+        radius = 5,
+        type = 'resource'
+    })
+    if #nearby_resources == 0 then
+        return true
+    end
+    -- 收集所有可用的产品
+    local available_products = {}
+    for _, entity in pairs(nearby_resources) do
+        if entity.valid and resource_to_product[entity.name] then
+            table.insert(available_products, resource_to_product[entity.name])
+        end
+    end
+    -- 如果没有可用的产品
+    if #available_products == 0 then
+        return true
+    end
+    -- 从可用产品中随机选择一个
+    local product_name = available_products[math.random(#available_products)]
+    -- 检查车背包内是否已有超过3.6k的对应冶炼成品
+    local current_count = car.get_item_count(product_name)
+    if current_count >= 2000 then
+        return true
+    end
+    -- 给予冶炼成品
+    car.insert({name = product_name, count = amount})
+    new_print(player, { 'tianfu.yelianche_over', amount, product_name })
     return true
 end
 
@@ -6260,9 +5754,6 @@ Public.yelianche = yelianche
 local function weilai(player, q_idx)
     -- 检查冷却时间
    
-    if not check_tick(player, 'weilai') then
-        return false
-    end
 
     local gun_name = 'teslagun'   
     local ammo_name = 'tesla-ammo'
@@ -6308,9 +5799,6 @@ end
 Public.weilai = weilai
 
 local function jidiche(player, q_idx)
-    if not check_tick(player, 'jidiche') then
-        return
-    end
     local this = WPT.get()
     local car = get_player_car_entity(player)
   
@@ -6323,7 +5811,7 @@ local function jidiche(player, q_idx)
     
     -- 2. 计算本回合增加的劳动力（时间单位：秒）
     -- 假设：每100点敏捷，每秒提供 1秒 的制作能力。
-    -- 假设函数每 60 tick (1秒) 运行一次，或者你需要根据 check_tick 的间隔来算
+    -- 按技能每 60 tick（1 秒）调用一次估算。
     -- 这里的公式： (敏捷 * 系数)
     local time_income = (agility * 0.1) * 4 * COEFF_REG[q_idx or 1]
     
@@ -6415,7 +5903,7 @@ Public.jidiche = jidiche
 -- 先驱者天赋：每20分钟提升1%激光、子弹、重炮、火焰、电击伤害
 -- 疾风步天赋：移速提高10%，每有100点法力值移速提高10%，最大50%
 local function jifengbu(player, q_idx)
-    if check_tick(player, 'jifengbu') then
+    do
         if player.force.name ~= 'player' then
             return false
         end
@@ -6453,7 +5941,7 @@ Public.jifengbu = jifengbu
 
 -- 乐队鼓手天赋：每10秒提升附近玩家的移动速度
 local function yuedui_gushou(player, q_idx)
-    if check_tick(player, 'yuedui_gushou') then
+    do
         local surface = player.physical_surface
         local character = player.character
         local position = player.physical_position
@@ -6488,7 +5976,6 @@ Public.yuedui_gushou = yuedui_gushou
 -- 背包整理天赋：自动整理背包和车辆之间的物品
 -- 背包整理 talent：自动整理背包和车辆物品
 local function beibaozhengli(player, q_idx)
-    if not check_tick(player, 'beibaozhengli') then return false end
 
     local blacklist_items = {
         ['raw-fish'] = true, ['coin'] = true, ['modular-armor'] = true,
@@ -6646,9 +6133,6 @@ Public.beibaozhengli = beibaozhengli
 
 -- 附魔天赋：每30秒召唤一只附魔虫子
 local function fumo(player, q_idx)
-    if not check_tick(player, 'fumo') then
-        return false
-    end
 
     -- 检查玩家是否有效且有角色
     if not player or not player.valid or not player.character or not player.character.valid then
@@ -6788,9 +6272,6 @@ end
 Public.fumo = fumo
 
 local function xunshoushi(player, q_idx)
-    if not check_tick(player, 'xunshoushi') then
-        return false
-    end
 
     local surface = player.physical_surface
     local position = player.physical_position
@@ -6846,9 +6327,6 @@ Public.xunshoushi = xunshoushi
 
 -- 天照：每三秒随机点燃1个敌人，直到敌人死亡
 local function tianzhao(player, q_idx)
-    if not check_tick(player, 'tianzhao') then
-        return false
-    end
 
     if not player or not player.valid or not player.character or not player.character.valid then
         return false
@@ -6895,9 +6373,6 @@ Public.tianzhao = tianzhao
 
 -- 超时空商店：每20分钟刷新商店物品，玩家可以以2折价格购买1件物品
 local function chaoshikongshangdian(player, q_idx)
-    if not check_tick(player, 'chaoshikongshangdian') then
-        return false
-    end
 
     local this = TPT.get()
     local index = player.index
@@ -6969,7 +6444,6 @@ Public.get_total_crafting_time = get_total_crafting_time
 Public.insert_item_to_player = insert_item_to_player
 
 local function qiche_ren(player, q_idx)
-    if not check_tick(player, 'qiche_ren') then return false end
     
     return true
 end
