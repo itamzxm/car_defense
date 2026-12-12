@@ -31,7 +31,6 @@
 
 local Instance = require 'maps.amap.instance.instance'
 local Token = require 'utils.token'
-local Task = require 'utils.task'
 
 local Puzzle = Instance.puzzle_gui
 local M = Instance.new_module('match3', 'item/electronic-circuit')
@@ -100,9 +99,6 @@ local function cell_color(v)
     if v == 0 then return nil end
     return TILE_COLOR[v] or {1, 1, 1}
 end
-
--- 4 邻接
-local NEIGHBOR4 = {{0, -1}, {0, 1}, {-1, 0}, {1, 0}}
 
 -- 判断两点是否相邻
 local function is_adjacent(r1, c1, r2, c2)
@@ -240,6 +236,11 @@ end
 -- GUI 创建 / 刷新
 --==============================================================================
 
+local board = {
+    name = GUI_GRID, prefix = CELL_PREFIX, tag = 'match3_cell', highlight = true,
+    width = 40, spacing = 2, font = 'heading-2', caption = cell_caption, color = cell_color
+}
+
 local function create_main_gui(player, data)
     local screen = player.gui.screen
     if screen[GUI_FRAME] then screen[GUI_FRAME].destroy() end
@@ -253,37 +254,8 @@ local function create_main_gui(player, data)
     Puzzle.add_status(frame, GUI_STATUS)
 
     -- 网格
-    local grid_table = frame.add({
-        type = 'table',
-        name = GUI_GRID,
-        column_count = size
-    })
-    Puzzle.grid_spacing(grid_table, 2, 2, 4)
+    Puzzle.add_board(frame, md, board)
 
-    local cell_size = 40
-    for r = 1, size do
-        for c = 1, size do
-            local v = md.grid[r][c]
-            local btn = grid_table.add({
-                type = 'button',
-                name = CELL_PREFIX .. r .. '_' .. c,
-                caption = cell_caption(v),
-                tags = {match3_cell = true, r = r, c = c},
-                mouse_button_filter = {'left'}
-            })
-            Puzzle.cell_size(btn, cell_size, cell_size)
-            btn.style.font = 'heading-2'
-            btn.style.font_color = cell_color(v) or {1, 1, 1}
-            btn.style.horizontal_align = 'center'
-            btn.style.vertical_align = 'center'
-            btn.style.top_padding = 0
-            btn.style.bottom_padding = 0
-            btn.style.left_padding = 0
-            btn.style.right_padding = 0
-        end
-    end
-
-    -- 提示
     Puzzle.add_hint(frame, {'amap.match3_hint'}, size * 44 + 40)
 end
 
@@ -292,7 +264,6 @@ local function refresh_gui(player, data)
     local frame = screen[GUI_FRAME]
     if not frame or not frame.valid then return end
     local md = data.module_data
-    local size = md.size
 
     -- 状态
     local status = frame[GUI_STATUS]
@@ -301,23 +272,7 @@ local function refresh_gui(player, data)
     end
 
     -- 棋盘
-    local grid_table = frame[GUI_GRID]
-    if not grid_table or not grid_table.valid then return end
-    for r = 1, size do
-        for c = 1, size do
-            local btn = grid_table[CELL_PREFIX .. r .. '_' .. c]
-            if btn and btn.valid then
-                local v = md.grid[r][c]
-                btn.caption = cell_caption(v)
-                -- 选中高亮：用绿色字体标记
-                if md.sel_r == r and md.sel_c == c then
-                    btn.style.font_color = {0, 1, 0}
-                else
-                    btn.style.font_color = cell_color(v) or {1, 1, 1}
-                end
-            end
-        end
-    end
+    Puzzle.refresh_board(frame, md, board)
 end
 
 --==============================================================================
@@ -325,9 +280,7 @@ end
 --==============================================================================
 
 local function delayed_exit(params)
-    local player = game.players[params.player_index]
-    if not player or not player.valid then return end
-    Instance.exit(player, params.reason)
+    Puzzle.exit_player(params)
 end
 local delayed_exit_token = Token.register(delayed_exit)
 
@@ -355,14 +308,7 @@ function M.on_surface_init(surface, player, data, difficulty)
     Instance.build_puzzle_room(surface, player)
 end
 
-function M.on_enter(player, data, difficulty)
-    Puzzle.enter(player, data, create_main_gui, refresh_gui)
-
-    local md = data.module_data
-    if md then
-        player.print({'amap.match3_enter', md.target, {'amap.' .. md.difficulty_label_key}}, {r = 0, g = 1, b = 0})
-    end
-end
+M.on_enter = Puzzle.enter_target(create_main_gui, refresh_gui, 'amap.match3_enter')
 
 function M.on_exit(player, data, reason)
     Puzzle.close(player, GUI_FRAME)
@@ -375,16 +321,8 @@ end
 M.check_victory = Puzzle.check_result
 
 function M.on_gui_click(player, event)
-    local element, data, md = Puzzle.click(player, event)
+    local data, md, r, c = Puzzle.cell_click(player, event, board.tag)
     if not md then return end
-    if md.result then return end
-
-    local tags = element.tags or {}
-    if not tags.match3_cell then return end
-    local r = tags.r
-    local c = tags.c
-    if type(r) ~= 'number' or type(c) ~= 'number' then return end
-    if r < 1 or r > md.size or c < 1 or c > md.size then return end
 
     -- 首次选中
     if not md.sel_r then
@@ -417,8 +355,8 @@ function M.on_gui_click(player, event)
     md.sel_c = nil
 
     -- 检查是否产生消除
-    local matches = find_matches(md.grid, md.size)
-    if count_matches(matches) == 0 then
+    local cleared, combo = resolve_chain(md.grid, md.size, md.colors)
+    if cleared == 0 then
         -- 无消除 → 回退交换
         md.grid[r1][c1], md.grid[r][c] = md.grid[r][c], md.grid[r1][c1]
         player.print({'amap.match3_invalid'}, {r = 1, g = 1, b = 0})
@@ -426,8 +364,6 @@ function M.on_gui_click(player, event)
         return
     end
 
-    -- 有消除 → 连锁结算
-    local cleared, combo = resolve_chain(md.grid, md.size, md.colors)
     -- 得分：每消 1 个 10 分 × combo 倍率
     md.score = md.score + cleared * 10 * combo
     if combo > md.combo_max then md.combo_max = combo end
@@ -439,11 +375,7 @@ function M.on_gui_click(player, event)
 
     -- 胜利判定（失败由框架时间到处理）
     if md.score >= md.target then
-        -- 奖励系数固定 1.0（2026-08-10 用户决策）
-        Instance.set_reward_multiplier(player, 1.0)
-        md.result = 'victory'
-        player.print({'amap.match3_win'}, {r = 0, g = 1, b = 0})
-        Task.set_timeout_in_ticks(2, delayed_exit_token, {player_index = player.index, reason = 'victory'})
+        Puzzle.finish(player, md, delayed_exit_token, 'victory', {'amap.match3_win'})
     end
 end
 

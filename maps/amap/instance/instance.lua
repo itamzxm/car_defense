@@ -135,23 +135,6 @@ end
 
 Public.is_dungeon_surface = is_dungeon_surface
 
--- 查找 surface 上的所有 active 副本玩家（共享 surface 分发用）
--- 休息室（lounge_<unit_number>）允许多玩家共享同一 surface：
--- 返回数组：{ {player_index = ..., data = ...}, ... }，无则空表
-local function find_active_dungeons_on_surface(surface_name)
-    local result = {}
-    local this = WPT.get()
-    for player_index, data in pairs(this.dungeons) do
-        if data.active and data.surface_name == surface_name then
-            result[#result + 1] = {
-                player_index = player_index,
-                data = data
-            }
-        end
-    end
-    return result
-end
-
 --==============================================================================
 -- 休息室绑定表（lounge_bindings）
 --==============================================================================
@@ -294,9 +277,12 @@ end
 
 -- 益智副本共用场地。按原顺序逐格铺地，再围墙、常昼、开图。
 function Public.build_puzzle_room(surface, player)
+    local position = {}
+    local tile = {{name = "grass-1", position = position}}
     for x = -50, 50 do
         for y = -50, 50 do
-            surface.set_tiles{{name = "grass-1", position = {x, y}}}
+            position[1], position[2] = x, y
+            surface.set_tiles(tile)
         end
     end
 
@@ -627,10 +613,108 @@ function Puzzle.grid_spacing(grid, horizontal, vertical, padding)
 end
 
 function Puzzle.cell_size(cell, width, height)
-    cell.style.minimal_width = width
-    cell.style.minimal_height = height
-    cell.style.maximal_width = width
-    cell.style.maximal_height = height
+    local style = cell.style
+    style.minimal_width = width
+    style.minimal_height = height
+    style.maximal_width = width
+    style.maximal_height = height
+end
+
+function Puzzle.enter_target(create, refresh, key, labels)
+    return function(player, data, difficulty)
+        Puzzle.enter(player, data, create, refresh)
+        local md = data.module_data
+        if not md then return end
+        local target = md.target
+        if labels then target = labels[target] or '?' end
+        player.print({key, target, {'amap.' .. md.difficulty_label_key}}, {r = 0, g = 1, b = 0})
+    end
+end
+
+function Puzzle.cell_click(player, event, tag)
+    local element, data, md = Puzzle.click(player, event)
+    if not md or md.result then return end
+    local tags = element.tags
+    if not tags or not tags[tag] then return end
+    local r, c = tags.r, tags.c
+    if type(r) ~= 'number' or type(c) ~= 'number' then return end
+    if r < 1 or r > md.size or c < 1 or c > md.size then return end
+    return data, md, r, c
+end
+
+local function board_color(board, value)
+    if not board.color then return {0, 0, 0} end
+    return board.color(value) or {1, 1, 1}
+end
+
+function Puzzle.add_board(frame, md, board)
+    local rows, cols = md.size, md.size
+    if board.by_column then rows, cols = md.rows, md.cols end
+    local grid = frame.add({type = 'table', name = board.name, column_count = cols})
+    Puzzle.grid_spacing(grid, board.spacing, board.spacing, 4)
+    local first, last, step = 1, rows, 1
+    if board.by_column then first, last, step = rows, 1, -1 end
+    for r = first, last, step do
+        for c = 1, cols do
+            local value = md.grid[r][c]
+            local spec = {
+                type = 'button', name = board.prefix .. r .. '_' .. c,
+                caption = board.caption(value), mouse_button_filter = {'left'}
+            }
+            if not board.by_column then spec.tags = {[board.tag] = true, r = r, c = c} end
+            local button = grid.add(spec)
+            if board.by_column then button.tags = {[board.tag] = true, c = c} end
+            Puzzle.cell_size(button, board.width, board.width)
+            local style = button.style
+            style.font = board.font
+            style.font_color = board_color(board, value)
+            style.horizontal_align = 'center'
+            style.vertical_align = 'center'
+            style.top_padding = 0
+            style.bottom_padding = 0
+            style.left_padding = 0
+            style.right_padding = 0
+        end
+    end
+end
+
+function Puzzle.refresh_board(frame, md, board)
+    local grid = frame[board.name]
+    if not grid or not grid.valid then return end
+    local rows, cols = md.size, md.size
+    if board.by_column then rows, cols = md.rows, md.cols end
+    for r = 1, rows do
+        for c = 1, cols do
+            local button = grid[board.prefix .. r .. '_' .. c]
+            if button and button.valid then
+                local value = md.grid[r][c]
+                button.caption = board.caption(value)
+                if board.highlight and md.sel_r == r and md.sel_c == c then
+                    button.style.font_color = {0, 1, 0}
+                else
+                    button.style.font_color = board_color(board, value)
+                end
+            end
+        end
+    end
+end
+
+-- 每个玩法仍持有自己的 Token。扫雷任务只保存玩家编号，失败原因由原回调指定。
+function Puzzle.exit_player(params, fixed_reason)
+    local player = game.players[params.player_index]
+    if not player or not player.valid then return end
+    Public.exit(player, fixed_reason or params.reason)
+end
+
+function Puzzle.finish(player, md, token, reason, caption)
+    if reason == 'victory' then Public.set_reward_multiplier(player, 1.0) end
+    md.result = reason
+    if caption then
+        local color = reason == 'victory' and {r = 0, g = 1, b = 0} or {r = 1, g = 0, b = 0}
+        player.print(caption, color)
+    end
+    Task.set_timeout_in_ticks(2, token, {player_index = player.index, reason = reason})
+    return reason
 end
 
 --==============================================================================
@@ -1749,64 +1833,63 @@ end
 -- 事件分发
 --==============================================================================
 
--- 把事件转发给当前玩家副本对应的玩法模块
--- 仅当玩家在副本中且玩法模块定义了对应钩子时调用
 local function dispatch_to_module(player_index, hook_name, ...)
-    local this = WPT.get()
-    if not this.dungeons[player_index] then return end
-    local data = this.dungeons[player_index]
-    if not data.active then return end
-
+    local data = WPT.get().dungeons[player_index]
+    if not data or not data.active then return end
     local def = instance_registry[data.instance_type]
-    if not def then return end
+    local hook = def and def[hook_name]
+    if hook then hook(...) end
+end
 
-    local hook = def[hook_name]
-    if hook then
-        hook(...)
+-- 先锁定原接收顺序，派发时再读当前副本。前一个钩子可能让后一个玩家离场。
+local function dispatch_surface(surface_name, hook_name, event)
+    if not is_dungeon_surface(surface_name) then return end
+    local recipients = {}
+    for index, data in pairs(WPT.get().dungeons) do
+        if data.active and data.surface_name == surface_name then
+            recipients[#recipients + 1] = index
+        end
+    end
+    for _, index in ipairs(recipients) do
+        local player = game.players[index]
+        if player and player.valid then
+            dispatch_to_module(index, hook_name, player, event)
+        end
     end
 end
 
---==============================================================================
--- nth_tick 调度
---==============================================================================
+local function time_remaining(data)
+    local elapsed = game.tick - data.start_tick
+    return (data.time_limit or DEFAULT_TIME_LIMIT) - elapsed
+end
+
+local function warn_timeout(player_index, data, remaining)
+    local def = instance_registry[data.instance_type]
+    if not (def and def.on_timeout_warning) then return end
+    local sent = data.timeout_warning_sent or {}
+    data.timeout_warning_sent = sent
+    local threshold
+    if remaining <= 600 and not sent[600] then
+        threshold = 600
+    elseif remaining <= 1800 and not sent[1800] then
+        threshold = 1800
+    elseif remaining <= 3600 and not sent[3600] then
+        threshold = 3600
+    else
+        return
+    end
+    sent[threshold] = true
+    local player = game.players[player_index]
+    if player and player.valid then def.on_timeout_warning(player, data, threshold / 60) end
+end
 
 -- 每 600 tick（10 秒）：超时检测 + 超时预警
 local function on_nth_tick_timeout()
     local this = WPT.get()
     for player_index, data in pairs(this.dungeons) do
         if data.active then
-            local elapsed = game.tick - data.start_tick
-            local remaining = (data.time_limit or DEFAULT_TIME_LIMIT) - elapsed
-
-            -- 框架级钩子：on_timeout_warning
-            -- 在剩余时间 <= 60 秒（3600 tick）/ 30 秒（1800 tick）/ 10 秒（600 tick）时触发
-            -- 每个阈值只触发一次，通过 data.timeout_warning_sent 标记
-            if remaining > 0 then
-                local def = instance_registry[data.instance_type]
-                if def and def.on_timeout_warning then
-                    data.timeout_warning_sent = data.timeout_warning_sent or {}
-                    if remaining <= 600 and not data.timeout_warning_sent[600] then
-                        data.timeout_warning_sent[600] = true
-                        local player = game.players[player_index]
-                        if player and player.valid then
-                            def.on_timeout_warning(player, data, 10)
-                        end
-                    elseif remaining <= 1800 and not data.timeout_warning_sent[1800] then
-                        data.timeout_warning_sent[1800] = true
-                        local player = game.players[player_index]
-                        if player and player.valid then
-                            def.on_timeout_warning(player, data, 30)
-                        end
-                    elseif remaining <= 3600 and not data.timeout_warning_sent[3600] then
-                        data.timeout_warning_sent[3600] = true
-                        local player = game.players[player_index]
-                        if player and player.valid then
-                            def.on_timeout_warning(player, data, 60)
-                        end
-                    end
-                end
-            end
-
+            local remaining = time_remaining(data)
+            if remaining > 0 then warn_timeout(player_index, data, remaining) end
             if remaining <= 0 then
                 local player = game.players[player_index]
                 if player and player.valid then
@@ -1840,87 +1923,74 @@ local function on_nth_tick_timeout()
     end
 end
 
--- 每 60 tick（1 秒）：UI 更新 + 玩法 on_tick + 通关检测
-local function on_nth_tick()
-    local this = WPT.get()
-    if not this.dungeons then return end
-
-    for player_index, data in pairs(this.dungeons) do
-        if data.active then
-            local player = game.players[player_index]
-            if not (player and player.valid and player.connected) then
-                goto continue
-            end
-
-            local elapsed = game.tick - data.start_tick
-            local remaining = (data.time_limit or DEFAULT_TIME_LIMIT) - elapsed
-
-            if remaining > 0 then
-                local def = instance_registry[data.instance_type]
-
-                -- 通用计时器更新（无时限玩法如休息室显示「无限」）
-                local timer_label = player.gui.top[GUI_TIMER]
-                if timer_label then
-                    if def and def.no_time_limit then
-                        timer_label.caption = {'amap.dungeon_time_forever'}
-                    else
-                        local minutes = math.floor(remaining / 3600)
-                        local seconds = math.floor((remaining % 3600) / 60)
-                        timer_label.caption = {'amap.dungeon_time_remaining', minutes, seconds}
-                    end
-                end
-
-                -- 通用金币显示更新
-                local coins_label = player.gui.top[GUI_COINS]
-                if coins_label then
-                    local coins = data.coins_earned or 0
-                    local max_coins = data.max_coins or 0
-                    coins_label.caption = {'amap.dungeon_coins_earned', coins, max_coins}
-                end
-
-                -- 玩法 on_tick
-                dispatch_to_module(player_index, 'on_tick', player, data)
-
-                -- 通关检测
-                if def and def.check_victory then
-                    local result = def.check_victory(player, data)
-                    if result == 'victory' then
-                        data.victory_state = 'victory'
-                        Public.exit(player, 'victory')
-                    elseif result == 'defeat' then
-                        data.victory_state = 'defeat'
-                        Public.exit(player, 'defeat')
-                    end
-                end
-            end
-
-            ::continue::
+local function update_labels(player, data, def, remaining)
+    local top = player.gui.top
+    local timer = top[GUI_TIMER]
+    if timer then
+        if def and def.no_time_limit then
+            timer.caption = {'amap.dungeon_time_forever'}
+        else
+            local minutes = math.floor(remaining / 3600)
+            local seconds = math.floor((remaining % 3600) / 60)
+            timer.caption = {'amap.dungeon_time_remaining', minutes, seconds}
         end
+    end
+    local coins = top[GUI_COINS]
+    if coins then
+        coins.caption = {'amap.dungeon_coins_earned', data.coins_earned or 0, data.max_coins or 0}
     end
 end
 
--- 每 5 tick（~0.083 秒）：高频钩子，供需要快速刷新的玩法模块使用
--- 模块未定义 on_fast_tick 时自动跳过（dispatch_to_module 内 if hook then 判定）
--- 仅调度玩法钩子，不重复做计时器/金币/胜负判定（保留在 60 tick 内）
-local function on_nth_tick_fast()
-    local this = WPT.get()
-    if not this.dungeons then return end
-
-    for player_index, data in pairs(this.dungeons) do
-        if data.active then
-            local player = game.players[player_index]
-            if not (player and player.valid and player.connected) then
-                goto continue
+-- 每秒先刷新顶栏。胜负仍由这一轮开始时的玩法判定，即使钩子已切换副本。
+local function on_nth_tick()
+    local dungeons = WPT.get().dungeons
+    if not dungeons then return end
+    for index, data in pairs(dungeons) do
+        if not data.active then goto continue end
+        local player = game.players[index]
+        if not (player and player.valid and player.connected) then goto continue end
+        local remaining = time_remaining(data)
+        if remaining > 0 then
+            local def = instance_registry[data.instance_type]
+            update_labels(player, data, def, remaining)
+            dispatch_to_module(index, 'on_tick', player, data)
+            if def and def.check_victory then
+                local result = def.check_victory(player, data)
+                if result == 'victory' or result == 'defeat' then
+                    data.victory_state = result
+                    Public.exit(player, result)
+                end
             end
-
-            local elapsed = game.tick - data.start_tick
-            local remaining = (data.time_limit or DEFAULT_TIME_LIMIT) - elapsed
-            if remaining > 0 then
-                dispatch_to_module(player_index, 'on_fast_tick', player, data)
-            end
-
-            ::continue::
         end
+        ::continue::
+    end
+end
+
+-- 快档只为实现了钩子的常规记录查玩家。异常记录仍按原顺序先查在线状态再计算时间。
+local function on_nth_tick_fast()
+    local dungeons = WPT.get().dungeons
+    if not dungeons then return end
+    -- 玩法钩子可能替换整张副本表。遍历仍沿原表，后续派发改为逐人复核。
+    local current = dungeons
+    for index, data in pairs(dungeons) do
+        if not data.active then goto continue end
+        local def = instance_registry[data.instance_type]
+        local hook = def and def.on_fast_tick
+        if not hook and current == dungeons and type(index) == 'number'
+            and index > 0 and index <= 0xffffffff and index % 1 == 0
+            and type(data.start_tick) == 'number' and type(data.time_limit or DEFAULT_TIME_LIMIT) == 'number' then
+            goto continue
+        end
+        local player = game.players[index]
+        if player and player.valid and player.connected and time_remaining(data) > 0 then
+            if current ~= dungeons then
+                dispatch_to_module(index, 'on_fast_tick', player, data)
+            elseif hook then
+                hook(player, data)
+            end
+            current = WPT.get().dungeons
+        end
+        ::continue::
     end
 end
 
@@ -2008,21 +2078,18 @@ local function on_player_died(event)
     dispatch_to_module(player_index, 'on_player_died', player, data)
 end
 
+local function active_player(player, require_surface)
+    local dungeons = WPT.get().dungeons
+    local data = dungeons and dungeons[player.index]
+    if not data or not data.active then return false end
+    return not require_surface or (data.surface_name and player.physical_surface.name == data.surface_name)
+end
+
 -- 加入、掉线、重生和切换阵营只检查副本是否活跃，不要求玩家仍在原地表。
 local function player_handler(hook_name, require_surface)
     return function(event)
         local player = game.players[event.player_index]
-        if not player or not player.valid then return end
-
-        local this = WPT.get()
-        if not this.dungeons or not this.dungeons[player.index] then return end
-        local data = this.dungeons[player.index]
-        if not data.active then return end
-        if require_surface then
-            if not data.surface_name then return end
-            if player.physical_surface.name ~= data.surface_name then return end
-        end
-
+        if not (player and player.valid and active_player(player, require_surface)) then return end
         dispatch_to_module(event.player_index, hook_name, player, event)
     end
 end
@@ -2030,18 +2097,7 @@ end
 local function entity_handler(hook_name)
     return function(event)
         local entity = event.entity
-        if not entity or not entity.valid then return end
-
-        local surface_name = entity.surface.name
-        if not is_dungeon_surface(surface_name) then return end
-
-        local dungeons = find_active_dungeons_on_surface(surface_name)
-        for _, d in ipairs(dungeons) do
-            local player = game.players[d.player_index]
-            if player and player.valid then
-                dispatch_to_module(d.player_index, hook_name, player, event)
-            end
-        end
+        if entity and entity.valid then dispatch_surface(entity.surface.name, hook_name, event) end
     end
 end
 
@@ -2049,7 +2105,6 @@ end
 local on_built_entity = player_handler('on_built_entity', true)
 
 -- 机器人建造实体：仅当实体在副本 surface 上时分发
--- 共享 surface（lounge_）通过 find_active_dungeons_on_surface 循环分发
 local on_robot_built_entity = entity_handler('on_robot_built_entity')
 
 -- 玩家挖实体：仅当玩家在副本里时分发
@@ -2063,12 +2118,7 @@ local function on_player_mined_entity(event)
         return
     end
 
-    local this = WPT.get()
-    if not this.dungeons or not this.dungeons[player.index] then return end
-    local data = this.dungeons[player.index]
-    if not data.active then return end
-    if not data.surface_name then return end
-    if player.physical_surface.name ~= data.surface_name then return end
+    if not active_player(player, true) then return end
 
     dispatch_to_module(event.player_index, 'on_player_mined_entity', player, event)
 end
@@ -2089,7 +2139,6 @@ end
 local on_pre_player_mined_item = player_handler('on_pre_player_mined_item', true)
 
 -- 机器人预挖：仅当实体在副本 surface 上时分发
--- 共享 surface（lounge_）通过 find_active_dungeons_on_surface 循环分发
 local on_robot_pre_mined = entity_handler('on_robot_pre_mined')
 
 --==============================================================================
@@ -2102,12 +2151,7 @@ local function on_player_setup_blueprint(event)
     local player = game.players[event.player_index]
     if not player or not player.valid then return end
 
-    local this = WPT.get()
-    if not this.dungeons or not this.dungeons[player.index] then return end
-    local data = this.dungeons[player.index]
-    if not data.active then return end
-    if not data.surface_name then return end
-    if player.physical_surface.name ~= data.surface_name then return end
+    if not active_player(player, true) then return end
 
     -- 副本内禁止蓝图：清空光标中的蓝图物品
     if player.cursor_stack and player.cursor_stack.valid_for_read then
@@ -2129,36 +2173,15 @@ local function on_entity_died(event)
         return
     end
 
-    local surface_name = entity.surface.name
-    if not is_dungeon_surface(surface_name) then return end
-
-    -- 共享 surface（lounge_）通过 find_active_dungeons_on_surface 循环分发
-    local dungeons = find_active_dungeons_on_surface(surface_name)
-    for _, d in ipairs(dungeons) do
-        local player = game.players[d.player_index]
-        if player and player.valid then
-            dispatch_to_module(d.player_index, 'on_entity_died', player, event)
-        end
-    end
+    dispatch_surface(entity.surface.name, 'on_entity_died', event)
 end
 
 -- 玩家复活：仅当玩家有 active 副本时分发
 local on_player_respawned = player_handler('on_player_respawned', false)
 
 -- 雷达扫描：仅当实体在副本 surface 上时分发
--- 共享 surface（lounge_）通过 find_active_dungeons_on_surface 循环分发
 local function on_sector_scanned(event)
-    if not event.surface then return end
-    local surface_name = event.surface.name
-    if not is_dungeon_surface(surface_name) then return end
-
-    local dungeons = find_active_dungeons_on_surface(surface_name)
-    for _, d in ipairs(dungeons) do
-        local player = game.players[d.player_index]
-        if player and player.valid then
-            dispatch_to_module(d.player_index, 'on_sector_scanned', player, event)
-        end
-    end
+    if event.surface then dispatch_surface(event.surface.name, 'on_sector_scanned', event) end
 end
 
 -- 科技研发完成：仅当副本 force 研发完成时分发
@@ -2209,7 +2232,6 @@ local on_player_used_capsule = player_handler('on_player_used_capsule', true)
 local on_player_ammo_inventory_changed = player_handler('on_player_ammo_inventory_changed', true)
 
 -- 玩家旋转实体：仅当实体在副本 surface 上时分发
--- 共享 surface（lounge_）通过 find_active_dungeons_on_surface 循环分发
 local on_player_rotated_entity = entity_handler('on_player_rotated_entity')
 
 -- 玩家切换 force：若切到/切出副本 force，通知玩法模块
@@ -2311,12 +2333,7 @@ local function on_gui_opened(event)
         end
     end
 
-    local this = WPT.get()
-    if not this.dungeons or not this.dungeons[player.index] then return end
-    local data = this.dungeons[player.index]
-    if not data.active then return end
-    if not data.surface_name then return end
-    if player.physical_surface.name ~= data.surface_name then return end
+    if not active_player(player, true) then return end
 
     dispatch_to_module(event.player_index, 'on_gui_opened', player, event)
 end

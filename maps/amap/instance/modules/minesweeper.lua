@@ -92,9 +92,7 @@ local NEIGHBORS = {
 -- （直接调用会在事件处理过程中销毁 surface / character，导致退出流程中断）
 -- 延迟 2 tick（≈33ms）后退出，事件 handler 已返回，玩家来不及再操作
 local function delayed_exit(params)
-    local player = game.players[params.player_index]
-    if not player or not player.valid then return end
-    Instance.exit(player, 'defeat')
+    Instance.puzzle_gui.exit_player(params, 'defeat')
 end
 local delayed_exit_token = Token.register(delayed_exit)
 

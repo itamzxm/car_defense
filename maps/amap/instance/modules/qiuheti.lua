@@ -33,7 +33,6 @@
 
 local Instance = require 'maps.amap.instance.instance'
 local Token = require 'utils.token'
-local Task = require 'utils.task'
 
 local Puzzle = Instance.puzzle_gui
 local M = Instance.new_module('qiuheti', 'item/wood')
@@ -75,24 +74,10 @@ local GUI_NEXT_LABEL = 'dungeon_module_qiuheti_next_label'
 local CELL_PREFIX    = 'dungeon_module_qiuheti_cell_'
 
 --==============================================================================
--- 层级配色与名称
+-- 层级名称
 --==============================================================================
 -- 10 级路线：1 草 → 2 灌木 → 3 大树 → 4 草屋 → 5 房子 → 6 马戏团
 --          → 7 宫殿 → 8 金字塔 → 9 光之塔 → 10 神迹
--- 每级一种主色（黑底亮色），1 个中文字符作 sprite-button caption
-
-local TIER_COLOR = {
-    [1]  = {0.30, 0.85, 0.30},  -- 草 绿
-    [2]  = {0.20, 0.60, 0.20},  -- 灌木 深绿
-    [3]  = {0.50, 0.40, 0.20},  -- 大树 棕
-    [4]  = {0.80, 0.60, 0.30},  -- 草屋 黄褐
-    [5]  = {0.95, 0.55, 0.20},  -- 房子 橙
-    [6]  = {0.95, 0.30, 0.50},  -- 马戏团 粉红
-    [7]  = {0.75, 0.30, 0.95},  -- 宫殿 紫
-    [8]  = {0.95, 0.85, 0.20},  -- 金字塔 金黄
-    [9]  = {0.30, 0.85, 0.95},  -- 光之塔 青蓝
-    [10] = {1.00, 1.00, 1.00},  -- 神迹 白
-}
 
 local TIER_CHAR = {
     [1]  = '草', [2]  = '灌', [3]  = '树', [4]  = '屋',
@@ -101,7 +86,6 @@ local TIER_CHAR = {
 }
 
 local BOMB_CHAR = '炸'
-local BOMB_COLOR = {1, 0.2, 0.2}
 
 -- 各层级产出得分（×3 递增，对应 tier 索引）
 local SCORE = {0, 10, 30, 90, 270, 810, 2430, 7290, 21870, 65610, 196830}
@@ -228,11 +212,10 @@ local function cell_caption(v)
     return TIER_CHAR[v] or '?'
 end
 
-local function cell_color(v)
-    if v == 0 then return nil end
-    if v == 'bomb' then return BOMB_COLOR end
-    return TIER_COLOR[v] or {1, 1, 1}
-end
+local board = {
+    name = GUI_GRID, prefix = CELL_PREFIX, tag = 'qiuheti_cell',
+    width = 48, spacing = 4, font = 'heading-1', caption = cell_caption
+}
 
 local function create_main_gui(player, data)
     local screen = player.gui.screen
@@ -255,35 +238,7 @@ local function create_main_gui(player, data)
     chain.style.bottom_padding = 4
 
     -- 棋盘网格
-    local grid_table = frame.add({
-        type = 'table',
-        name = GUI_GRID,
-        column_count = size
-    })
-    Puzzle.grid_spacing(grid_table, 4, 4, 4)
-
-    local cell_size = 48
-    for r = 1, size do
-        for c = 1, size do
-            local v = md.grid[r][c]
-            local btn = grid_table.add({
-                type = 'button',
-                name = CELL_PREFIX .. r .. '_' .. c,
-                caption = cell_caption(v),
-                tags = {qiuheti_cell = true, r = r, c = c},
-                mouse_button_filter = {'left'}
-            })
-            Puzzle.cell_size(btn, cell_size, cell_size)
-            btn.style.font = 'heading-1'
-            btn.style.font_color = {0, 0, 0}  -- 统一黑色字体
-            btn.style.horizontal_align = 'center'
-            btn.style.vertical_align = 'center'
-            btn.style.top_padding = 0
-            btn.style.bottom_padding = 0
-            btn.style.left_padding = 0
-            btn.style.right_padding = 0
-        end
-    end
+    Puzzle.add_board(frame, md, board)
 
     -- 待放区
     local next_label = frame.add({type = 'label', name = GUI_NEXT_LABEL, caption = ''})
@@ -300,7 +255,6 @@ local function refresh_gui(player, data)
     local frame = screen[GUI_FRAME]
     if not frame or not frame.valid then return end
     local md = data.module_data
-    local size = md.size
 
     -- 状态 label：得分 · 目标 · 下一个
     local status = frame[GUI_STATUS]
@@ -323,18 +277,7 @@ local function refresh_gui(player, data)
     end
 
     -- 棋盘
-    local grid_table = frame[GUI_GRID]
-    if not grid_table or not grid_table.valid then return end
-    for r = 1, size do
-        for c = 1, size do
-            local btn = grid_table[CELL_PREFIX .. r .. '_' .. c]
-            if btn and btn.valid then
-                local v = md.grid[r][c]
-                btn.caption = cell_caption(v)
-                btn.style.font_color = {0, 0, 0}  -- 统一黑色字体
-            end
-        end
-    end
+    Puzzle.refresh_board(frame, md, board)
 end
 
 --==============================================================================
@@ -368,15 +311,7 @@ function M.on_surface_init(surface, player, data, difficulty)
     Instance.build_puzzle_room(surface, player)
 end
 
-function M.on_enter(player, data, difficulty)
-    Puzzle.enter(player, data, create_main_gui, refresh_gui)
-
-    local md = data.module_data
-    if md then
-        local target_name = TIER_CHAR[md.target] or '?'
-        player.print({'amap.qiuheti_enter', target_name, {'amap.' .. md.difficulty_label_key}}, {r = 0, g = 1, b = 0})
-    end
-end
+M.on_enter = Puzzle.enter_target(create_main_gui, refresh_gui, 'amap.qiuheti_enter', TIER_CHAR)
 
 function M.on_exit(player, data, reason)
     Puzzle.close(player, GUI_FRAME)
@@ -390,23 +325,13 @@ M.check_victory = Puzzle.check_result
 
 -- 延迟退出（避免在 GUI 事件 handler 内直接销毁 surface/character）
 local function delayed_exit(params)
-    local player = game.players[params.player_index]
-    if not player or not player.valid then return end
-    Instance.exit(player, params.reason)
+    Puzzle.exit_player(params)
 end
 local delayed_exit_token = Token.register(delayed_exit)
 
 function M.on_gui_click(player, event)
-    local element, data, md = Puzzle.click(player, event)
+    local data, md, r, c = Puzzle.cell_click(player, event, board.tag)
     if not md then return end
-    if md.result then return end
-
-    local tags = element.tags or {}
-    if not tags.qiuheti_cell then return end
-    local r = tags.r
-    local c = tags.c
-    if type(r) ~= 'number' or type(c) ~= 'number' then return end
-    if r < 1 or r > md.size or c < 1 or c > md.size then return end
 
     local ok
     if md.next == 'bomb' then
@@ -422,16 +347,9 @@ function M.on_gui_click(player, event)
 
     -- 判定胜负
     if max_tier(md) >= md.target then
-        -- 奖励系数固定 1.0（2026-08-10 用户决策）
-        Instance.set_reward_multiplier(player, 1.0)
-        md.result = 'victory'
-        local target_name = TIER_CHAR[md.target] or '?'
-        player.print({'amap.qiuheti_win', target_name}, {r = 0, g = 1, b = 0})
-        Task.set_timeout_in_ticks(2, delayed_exit_token, {player_index = player.index, reason = 'victory'})
+        Puzzle.finish(player, md, delayed_exit_token, 'victory', {'amap.qiuheti_win', TIER_CHAR[md.target] or '?'})
     elseif not has_empty(md) and md.next ~= 'bomb' then
-        md.result = 'defeat'
-        player.print({'amap.qiuheti_lose'}, {r = 1, g = 0, b = 0})
-        Task.set_timeout_in_ticks(2, delayed_exit_token, {player_index = player.index, reason = 'defeat'})
+        Puzzle.finish(player, md, delayed_exit_token, 'defeat', {'amap.qiuheti_lose'})
     end
 end
 

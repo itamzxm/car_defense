@@ -30,7 +30,6 @@
 
 local Instance = require 'maps.amap.instance.instance'
 local Token = require 'utils.token'
-local Task = require 'utils.task'
 
 local Puzzle = Instance.puzzle_gui
 local M = Instance.new_module('merge2048', 'item/electronic-circuit')
@@ -370,16 +369,8 @@ function M.on_surface_init(surface, player, data, difficulty)
 end
 
 -- 进入副本：隐藏框架金币 label + 创建 2048 主 GUI + 提示玩法
-function M.on_enter(player, data, difficulty)
-    Puzzle.enter(player, data, create_main_gui, refresh_gui)
+M.on_enter = Puzzle.enter_target(create_main_gui, refresh_gui, 'amap.merge2048_enter')
 
-    local md = data.module_data
-    if md then
-        player.print({'amap.merge2048_enter', md.target, {'amap.' .. md.difficulty_label_key}}, {r = 0, g = 1, b = 0})
-    end
-end
-
--- 退出副本：销毁 2048 主 GUI
 function M.on_exit(player, data, reason)
     Puzzle.close(player, GUI_FRAME)
 end
@@ -394,9 +385,7 @@ M.check_victory = Puzzle.check_result
 
 -- 延迟退出（避免在 GUI 事件 handler 内直接销毁 surface/character）
 local function delayed_exit(params)
-    local player = game.players[params.player_index]
-    if not player or not player.valid then return end
-    Instance.exit(player, params.reason)
+    Puzzle.exit_player(params)
 end
 local delayed_exit_token = Token.register(delayed_exit)
 
@@ -418,14 +407,10 @@ function M.on_gui_click(player, event)
 
     if is_win(md) then
         player.print({'amap.merge2048_win', best_tile(md)}, {r = 0, g = 1, b = 0})
-        -- 奖励系数固定 1.0（2026-08-10 用户决策）
-        Instance.set_reward_multiplier(player, 1.0)
-        md.result = 'victory'
-        Task.set_timeout_in_ticks(2, delayed_exit_token, {player_index = player.index, reason = 'victory'})
+        Puzzle.finish(player, md, delayed_exit_token, 'victory')
     elseif not has_moves(md) then
         player.print({'amap.merge2048_lose'}, {r = 1, g = 0, b = 0})
-        md.result = 'defeat'
-        Task.set_timeout_in_ticks(2, delayed_exit_token, {player_index = player.index, reason = 'defeat'})
+        Puzzle.finish(player, md, delayed_exit_token, 'defeat')
     end
 end
 

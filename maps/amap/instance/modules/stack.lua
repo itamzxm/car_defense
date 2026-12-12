@@ -1,31 +1,7 @@
 -- maps/amap/instance/modules/stack.lua
 -- 叠叠乐玩法模块（Stack Tower）
 --
--- 玩法类型：stack
--- 玩法说明：移动方块对齐叠塔，错位部分被切掉
---   - 纯 GUI 面板玩法（参考 sudoku 骨架 + on_tick 移动条）
---   - 顶部方块在塔宽范围内左右往复移动（on_tick 驱动）
---   - 玩家点「落下」→ 方块停在当前位置
---   - 与下层重叠部分保留为新层；错开部分被切掉（新层宽度=重叠宽度）
---   - 完全无重叠 → 失败
---   - 叠到目标层数 → 胜利
---
--- 难度分级（仅目标层数差异，移动速度统一 1 格/帧，塔宽统一 10，奖励统一 1.0）：
---   easy   - 目标 10 层 - 5 分钟 - 奖励系数 1.0
---   normal - 目标 15 层 - 5 分钟 - 奖励系数 1.0
---   hard   - 目标 25 层 - 5 分钟 - 奖励系数 1.0
---
--- 钩子实现：
---   on_surface_init - 生成草地小房间 + 外围石墙 + 初始化底座
---   on_enter        - 隐藏框架金币 label + 创建主 GUI + 提示玩法
---   on_exit         - 销毁主 GUI + 停止移动
---   on_tick         - 驱动顶部方块左右往复移动（框架每 60 tick 调一次）
---   check_victory   - 返回 md.result
---   on_gui_click    - 落下按钮 → 计算重叠 → 切边 → 新层 → 胜负判定
---
--- 注：框架 on_tick 每 60 tick（1 秒）调用一次。
---     移动速度设计为「每 tick 走 1 格 × tick_divisor」，由于 tick=1s，
---     tick_divisor=12 表示每 12 秒走 1 格（太慢）→ 改为每次 on_tick 直接走 N 格
+-- 顶部方块每 5 tick 移动一次。落下后只保留与前一层重叠的部分，无重叠则失败。
 -- 【模块档案】
 --   职责：副本玩法「叠叠乐」——移动方块对齐落下，错位切边，叠到目标层数即胜
 --   被谁 require：仅 maps/amap/dungeon.lua 裸 require（require 本身即注册动作，返回值无人引用）
@@ -35,7 +11,6 @@
 
 local Instance = require 'maps.amap.instance.instance'
 local Token = require 'utils.token'
-local Task = require 'utils.task'
 
 local Puzzle = Instance.puzzle_gui
 local M = Instance.new_module('stack', 'item/stone-brick')
@@ -145,6 +120,33 @@ end
 -- 刷新塔视图：从顶层（移动块）到底座逐行显示
 -- md.layers = list of {width, offset}，索引 1 = 底座，索引 N = 最顶层
 -- md.moving = {width, pos}（pos = 左边界格坐标，0..TOWER_MAX_WIDTH-width）
+local function draw_row(tower, layer, level, moving)
+    local row = tower.add({type = 'table', column_count = TOWER_MAX_WIDTH})
+    row.style.horizontal_spacing = 0
+    row.style.vertical_spacing = 0
+    local prefix = LAYER_PREFIX .. (moving and 'moving' or level) .. '_'
+    for i = 0, TOWER_MAX_WIDTH - 1 do
+        local btn = row.add({
+            type = 'button', name = prefix .. i, caption = '', mouse_button_filter = {'left'}
+        })
+        Puzzle.cell_size(btn, CELL_SIZE, CELL_SIZE)
+        local style = btn.style
+        style.top_padding = 0
+        style.bottom_padding = 0
+        style.left_padding = 0
+        style.right_padding = 0
+        local start
+        if moving then start = layer.pos else start = layer.offset end
+        if i >= start and i < start + layer.width then
+            if moving then style.font_color = {1, 1, 1} end
+            btn.caption = '■'
+            style.font_color = layer_color(level)
+        else
+            btn.caption = ''
+        end
+    end
+end
+
 local function refresh_gui(player, data)
     local screen = player.gui.screen
     local frame = screen[GUI_FRAME]
@@ -169,64 +171,9 @@ local function refresh_gui(player, data)
     })
     Puzzle.grid_spacing(tower, 0, 1, 4)
 
-    -- 从顶到底显示：先移动块（若在），再已落下的层（倒序）
-    -- 每层用一个 table(column_count=TOWER_MAX_WIDTH) 表现
-    -- 该层范围内用彩色 button，范围外用空 button（透明）
-
-    -- 移动块（若 moving=true）
-    if md.moving then
-        local mv = md.moving
-        local row = tower.add({type = 'table', column_count = TOWER_MAX_WIDTH})
-        row.style.horizontal_spacing = 0
-        row.style.vertical_spacing = 0
-        for i = 0, TOWER_MAX_WIDTH - 1 do
-            local btn = row.add({
-                type = 'button',
-                name = LAYER_PREFIX .. 'moving_' .. i,
-                caption = '',
-                mouse_button_filter = {'left'}
-            })
-            Puzzle.cell_size(btn, CELL_SIZE, CELL_SIZE)
-            btn.style.top_padding = 0
-            btn.style.bottom_padding = 0
-            btn.style.left_padding = 0
-            btn.style.right_padding = 0
-            if i >= mv.pos and i < mv.pos + mv.width then
-                btn.style.font_color = {1, 1, 1}
-                -- 用 caption '■' 表现实体
-                btn.caption = '■'
-                btn.style.font_color = layer_color(#md.layers + 1)
-            else
-                btn.caption = ''
-            end
-        end
-    end
-
-    -- 已落下的层（倒序：从最顶层到底座）
+    if md.moving then draw_row(tower, md.moving, #md.layers + 1, true) end
     for i = #md.layers, 1, -1 do
-        local layer = md.layers[i]
-        local row = tower.add({type = 'table', column_count = TOWER_MAX_WIDTH})
-        row.style.horizontal_spacing = 0
-        row.style.vertical_spacing = 0
-        for k = 0, TOWER_MAX_WIDTH - 1 do
-            local btn = row.add({
-                type = 'button',
-                name = LAYER_PREFIX .. i .. '_' .. k,
-                caption = '',
-                mouse_button_filter = {'left'}
-            })
-            Puzzle.cell_size(btn, CELL_SIZE, CELL_SIZE)
-            btn.style.top_padding = 0
-            btn.style.bottom_padding = 0
-            btn.style.left_padding = 0
-            btn.style.right_padding = 0
-            if k >= layer.offset and k < layer.offset + layer.width then
-                btn.caption = '■'
-                btn.style.font_color = layer_color(i)
-            else
-                btn.caption = ''
-            end
-        end
+        draw_row(tower, md.layers[i], i, false)
     end
 end
 
@@ -235,9 +182,7 @@ end
 --==============================================================================
 
 local function delayed_exit(params)
-    local player = game.players[params.player_index]
-    if not player or not player.valid then return end
-    Instance.exit(player, params.reason)
+    Puzzle.exit_player(params)
 end
 local delayed_exit_token = Token.register(delayed_exit)
 
@@ -270,14 +215,7 @@ function M.on_surface_init(surface, player, data, difficulty)
     Instance.build_puzzle_room(surface, player)
 end
 
-function M.on_enter(player, data, difficulty)
-    Puzzle.enter(player, data, create_main_gui, refresh_gui)
-
-    local md = data.module_data
-    if md then
-        player.print({'amap.stack_enter', md.target, {'amap.' .. md.difficulty_label_key}}, {r = 0, g = 1, b = 0})
-    end
-end
+M.on_enter = Puzzle.enter_target(create_main_gui, refresh_gui, 'amap.stack_enter')
 
 function M.on_exit(player, data, reason)
     Puzzle.close(player, GUI_FRAME)
@@ -287,7 +225,7 @@ function M.on_exit(player, data, reason)
     end
 end
 
--- 框架每 20 tick（~0.33 秒）调用 on_fast_tick：驱动顶部方块左右往复移动
+-- 框架每 5 tick 调用 on_fast_tick，驱动顶部方块左右往复移动。
 -- （on_tick 60 tick=1s 太慢，改用 on_fast_tick 让方块移动更流畅）
 function M.on_fast_tick(player, data)
     local md = data.module_data
@@ -348,9 +286,7 @@ function M.on_gui_click(player, event)
         -- 完全无重叠 → 失败
         md.moving_active = false
         md.moving = nil
-        md.result = 'defeat'
-        player.print({'amap.stack_lose'}, {r = 1, g = 0, b = 0})
-        Task.set_timeout_in_ticks(2, delayed_exit_token, {player_index = player.index, reason = 'defeat'})
+        Puzzle.finish(player, md, delayed_exit_token, 'defeat', {'amap.stack_lose'})
         return
     end
 
@@ -361,11 +297,7 @@ function M.on_gui_click(player, event)
     if #md.layers >= md.target then
         md.moving_active = false
         md.moving = nil
-        -- 奖励系数固定 1.0（2026-08-10 用户决策）
-        Instance.set_reward_multiplier(player, 1.0)
-        md.result = 'victory'
-        player.print({'amap.stack_win', #md.layers}, {r = 0, g = 1, b = 0})
-        Task.set_timeout_in_ticks(2, delayed_exit_token, {player_index = player.index, reason = 'victory'})
+        Puzzle.finish(player, md, delayed_exit_token, 'victory', {'amap.stack_win', #md.layers})
         return
     end
 

@@ -31,7 +31,6 @@
 
 local Instance = require 'maps.amap.instance.instance'
 local Token = require 'utils.token'
-local Task = require 'utils.task'
 
 local Puzzle = Instance.puzzle_gui
 local M = Instance.new_module('suika', 'item/water-barrel')
@@ -70,24 +69,10 @@ local GUI_COL_PREFIX = 'dungeon_module_suika_col_'  -- 列头按钮（落子用�
 local CELL_PREFIX    = 'dungeon_module_suika_cell_' -- 格子（仅显示）
 
 --==============================================================================
--- 水果等级配色与名称
+-- 水果等级名称
 --==============================================================================
 -- 11 级路线：1 樱桃 → 2 草莓 → 3 葡萄 → 4 橘子 → 5 柿子 → 6 苹果
 --          → 7 梨 → 8 哈密瓜 → 9 菠萝 → 10 西瓜 → 11 双西瓜
-
-local TIER_COLOR = {
-    [1]  = {1.00, 0.30, 0.30},  -- 樱桃 红
-    [2]  = {1.00, 0.50, 0.60},  -- 草莓 粉红
-    [3]  = {0.60, 0.30, 0.90},  -- 葡萄 紫
-    [4]  = {1.00, 0.65, 0.20},  -- 橘子 橙
-    [5]  = {1.00, 0.55, 0.30},  -- 柿子 橘红
-    [6]  = {0.90, 0.30, 0.30},  -- 苹果 深红
-    [7]  = {0.80, 0.90, 0.30},  -- 梨 黄绿
-    [8]  = {0.90, 0.85, 0.40},  -- 哈密瓜 金黄
-    [9]  = {0.70, 0.90, 0.30},  -- 菠萝 绿黄
-    [10] = {0.20, 0.70, 0.30},  -- 西瓜 深绿
-    [11] = {0.30, 0.40, 0.20},  -- 双西瓜 墨绿
-}
 
 local TIER_CHAR = {
     [1] = '樱', [2] = '莓', [3] = '葡', [4] = '橘', [5] = '柿', [6] = '苹',
@@ -124,11 +109,6 @@ end
 local function cell_caption(v)
     if v == 0 then return '' end
     return TIER_CHAR[v] or '?'
-end
-
-local function cell_color(v)
-    if v == 0 then return nil end
-    return TIER_COLOR[v] or {1, 1, 1}
 end
 
 -- 列 c 的最下方空位行号（1=底，rows=顶），无空位返回 nil
@@ -199,12 +179,16 @@ end
 -- GUI 创建 / 刷新
 --==============================================================================
 
+local board = {
+    name = GUI_GRID, prefix = CELL_PREFIX, tag = 'suika_drop_col', by_column = true,
+    width = 44, spacing = 2, font = 'heading-2', caption = cell_caption
+}
+
 local function create_main_gui(player, data)
     local screen = player.gui.screen
     if screen[GUI_FRAME] then screen[GUI_FRAME].destroy() end
     local md = data.module_data
     local cols = md.cols
-    local rows = md.rows
 
     local frame = Puzzle.frame(screen, GUI_FRAME, {'amap.suika_main_caption', {'amap.' .. md.difficulty_label_key}})
     frame.style.minimal_width = cols * 48 + 40
@@ -245,37 +229,8 @@ local function create_main_gui(player, data)
     end
 
     -- 棋盘网格：行 1 在底部，行 rows 在顶部，GUI 从上往下显示要倒序
-    local grid_table = frame.add({
-        type = 'table',
-        name = GUI_GRID,
-        column_count = cols
-    })
-    Puzzle.grid_spacing(grid_table, 2, 2, 4)
+    Puzzle.add_board(frame, md, board)
 
-    local cell_size = 44
-    for r = rows, 1, -1 do  -- 顶行先显示
-        for c = 1, cols do
-            local v = md.grid[r][c]
-            local btn = grid_table.add({
-                type = 'button',
-                name = CELL_PREFIX .. r .. '_' .. c,
-                caption = cell_caption(v),
-                mouse_button_filter = {'left'}  -- 格子本身可点也落子（按列）
-            })
-            btn.tags = {suika_drop_col = true, c = c}  -- 点格子=点该列
-            Puzzle.cell_size(btn, cell_size, cell_size)
-            btn.style.font = 'heading-2'
-            btn.style.font_color = {0, 0, 0}  -- 统一黑色字体
-            btn.style.horizontal_align = 'center'
-            btn.style.vertical_align = 'center'
-            btn.style.top_padding = 0
-            btn.style.bottom_padding = 0
-            btn.style.left_padding = 0
-            btn.style.right_padding = 0
-        end
-    end
-
-    -- 提示
     Puzzle.add_hint(frame, {'amap.suika_hint'}, cols * 48 + 40)
 end
 
@@ -284,8 +239,6 @@ local function refresh_gui(player, data)
     local frame = screen[GUI_FRAME]
     if not frame or not frame.valid then return end
     local md = data.module_data
-    local cols = md.cols
-    local rows = md.rows
 
     -- 状态
     local status = frame[GUI_STATUS]
@@ -304,18 +257,7 @@ local function refresh_gui(player, data)
     end
 
     -- 棋盘
-    local grid_table = frame[GUI_GRID]
-    if not grid_table or not grid_table.valid then return end
-    for r = 1, rows do
-        for c = 1, cols do
-            local btn = grid_table[CELL_PREFIX .. r .. '_' .. c]
-            if btn and btn.valid then
-                local v = md.grid[r][c]
-                btn.caption = cell_caption(v)
-                btn.style.font_color = {0, 0, 0}  -- 统一黑色字体
-            end
-        end
-    end
+    Puzzle.refresh_board(frame, md, board)
 end
 
 --==============================================================================
@@ -324,9 +266,7 @@ end
 
 -- 延迟退出（避免在 GUI 事件 handler 内直接销毁 surface/character）
 local function delayed_exit(params)
-    local player = game.players[params.player_index]
-    if not player or not player.valid then return end
-    Instance.exit(player, params.reason)
+    Puzzle.exit_player(params)
 end
 local delayed_exit_token = Token.register(delayed_exit)
 
@@ -357,15 +297,7 @@ function M.on_surface_init(surface, player, data, difficulty)
     Instance.build_puzzle_room(surface, player)
 end
 
-function M.on_enter(player, data, difficulty)
-    Puzzle.enter(player, data, create_main_gui, refresh_gui)
-
-    local md = data.module_data
-    if md then
-        local target_name = TIER_CHAR[md.target] or '?'
-        player.print({'amap.suika_enter', target_name, {'amap.' .. md.difficulty_label_key}}, {r = 0, g = 1, b = 0})
-    end
-end
+M.on_enter = Puzzle.enter_target(create_main_gui, refresh_gui, 'amap.suika_enter', TIER_CHAR)
 
 function M.on_exit(player, data, reason)
     Puzzle.close(player, GUI_FRAME)
@@ -383,7 +315,7 @@ function M.on_gui_click(player, event)
     if md.result then return end
 
     local tags = element.tags or {}
-    if not tags.suika_drop_col then return end
+    if not tags[board.tag] then return end
     local c = tags.c
     if type(c) ~= 'number' then return end
     if c < 1 or c > md.cols then return end
@@ -403,17 +335,10 @@ function M.on_gui_click(player, event)
 
     -- 判定胜负
     if max_tier(md) >= md.target then
-        -- 奖励系数固定 1.0（2026-08-10 用户决策）
-        Instance.set_reward_multiplier(player, 1.0)
-        md.result = 'victory'
-        local target_name = TIER_CHAR[md.target] or '?'
-        player.print({'amap.suika_win', target_name}, {r = 0, g = 1, b = 0})
-        Task.set_timeout_in_ticks(2, delayed_exit_token, {player_index = player.index, reason = 'victory'})
+        Puzzle.finish(player, md, delayed_exit_token, 'victory', {'amap.suika_win', TIER_CHAR[md.target] or '?'})
     elseif not has_empty(md) then
         -- 所有列顶端被占（无法再落子）→ 失败
-        md.result = 'defeat'
-        player.print({'amap.suika_lose'}, {r = 1, g = 0, b = 0})
-        Task.set_timeout_in_ticks(2, delayed_exit_token, {player_index = player.index, reason = 'defeat'})
+        Puzzle.finish(player, md, delayed_exit_token, 'defeat', {'amap.suika_lose'})
     end
 end
 

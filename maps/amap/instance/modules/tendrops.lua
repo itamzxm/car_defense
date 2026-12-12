@@ -36,7 +36,6 @@
 
 local Instance = require 'maps.amap.instance.instance'
 local Token = require 'utils.token'
-local Task = require 'utils.task'
 
 local Puzzle = Instance.puzzle_gui
 local M = Instance.new_module('tendrops', 'item/water-barrel')
@@ -193,6 +192,11 @@ end
 -- GUI 创建 / 刷新
 --==============================================================================
 
+local board = {
+    name = GUI_GRID, prefix = CELL_PREFIX, tag = 'tendrops_cell',
+    width = 52, spacing = 4, font = 'heading-1', caption = cell_caption, color = cell_color
+}
+
 local function create_main_gui(player, data)
     local screen = player.gui.screen
     if screen[GUI_FRAME] then screen[GUI_FRAME].destroy() end
@@ -212,35 +216,7 @@ local function create_main_gui(player, data)
     chain.style.top_padding = 4
     chain.style.bottom_padding = 4
 
-    local grid_table = frame.add({
-        type = 'table',
-        name = GUI_GRID,
-        column_count = size
-    })
-    Puzzle.grid_spacing(grid_table, 4, 4, 4)
-
-    local cell_size = 52
-    for r = 1, size do
-        for c = 1, size do
-            local v = md.grid[r][c]
-            local btn = grid_table.add({
-                type = 'button',
-                name = CELL_PREFIX .. r .. '_' .. c,
-                caption = cell_caption(v),
-                tags = {tendrops_cell = true, r = r, c = c},
-                mouse_button_filter = {'left'}
-            })
-            Puzzle.cell_size(btn, cell_size, cell_size)
-            btn.style.font = 'heading-1'
-            btn.style.font_color = cell_color(v) or {1, 1, 1}
-            btn.style.horizontal_align = 'center'
-            btn.style.vertical_align = 'center'
-            btn.style.top_padding = 0
-            btn.style.bottom_padding = 0
-            btn.style.left_padding = 0
-            btn.style.right_padding = 0
-        end
-    end
+    Puzzle.add_board(frame, md, board)
 
     Puzzle.add_hint(frame, {'amap.tendrops_hint'}, size * 56 + 40)
 end
@@ -250,25 +226,13 @@ local function refresh_gui(player, data)
     local frame = screen[GUI_FRAME]
     if not frame or not frame.valid then return end
     local md = data.module_data
-    local size = md.size
 
     local status = frame[GUI_STATUS]
     if status and status.valid then
         status.caption = {'amap.tendrops_status', md.drops, md.combo_max}
     end
 
-    local grid_table = frame[GUI_GRID]
-    if not grid_table or not grid_table.valid then return end
-    for r = 1, size do
-        for c = 1, size do
-            local btn = grid_table[CELL_PREFIX .. r .. '_' .. c]
-            if btn and btn.valid then
-                local v = md.grid[r][c]
-                btn.caption = cell_caption(v)
-                btn.style.font_color = cell_color(v) or {1, 1, 1}
-            end
-        end
-    end
+    Puzzle.refresh_board(frame, md, board)
 end
 
 --==============================================================================
@@ -277,9 +241,7 @@ end
 
 -- 延迟退出（避免在 GUI 事件 handler / on_tick 内直接销毁 surface/character）
 local function delayed_exit(params)
-    local player = game.players[params.player_index]
-    if not player or not player.valid then return end
-    Instance.exit(player, params.reason)
+    Puzzle.exit_player(params)
 end
 local delayed_exit_token = Token.register(delayed_exit)
 
@@ -333,6 +295,16 @@ function M.on_exit(player, data, reason)
     end
 end
 
+local function settle_board(player, md)
+    if md.waves_running ~= 0 then return nil end
+    if grid_empty(md) then
+        return Puzzle.finish(player, md, delayed_exit_token, 'victory', {'amap.tendrops_win'})
+    elseif md.drops <= 0 then
+        return Puzzle.finish(player, md, delayed_exit_token, 'defeat', {'amap.tendrops_lose'})
+    end
+    return nil
+end
+
 -- 框架每 60 tick（1 秒）调用一次：推进连锁后续波
 function M.on_tick(player, data)
     local md = data.module_data
@@ -348,65 +320,23 @@ function M.on_tick(player, data)
 
     -- 提示连锁奖励（仅在本波触发了奖励时）
     if burst_count >= 3 then
-        local bonus = burst_count >= 9 and 3 or (burst_count >= 6 and 2 or 1)
+        local bonus = md.last_bonus
         player.print({'amap.tendrops_combo', burst_count, bonus}, {r = 0, g = 1, b = 0})
     end
 
-    -- 连锁结束（waves_running 已被 step_wave 置 0）→ 判胜负
-    if md.waves_running == 0 then
-        if grid_empty(md) then
-            -- 奖励系数固定 1.0（2026-08-10 用户决策）
-            Instance.set_reward_multiplier(player, 1.0)
-            md.result = 'victory'
-            player.print({'amap.tendrops_win'}, {r = 0, g = 1, b = 0})
-            Task.set_timeout_in_ticks(2, delayed_exit_token, {player_index = player.index, reason = 'victory'})
-        elseif md.drops <= 0 then
-            md.result = 'defeat'
-            player.print({'amap.tendrops_lose'}, {r = 1, g = 0, b = 0})
-            Task.set_timeout_in_ticks(2, delayed_exit_token, {player_index = player.index, reason = 'defeat'})
-        end
-    end
+    settle_board(player, md)
 end
 
 function M.check_victory(player, data)
     local md = data.module_data
     if not md then return nil end
     if md.result then return md.result end
-
-    -- 兜底：若玩家点击后未连锁（仅升级），且额度耗尽仍有水滴 → 失败
-    -- （连锁中的判负由 on_tick 处理，此处仅判非连锁状态）
-    if md.waves_running == 0 then
-        if grid_empty(md) then
-            -- 奖励系数固定 1.0（2026-08-10 用户决策）
-            Instance.set_reward_multiplier(player, 1.0)
-            md.result = 'victory'
-            player.print({'amap.tendrops_win'}, {r = 0, g = 1, b = 0})
-            Task.set_timeout_in_ticks(2, delayed_exit_token, {player_index = player.index, reason = 'victory'})
-            return 'victory'
-        end
-        if md.drops <= 0 then
-            md.result = 'defeat'
-            player.print({'amap.tendrops_lose'}, {r = 1, g = 0, b = 0})
-            Task.set_timeout_in_ticks(2, delayed_exit_token, {player_index = player.index, reason = 'defeat'})
-            return 'defeat'
-        end
-    end
-    return nil
+    return settle_board(player, md)
 end
 
--- 延迟退出 token 已在文件钩子实现段开头声明
-
 function M.on_gui_click(player, event)
-    local element, data, md = Puzzle.click(player, event)
+    local data, md, r, c = Puzzle.cell_click(player, event, board.tag)
     if not md then return end
-    if md.result then return end
-
-    local tags = element.tags or {}
-    if not tags.tendrops_cell then return end
-    local r = tags.r
-    local c = tags.c
-    if type(r) ~= 'number' or type(c) ~= 'number' then return end
-    if r < 1 or r > md.size or c < 1 or c > md.size then return end
 
     -- 连锁进行中锁输入（防止玩家在动画期间乱点）
     if md.waves_running > 0 then return end
@@ -421,21 +351,7 @@ function M.on_gui_click(player, event)
     click_drop(md, r, c)
     refresh_gui(player, data)
 
-    -- 立即判胜负（非爆裂点击后可能直接胜利：升级到 4 但未爆，且全空不可能；
-    -- 爆裂点击会启动连锁，胜负由 on_tick 在连锁结束后判）
-    if md.waves_running == 0 then
-        if grid_empty(md) then
-            -- 奖励系数固定 1.0（2026-08-10 用户决策）
-            Instance.set_reward_multiplier(player, 1.0)
-            md.result = 'victory'
-            player.print({'amap.tendrops_win'}, {r = 0, g = 1, b = 0})
-            Task.set_timeout_in_ticks(2, delayed_exit_token, {player_index = player.index, reason = 'victory'})
-        elseif md.drops <= 0 then
-            md.result = 'defeat'
-            player.print({'amap.tendrops_lose'}, {r = 1, g = 0, b = 0})
-            Task.set_timeout_in_ticks(2, delayed_exit_token, {player_index = player.index, reason = 'defeat'})
-        end
-    end
+    settle_board(player, md)
 end
 
 --==============================================================================
