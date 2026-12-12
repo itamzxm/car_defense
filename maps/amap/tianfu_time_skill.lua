@@ -1,5 +1,5 @@
 -- tianfu_time_skill.lua —— 持续/定时型天赋的技能实现库：按 tick 轮询的持续效果与按时限结束的到期回调，
--- 技能名→实现 的映射表在纯数据模块 tianfu_time_skills_data（本文件尾部经 Public.time_skills 原样转出口）。
+-- tianfu_time_skills_data 提供周期和技能目录。实现直接定义为 Public.<技能名>，旧别名和内部共用函数单独导出。
 -- 加载位置：require 'maps.amap.tianfu_time_skill'＝tianfu.lua（每 tick 轮询派发）与 tianfu_trigger_skill.lua（互相调用）。
 -- 危险面①：Token.register 13 发＝各持续天赋的到期/分帧回调——移速加成到期（dl_timeout/jifengbu_timeout）、
 --   解除无敌（un_wudi）、回响（huixiang_echo_token）、结界工（jgq_work）、召唤物清理（kill_forces）、
@@ -26,6 +26,7 @@ local TianfuQuality = require 'maps.amap.tianfu_quality'
 local Event = require 'utils.event'
 local P = require 'player_modifiers'
 local Effects = require 'maps.amap.tianfu_effects'
+local small_count = TianfuQuality.small_count
 local Public = {}
 
 -- 黏土炸弹亡语系统（独立模块，自带 on_entity_died 事件注册）
@@ -231,7 +232,7 @@ end)
 deal_damage_with_floating_text = Effects.periodic(WPT, TianfuQuality, Task, huixiang_echo_token, COEFF_LOW)
 local car_name = { 'car', 'tank', 'spidertron' }
 
--- 技能名→实现 的映射表在纯数据模块 tianfu_time_skills_data（增删技能清单去那边改）；
+-- 玩家抽取与到期时间均使用这份目录，增删技能时同步更新目录和实现。
 -- 持续型天赋由 tianfu.lua 的每 tick 轮询驱动，定时收尾走下方各 Token 回调。
 local time_skills = require 'maps.amap.tianfu_time_skills_data'.time_skills
 
@@ -392,7 +393,7 @@ end
 
 -- 周期技能准入和冷却由天赋时钟统一处理。技能内部只判断各自的生效条件。
 
-local function jiansheche(player, q_idx)
+function Public.jiansheche(player, q_idx)
     local base_buildings = 12
     local rpg_t = rpgtable.get('rpg_t')
     local attribute_val = rpg_t[player.index].dexterity or 0
@@ -556,7 +557,7 @@ local function tzbd(player, q_idx)
     end
 end
 
-local function dianjiqiang(player, q_idx)
+function Public.dianjiqiang(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     local magic_power = rpg_t[player.index].magicka or 0
 
@@ -578,31 +579,21 @@ local function dianjiqiang(player, q_idx)
     })
 
     if #enemies > 0 then
-        table.sort(enemies, function(a, b)
-            local dist_a = (a and a.valid) and
-            ((a.position.x - player.physical_position.x) ^ 2 + (a.position.y - player.physical_position.y) ^ 2) or math.huge
-            local dist_b = (b and b.valid) and
-            ((b.position.x - player.physical_position.x) ^ 2 + (b.position.y - player.physical_position.y) ^ 2) or math.huge
-            return dist_a < dist_b
-        end)
-
-        local hit_count = 0
+        Effects.sort_nearest(enemies, player)
 
         for i = 1, repeat_times do
-            if #enemies >= i then
-                local target = enemies[i]
-                if target.valid then
-                    surface.create_entity({
-                        name = 'electric-beam',
-                        position = player.physical_position,
-                        target = target.position,
-                        source = player.physical_position,
-                        duration = 10
-                    })
+            if #enemies < i then break end
+            local target = enemies[i]
+            if target.valid then
+                surface.create_entity({
+                    name = 'electric-beam',
+                    position = player.physical_position,
+                    target = target.position,
+                    source = player.physical_position,
+                    duration = 10
+                })
 
-                    deal_damage_with_floating_text(target, player, final_damage, 'laser')
-                    hit_count = hit_count + 1
-                end
+                deal_damage_with_floating_text(target, player, final_damage, 'laser')
             end
         end
     end
@@ -685,7 +676,7 @@ local wanlaotianlei_tick = Token.register(function(data)
     end
 end)
 
-local function wanlaotianlei(player, q_idx)
+function Public.wanlaotianlei(player, q_idx)
     if not player or not player.valid or not player.character or not player.character.valid then
         return false
     end
@@ -721,28 +712,27 @@ local function wanlaotianlei(player, q_idx)
     return true
 end
 
--- danmu_gongji 支持弹药名单：每次施法内容不变（含注释掉的 cluster-grenade 原样保留），提为模块级只读常量
+-- 顺序决定随机下标。旧表另列过 cluster-grenade 与 atomic-bomb 的映射，
+-- 但两者均不在允许消耗的物品中，因此仍不参与抽取。
 local supported_ammo = {
-                'firearm-magazine',
-                'piercing-rounds-magazine',
-                'uranium-rounds-magazine',
-                'shotgun-shell',
-                'piercing-shotgun-shell',
-                'rocket',
-                'explosive-rocket',
-                'flamethrower-ammo',
-                'cannon-shell',
-                'explosive-cannon-shell',
-                'uranium-cannon-shell',
-                'explosive-uranium-cannon-shell',
-                'artillery-shell',
-                'grenade',
-             --   'cluster-grenade'
+    {name = 'firearm-magazine', projectile = 'shotgun-pellet'},
+    {name = 'piercing-rounds-magazine', projectile = 'piercing-shotgun-pellet'},
+    {name = 'uranium-rounds-magazine', projectile = 'piercing-shotgun-pellet'},
+    {name = 'shotgun-shell', projectile = 'shotgun-pellet'},
+    {name = 'piercing-shotgun-shell', projectile = 'piercing-shotgun-pellet'},
+    {name = 'rocket', projectile = 'rocket'},
+    {name = 'explosive-rocket', projectile = 'explosive-rocket'},
+    {name = 'flamethrower-ammo', projectile = 'flamethrower-fire-stream'},
+    {name = 'cannon-shell', projectile = 'cannon-projectile'},
+    {name = 'explosive-cannon-shell', projectile = 'explosive-cannon-projectile'},
+    {name = 'uranium-cannon-shell', projectile = 'uranium-cannon-projectile'},
+    {name = 'explosive-uranium-cannon-shell', projectile = 'explosive-uranium-cannon-projectile'},
+    {name = 'artillery-shell', projectile = 'artillery-projectile'},
+    {name = 'grenade', projectile = 'grenade'},
 }
-local function danmu_gongji(player, q_idx)
-    if not player or not player.valid or not player.character then
-        return false
-    end
+
+function Public.danmu_gongji(player, q_idx)
+    if not player or not player.valid or not player.character then return false end
     local surface = player.physical_surface
     local enemies = EntityCache.find_entities_cached(surface, {
         position = player.physical_position,
@@ -750,70 +740,43 @@ local function danmu_gongji(player, q_idx)
         force = game.forces.enemy,
         type = goal
     })
-    if #enemies > 18 then
-        local character = player.character
-        local ammo_inventory = character.get_inventory(defines.inventory.character_main)
-        local available_ammo = {}
-        for _, ammo_name in pairs(supported_ammo) do
-            local count = ammo_inventory.get_item_count(ammo_name)
-            if count > 0 then
-                table.insert(available_ammo, {name = ammo_name, count = count})
-            end
+    if #enemies <= 18 then return true end
+
+    local character = player.character
+    local inventory = character.get_inventory(defines.inventory.character_main)
+    local available = {}
+    for _, ammo in pairs(supported_ammo) do
+        local count = inventory.get_item_count(ammo.name)
+        if count > 0 then
+            available[#available + 1] = {ammo = ammo, count = count}
         end
-        if #available_ammo > 0 then
-            local throw_count = math.floor(8 * COEFF_LOW[q_idx or 1])
-            local projectile_data = {
-                ['firearm-magazine'] = {name = 'shotgun-pellet', speed = 1},
-                ['piercing-rounds-magazine'] = {name = 'piercing-shotgun-pellet', speed = 1},
-                ['uranium-rounds-magazine'] = {name = 'piercing-shotgun-pellet', speed = 1},
-                ['shotgun-shell'] = {name = 'shotgun-pellet', speed = 1},
-                ['piercing-shotgun-shell'] = {name = 'piercing-shotgun-pellet', speed = 1},
-                ['rocket'] = {name = 'rocket', speed = 1},
-                ['explosive-rocket'] = {name = 'explosive-rocket', speed = 1},
-                ['flamethrower-ammo'] = {name = 'flamethrower-fire-stream', speed = 1},
-                ['cannon-shell'] = {name = 'cannon-projectile', speed = 1},
-                ['explosive-cannon-shell'] = {name = 'explosive-cannon-projectile', speed = 1},
-                ['uranium-cannon-shell'] = {name = 'uranium-cannon-projectile', speed = 1},
-                ['explosive-uranium-cannon-shell'] = {name = 'explosive-uranium-cannon-projectile', speed = 1},
-                ['artillery-shell'] = {name = 'artillery-projectile', speed = 1},
-                ['grenade'] = {name = 'grenade', speed = 1},
-                ['cluster-grenade'] = {name = 'cluster-grenade', speed = 1},
-                ['atomic-bomb'] = {name = 'atomic-rocket', speed = 1}
-            }
-            for i = 1, throw_count do
-                if #available_ammo == 0 then
-                    break
-                end
-                local random_index = math.random(1, #available_ammo)
-                local selected_ammo = available_ammo[random_index]
-                if selected_ammo.count > 0 then
-                    character.remove_item({name = selected_ammo.name, count = 1})
-                    selected_ammo.count = selected_ammo.count - 1
-                    if selected_ammo.count == 0 then
-                        table.remove(available_ammo, random_index)
-                    end
-                    local target = enemies[math.random(1, #enemies)]
-                    if target and target.valid then
-                        local ammo_info = projectile_data[selected_ammo.name]
-                        if ammo_info then
-                            surface.create_entity({
-                                name = ammo_info.name,
-                                position = player.physical_position,
-                                force = player.force,
-                                source = character,
-                                target = target,
-                                speed = ammo_info.speed
-                            })
-                        end
-                    end
-                end
-            end
+    end
+    if #available == 0 then return true end
+
+    local throw_count = math.floor(8 * COEFF_LOW[q_idx or 1])
+    for i = 1, throw_count do
+        if #available == 0 then break end
+        local index = math.random(1, #available)
+        local selected = available[index]
+        character.remove_item({name = selected.ammo.name, count = 1})
+        selected.count = selected.count - 1
+        if selected.count == 0 then table.remove(available, index) end
+        local target = enemies[math.random(1, #enemies)]
+        if target and target.valid then
+            surface.create_entity({
+                name = selected.ammo.projectile,
+                position = player.physical_position,
+                force = player.force,
+                source = character,
+                target = target,
+                speed = 1
+            })
         end
     end
     return true
 end
 
-local function chongfengxianzhen(player, q_idx)
+function Public.chongfengxianzhen(player, q_idx)
     local entities = EntityCache.find_entities_cached(player.physical_surface, {
         position = player.physical_position,
         radius = 12,
@@ -823,7 +786,7 @@ local function chongfengxianzhen(player, q_idx)
 
     if #entities >= 5 then
         local rpg_t = rpgtable.get('rpg_t')
-        rpg_t[player.index].vitality = rpg_t[player.index].vitality + ({1, 1, 2, 2, 3})[q_idx or 1]
+        rpg_t[player.index].vitality = rpg_t[player.index].vitality + small_count(q_idx or 1)
         new_print(player, { 'tianfu.chongfengxianzhen_over' })
     end
     return true
@@ -839,7 +802,7 @@ local capsule_items = {
     'distractor-capsule',
     'destroyer-capsule'
 }
-local function zhidanbing(player, q_idx)
+function Public.zhidanbing(player, q_idx)
     do
         if not player or not player.valid or not player.character or not player.character.valid then
             return false
@@ -896,7 +859,7 @@ local function zhidanbing(player, q_idx)
     return true
 end
 
-local function yanfayanjiuzhongxin(player, q_idx)
+function Public.yanfayanjiuzhongxin(player, q_idx)
     local this = TPT.get()
     
     local index = player.index
@@ -1014,7 +977,7 @@ local function yanfayanjiuzhongxin(player, q_idx)
 end
 
 -- 触发条件：掉血（max > now）时，回蓝量与正常回蓝单次量相同
-local function mlzq(player, q_idx)
+function Public.mlzq(player, q_idx)
     if not player.character or not player.character.valid then
         return false
     end
@@ -1032,7 +995,7 @@ local function mlzq(player, q_idx)
     end
 end
 
-local function bujiwu(player, q_idx)
+function Public.bujiwu(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     local players = game.connected_players
     local k = math.floor(rpg_t[player.index].dexterity / 150) + 1
@@ -1049,7 +1012,7 @@ local function bujiwu(player, q_idx)
     return true
 end
 
-local function mzqz(player, q_idx)
+function Public.mzqz(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     local k = rpg_t[player.index].level
     if k >= 300 then
@@ -1065,7 +1028,7 @@ local function mzqz(player, q_idx)
     return true
 end
 
-local function yjjn(player, q_idx)
+function Public.yjjn(player, q_idx)
     local this = TPT.get()
     local index = player.index
     if not this.yjjn_cn[index] then
@@ -1116,7 +1079,7 @@ local function yjjn(player, q_idx)
     end
 end
 
-local function leitingwanjun(player, q_idx)
+function Public.leitingwanjun(player, q_idx)
     local this = TPT.get()
     local index = player.index
     local rpg_t = rpgtable.get('rpg_t')
@@ -1362,7 +1325,7 @@ local tesla_battery_bounce_token = Token.register(function(data)
   
 end)
 
-local function tesla_battery(player, q_idx)
+function Public.tesla_battery(player, q_idx)
     local this = TPT.get()
     local index = player.index
     local rpg_t = rpgtable.get('rpg_t')
@@ -1457,7 +1420,7 @@ local function tesla_battery(player, q_idx)
     return true
 end
 
-local function gcd(player, q_idx)
+function Public.gcd(player, q_idx)
     insert_item_to_player(player, 'roboport', 1, QUALITY_NAMES[q_idx or 1])
     insert_item_to_player(player, 'construction-robot', 20, QUALITY_NAMES[q_idx or 1])
     insert_item_to_player(player, 'storage-chest', 1, QUALITY_NAMES[q_idx or 1])
@@ -1465,7 +1428,7 @@ local function gcd(player, q_idx)
     return true
 end
 
-local function cjs(player, q_idx)
+function Public.cjs(player, q_idx)
     local this = TPT.get()
     local rpg_t = rpgtable.get('rpg_t')
     local all_player = {}
@@ -1504,7 +1467,7 @@ local function cjs(player, q_idx)
     return true
 end
 
-local function wjjt(player, q_idx)
+function Public.wjjt(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
 
     local a = math.floor(rpg_t[player.index].strength / 150) + 1
@@ -1516,7 +1479,7 @@ local function wjjt(player, q_idx)
     return true
 end
 
-local function kls(player, q_idx)
+function Public.kls(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     local magicer = false
     if rpg_t[player.index].magicka > rpg_t[player.index].strength then
@@ -1544,7 +1507,7 @@ local function kls(player, q_idx)
     return true
 end
 
-local function whea(player, q_idx)
+function Public.whea(player, q_idx)
     local this = TPT.get()
     if not this.whea_count[player.name] then
         this.whea_count[player.name] = 0
@@ -1582,7 +1545,7 @@ local function whea(player, q_idx)
     new_print(player, { 'tianfu.whea_over', #biters })
 end
 
-local function kytd(player, q_idx)
+function Public.kytd(player, q_idx)
     local players = game.connected_players
     local all_player = {}
     local max = 0
@@ -1605,7 +1568,7 @@ local function kytd(player, q_idx)
     end
     for i = 1, #all_player do
         local player1 = all_player[i]
-        rpg_t[player1.index].dexterity = rpg_t[player1.index].dexterity + k * ({1, 1, 2, 2, 3})[q_idx or 1]
+        rpg_t[player1.index].dexterity = rpg_t[player1.index].dexterity + k * small_count(q_idx or 1)
         if player1 ~= player then
             new_print(player1, { 'tianfu.kytd_over2', k })
         end
@@ -1615,7 +1578,7 @@ local function kytd(player, q_idx)
     return true
 end
 
-local function zhrm(player, q_idx)
+function Public.zhrm(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     rpg_t[player.index].xp = rpg_t[player.index].xp + math.floor(rpg_t[player.index].mana_max * 0.5) * COEFF_REG[q_idx or 1]
     return true
@@ -1623,7 +1586,7 @@ end
 
 -- scmcc 采矿判定矿名：每次施法内容不变，提为模块级只读常量
 local ores = { 'iron-ore', 'copper-ore', 'stone', 'coal' }
-local function scmcc(player, q_idx)
+function Public.scmcc(player, q_idx)
     local main_table = WPT.get()
     if main_table.tank[player.index] and main_table.tank[player.index].valid then
         local rpg_t = rpgtable.get('rpg_t')
@@ -1712,15 +1675,15 @@ local function scmcc(player, q_idx)
     return true
 end
 
-local function mbz(player, q_idx)
+function Public.mbz(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     rpg_t[player.index].dexterity = math.floor((math.floor(rpg_t[player.index].level * 2) + 10) * COEFF_REG[q_idx])
     return true
 end
 
-local function tls(player, q_idx)
+function Public.tls(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
-    local k = (math.floor(rpg_t[player.index].level / 35) + 1) * ({1, 1, 2, 2, 3})[q_idx]
+    local k = (math.floor(rpg_t[player.index].level / 35) + 1) * small_count(q_idx)
     if k >= 4 then
         k = 4
     end
@@ -1731,7 +1694,7 @@ local function tls(player, q_idx)
     return true
 end
 
-local function zsfs(player, q_idx)
+function Public.zsfs(player, q_idx)
     local players = game.connected_players
     local all_player = {}
     local max = 0
@@ -1753,7 +1716,7 @@ local function zsfs(player, q_idx)
     return true
 end
 
-local function djrc(player, q_idx)
+function Public.djrc(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     local main_table = WPT.get()
 
@@ -1771,7 +1734,7 @@ local function djrc(player, q_idx)
     end
 
     do
-        local point_count = ({1, 1, 2, 2, 3})[q_idx or 1]
+        local point_count = small_count(q_idx or 1)
         if not main_table.tianfu_count[player.index] then
             main_table.tianfu_count[player.index] = 0
         end
@@ -1783,7 +1746,7 @@ local function djrc(player, q_idx)
     return false
 end
 
-local function pulu(player, q_idx)
+function Public.pulu(player, q_idx)
     
     
     if player.force.name ~= "player" then return end
@@ -1846,7 +1809,7 @@ local function pulu(player, q_idx)
     return true
 end
 
-local function dafs(player, q_idx)
+function Public.dafs(player, q_idx)
     local biters = player.physical_surface.count_entities_filtered {
         position = player.physical_position,
         radius = 16,
@@ -1858,12 +1821,12 @@ local function dafs(player, q_idx)
         return false
     end
     local rpg_t = rpgtable.get('rpg_t')
-    rpg_t[player.index].xp = rpg_t[player.index].xp + biters * ({1, 1, 2, 2, 3})[q_idx]
+    rpg_t[player.index].xp = rpg_t[player.index].xp + biters * small_count(q_idx)
     new_print(player, { 'tianfu.dafs_over', biters })
     return true
 end
 
-local function ljss(player, q_idx)
+function Public.ljss(player, q_idx)
     local biters = player.physical_surface.find_entities_filtered({
         position = player.physical_position,
         radius = 16,
@@ -1875,7 +1838,7 @@ local function ljss(player, q_idx)
         return false
     end
     local rpg_t = rpgtable.get('rpg_t')
-    local k = (math.floor(rpg_t[player.index].magicka / 125) + 1) * ({1, 1, 2, 2, 3})[q_idx]
+    local k = (math.floor(rpg_t[player.index].magicka / 125) + 1) * small_count(q_idx)
     rpg_t[player.index].xp = rpg_t[player.index].xp + #biters * k
 
     for _, v in pairs(biters) do
@@ -1897,7 +1860,7 @@ local function mfxd(player, q_idx)
     return true
 end
 
-local function ylsgd(player, q_idx)
+function Public.ylsgd(player, q_idx)
  
     
     -- 基础建筑数量：6个
@@ -2005,7 +1968,7 @@ local function revive_pending_ghosts(player, ghosts)
 end
 
 
-local function fuzhushou(player, q_idx)
+function Public.fuzhushou(player, q_idx)
     if player.force.name~='player' then
         return
     end
@@ -2095,7 +2058,7 @@ local function fuzhushou(player, q_idx)
     return true
 end
 
-local function tann(player, q_idx)
+function Public.tann(player, q_idx)
     local players = game.connected_players
     local all_player = {}
     for i = 1, #players do
@@ -2126,7 +2089,7 @@ local function tann(player, q_idx)
     return true
 end
 
-local function rsrl(player, q_idx)
+function Public.rsrl(player, q_idx)
     if player.force.name ~= "player" then
         return
     end
@@ -2184,7 +2147,7 @@ local function rsrl(player, q_idx)
     return true
 end
 
-local function xly(player, q_idx)
+function Public.xly(player, q_idx)
     local total = 0
     local players = game.connected_players
     for i = 1, #players do
@@ -2217,7 +2180,7 @@ local function xly(player, q_idx)
     return true
 end
 
-local function tzzj(player, q_idx)
+function Public.tzzj(player, q_idx)
     local k = 0
     k = player.character.get_item_count('coin')
     local count = math.floor(k * 0.05 * COEFF_REG[q_idx])
@@ -2231,14 +2194,18 @@ local function tzzj(player, q_idx)
     return true
 end
 
-local function hhc(player, q_idx)
+local function nearby_targets(player, radius)
     local position = player.physical_position
     local entities = EntityCache.find_entities_cached(player.physical_surface, {
         position = position,
         type = goal,
-        radius = 12,
-        force = game.forces.enemy,
+        radius = radius,
+        force = game.forces.enemy
     })
+    return entities, position
+end
+function Public.hhc(player, q_idx)
+    local entities, position = nearby_targets(player, 12)
 
     if #entities == 0 then
         return false
@@ -2261,7 +2228,7 @@ local function hhc(player, q_idx)
     end
 end
 
-local function jgq(player, q_idx)
+function Public.jgq(player, q_idx)
     new_print(player, { 'tianfu.jgq_over' })
 
     local index = RPG_spee.spells.upgrade_spell(player, "jgq", true)
@@ -2273,7 +2240,7 @@ local function jgq(player, q_idx)
     return true
 end
 
-local function xj(player, q_idx)
+function Public.xj(player, q_idx)
     if not player.character or not player.character.valid then
         return false
     end
@@ -2294,7 +2261,7 @@ local function xj(player, q_idx)
     return true
 end
 
-local function smlw(player, q_idx)
+function Public.smlw(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     local luck = rpg_t[player.index].magicka
     if luck > 1000 then luck = 1000 end
@@ -2311,7 +2278,7 @@ local function smlw(player, q_idx)
     return true
 end
 
-local function jndd(player, q_idx)
+function Public.jndd(player, q_idx)
     local c = player.physical_surface.count_entities_filtered({
         position = player.physical_position,
         radius = 16,
@@ -2322,7 +2289,7 @@ local function jndd(player, q_idx)
     c = math.floor(c / 5)
     local rpg_t = rpgtable.get('rpg_t')
     -- 品质仅作用于「每100敏捷的金币系数」K（11223公式）；每5设备的基础金币固定为1，不随品质变化（单一品质作用点）
-    local K = ({1, 1, 2, 2, 3})[q_idx]
+    local K = small_count(q_idx)
     local coin = c + math.floor(rpg_t[player.index].dexterity / 100) * K
     if coin >= 1500 then
         coin = 1500
@@ -2337,7 +2304,7 @@ local function jndd(player, q_idx)
     return true
 end
 
-local function ycj(player, q_idx)
+function Public.ycj(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     -- 基础金币数60，每100点敏捷多发10金币
     local base_coin = 60
@@ -2364,7 +2331,7 @@ local function ycj(player, q_idx)
     return true
 end
 
-local function qns(player, q_idx)
+function Public.qns(player, q_idx)
     local this = WPT.get()
     local rpg_t = rpgtable.get('rpg_t')
     local s = rpg_t[player.index].strength
@@ -2381,13 +2348,7 @@ local function qns(player, q_idx)
         if times >= 10 then
             times = 10
         end
-        local position = player.physical_position
-        local entities = EntityCache.find_entities_cached(player.physical_surface, {
-            position = position,
-            type = goal,
-            radius = 24,
-            force = game.forces.enemy
-        })
+        local entities, position = nearby_targets(player, 24)
 
         for i = 1, times, 1 do
             for k = 1, 4, 1 do
@@ -2409,7 +2370,7 @@ local function qns(player, q_idx)
     return true
 end
 
-local function dl(player, q_idx)
+function Public.dl(player, q_idx)
       if player.force.name ~= 'player' then
         return false
     end
@@ -2433,7 +2394,7 @@ local function dl(player, q_idx)
     return true
 end
 
-local function jxhx(player, q_idx)
+function Public.jxhx(player, q_idx)
     if not player.character then
         return
     end
@@ -2493,7 +2454,7 @@ local function jxhx(player, q_idx)
     return true
 end
 
-local function wlfs(player, q_idx)
+function Public.wlfs(player, q_idx)
     local t = {
         ['behemoth-biter'] = 128,
         ['behemoth-spitter'] = 128,
@@ -2586,9 +2547,9 @@ local function wlfs(player, q_idx)
     return true
 end
 
-local function xxzb(player, q_idx)
+function Public.xxzb(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
-    local mana_gain = (1 + math.floor(rpg_t[player.index].vitality / 400)) * ({1, 1, 2, 2, 3})[q_idx]
+    local mana_gain = (1 + math.floor(rpg_t[player.index].vitality / 400)) * small_count(q_idx)
     rpg_t[player.index].mana = rpg_t[player.index].mana + mana_gain
 
     if rpg_t[player.index].mana >= rpg_t[player.index].mana_max then
@@ -2599,7 +2560,7 @@ end
 
 -- juemuren 复活虫名单：每次施法内容不变，提为模块级只读常量（与 DUODUO_ENEMY_POOL 同池语义，独立常量避免耦合）
 local biter_names = {'small-biter', 'small-spitter', 'medium-biter', 'medium-spitter', 'big-biter', 'big-spitter', 'behemoth-biter', 'behemoth-spitter'}
-local function juemuren(player, q_idx)
+function Public.juemuren(player, q_idx)
     local main_table = WPT.get()
     if player.physical_surface ~= game.surfaces[main_table.active_surface_index] then
         return false
@@ -2644,7 +2605,7 @@ local function juemuren(player, q_idx)
 end
 
 
-local function lg(player, q_idx)
+function Public.lg(player, q_idx)
     local position = player.physical_position
     local entities = player.physical_surface.find_entities_filtered({
         position = position,
@@ -2663,14 +2624,14 @@ local function lg(player, q_idx)
     end
 
     local rpg_t = rpgtable.get('rpg_t')
-    local lg_gain = math.floor(i / 100) * ({1, 1, 2, 2, 3})[q_idx]
+    local lg_gain = math.floor(i / 100) * small_count(q_idx)
     rpg_t[player.index].strength = rpg_t[player.index].strength + lg_gain
 
     new_print(player, { 'tianfu.lg_over', lg_gain })
     return true
 end
 
-local function xxg(player, q_idx)
+function Public.xxg(player, q_idx)
     local position = player.physical_position
     local entities = player.physical_surface.find_entities_filtered({
         position = position,
@@ -2690,14 +2651,14 @@ local function xxg(player, q_idx)
 
     local rpg_t = rpgtable.get('rpg_t')
     -- 每100具尸体按品质获得活力（天赋描述：附近每有100个尸体就提升活力）
-    local xxg_gain = math.floor(i / 100) * ({1, 1, 2, 2, 3})[q_idx]
+    local xxg_gain = math.floor(i / 100) * small_count(q_idx)
     rpg_t[player.index].vitality = rpg_t[player.index].vitality + xxg_gain
 
     new_print(player, { 'tianfu.xxg_over', xxg_gain })
     return true
 end
 
-local function dgwd(player, q_idx)
+function Public.dgwd(player, q_idx)
     if not player.character or not player.character.valid then
         return false
     end
@@ -2763,7 +2724,7 @@ local function dgwd(player, q_idx)
     return false
 end
 
-local function honzha(player, q_idx)
+function Public.honzha(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     local k = math.floor(rpg_t[player.index].vitality / 100)
     if k <= 1 then
@@ -2774,7 +2735,7 @@ local function honzha(player, q_idx)
     return true
 end
 
-local function chifu(player, q_idx)
+function Public.chifu(player, q_idx)
     if not player.character or not player.character.valid then
         return false
     end
@@ -2787,7 +2748,7 @@ local function chifu(player, q_idx)
     return true
 end
 
-local function touqian(player, q_idx)
+function Public.touqian(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     local k = math.floor(rpg_t[player.index].dexterity * 0.3 * COEFF_REG[q_idx])
     if k >= math.floor(10000 * COEFF_REG[q_idx]) then
@@ -2799,124 +2760,55 @@ local function touqian(player, q_idx)
 end
 
 
-local function fatiao(player, q_idx)
-    local position = player.physical_position
-    local entities = EntityCache.find_entities_cached(player.physical_surface, {
-        position = position,
-        type = goal,
-        radius = 24,
-        force = game.forces.enemy
-    })
-    local rpg_t = rpgtable.get('rpg_t')
-    local k = math.floor(rpg_t[player.index].strength / 100)
-    if entities == 0 then
-        return false
-    end
-    if k <= 1 then
-        k = 1
-    end
-    if k > 20 then
-        k = 20
-    end
-
-    for i = 1, k, 1 do
-        if #entities ~= 0 then
-            local index = math.random(1, #entities)
-            local target = entities[index]
-            if target and target.valid and target.health then
-                if target.health then
-                    local e = player.physical_surface.create_entity({
-                        name = 'rocket',
-                        position = position,
-                        force = 'player',
-                        source = player.character,
-                        target = target,
-                        speed = 1,
-                        player = player,
-                        last_user = player,
-                        quality = QUALITY_NAMES[q_idx or 1]
-
-                    })
-                end
-            end
-            table.remove(entities, index)
+-- 每次从同一可变查询结果抽一个，创建完成后才移除。即使目标失效或死亡也消耗本次抽取。
+-- fatiao 只要求 health 存在，另三项要求大于零。zdfs2 不附加 last_user。
+local function fire_at_random(player, q_idx, entities, position, count, projectile, allow_dead, last_user)
+    for i = 1, count do
+        if #entities == 0 then break end
+        local index = math.random(1, #entities)
+        local target = entities[index]
+        if target and target.valid and target.health and (allow_dead or target.health > 0) then
+            player.physical_surface.create_entity({
+                name = projectile,
+                position = position,
+                force = 'player',
+                source = player.character,
+                target = target,
+                speed = 1,
+                player = player,
+                last_user = last_user,
+                quality = QUALITY_NAMES[q_idx or 1]
+            })
         end
+        table.remove(entities, index)
     end
     return true
 end
 
-local function fkdda(player, q_idx)
-    local position = player.physical_position
-    local entities = EntityCache.find_entities_cached(player.physical_surface, {
-        position = position,
-        type = goal,
-        radius = 27,
-        force = game.forces.enemy
-    })
-
-    for i = 1, 3, 1 do
-        if #entities ~= 0 then
-            local index = math.random(1, #entities)
-            local target = entities[index]
-            if target and target.valid and target.health then
-                if target.health > 0 then
-                    local e = player.physical_surface.create_entity({
-                        name = 'rocket',
-                        position = position,
-                        force = 'player',
-                        source = player.character,
-                        target = target,
-                        speed = 1,
-                        player = player,
-                        last_user = player,
-                        quality = QUALITY_NAMES[q_idx or 1]
-
-                    })
-                end
-            end
-            table.remove(entities, index)
-        end
-    end
-    return true
+function Public.fatiao(player, q_idx)
+    local entities, position = nearby_targets(player, 24)
+    local strength = rpgtable.get('rpg_t')[player.index].strength
+    local count = math.floor(strength / 100)
+    if entities == 0 then return false end
+    return fire_at_random(player, q_idx, entities, position, math.min(20, math.max(1, count)), 'rocket', true, player)
 end
 
-
-local function fkddb(player, q_idx)
-    local position = player.physical_position
-    local entities = EntityCache.find_entities_cached(player.physical_surface, {
-        position = position,
-        type = goal,
-        radius = 27,
-        force = game.forces.enemy
-    })
-
-    for i = 1, 5, 1 do
-        if #entities ~= 0 then
-            local index = math.random(1, #entities)
-            local target = entities[index]
-            if target and target.valid and target.health then
-                if target.health > 0 then
-                    local e = player.physical_surface.create_entity({
-                        name = 'rocket',
-                        position = position,
-                        force = 'player',
-                        source = player.character,
-                        target = target,
-                        speed = 1,
-                        player = player,
-                        last_user = player,
-                        quality = QUALITY_NAMES[q_idx or 1]
-
-                    })
-                end
-            end
-            table.remove(entities, index)
-        end
-    end
-    return true
+function Public.fkdda(player, q_idx)
+    local entities, position = nearby_targets(player, 27)
+    return fire_at_random(player, q_idx, entities, position, 3, 'rocket', false, player)
 end
 
-local function keyan(player, q_idx)
+function Public.fkddb(player, q_idx)
+    local entities, position = nearby_targets(player, 27)
+    return fire_at_random(player, q_idx, entities, position, 5, 'rocket', false, player)
+end
+
+function Public.zdfs2(player, q_idx)
+    local entities, position = nearby_targets(player, 27)
+    return fire_at_random(player, q_idx, entities, position, 2, 'explosive-rocket', false)
+end
+
+function Public.keyan(player, q_idx)
     local pingzi = {
         ['automation-science-pack'] = 2,
         ['logistic-science-pack'] = 8,
@@ -2962,7 +2854,7 @@ end
 
 
  
-local function hmds(player, q_idx)
+function Public.hmds(player, q_idx)
     local t = {
         ['behemoth-biter'] = 128,
         ['behemoth-spitter'] = 128,
@@ -3041,7 +2933,7 @@ local function hmds(player, q_idx)
     return true
 end
 
-local function sglz(player, q_idx)
+function Public.sglz(player, q_idx)
     if not player.character or not player.character.valid then
         return false
     end
@@ -3063,7 +2955,7 @@ local function sglz(player, q_idx)
     return true
 end
 
-local function bpz(player, q_idx)
+function Public.bpz(player, q_idx)
     local this = TPT.get()
     local rpg_t = rpgtable.get('rpg_t')
     if not this.bpz_count[player.index] then
@@ -3073,7 +2965,7 @@ local function bpz(player, q_idx)
     if rpg_t[player.index].dexterity > rpg_t[player.index].strength then
         if rpg_t[player.index].dexterity > rpg_t[player.index].magicka then
             if rpg_t[player.index].dexterity > rpg_t[player.index].vitality then
-                local dex_gain = ({1, 1, 2, 2, 3})[q_idx or 1]
+                local dex_gain = small_count(q_idx or 1)
                 rpg_t[player.index].dexterity = rpg_t[player.index].dexterity + dex_gain
                 new_print(player, { 'tianfu.bpz_over' })
             end
@@ -3082,7 +2974,7 @@ local function bpz(player, q_idx)
     return true
 end
 
-local function boom_player(player, q_idx)
+function Public.boom_player(player, q_idx)
     local this = TPT.get()
     -- 初始化玩家的充能数据（使用this而不是global，参考yjjn函数模式）
     --检查冷却时间
@@ -3181,7 +3073,7 @@ local function boom_player(player, q_idx)
     return true
 end
 
-local function small_buss(player, q_idx)
+function Public.small_buss(player, q_idx)
     -- 获取玩家敏捷属性并计算保底收益加成：每100敏捷+10金币
     local rpg_t = rpgtable.get('rpg_t')
     local agility_bonus = math.floor(rpg_t[player.index].dexterity / 100)
@@ -3204,7 +3096,7 @@ local function small_buss(player, q_idx)
     return true
 end
 
-local function zrsc(player, q_idx)
+function Public.zrsc(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     local zrsc_gain = math.floor(3 * COEFF_LOW[q_idx] + 0.5)
     rpg_t[player.index].vitality = rpg_t[player.index].vitality + zrsc_gain
@@ -3212,8 +3104,8 @@ local function zrsc(player, q_idx)
     return true
 end
 
-local function zhs(player, q_idx)
-    local trigger_count = ({1, 1, 2, 2, 3})[q_idx or 1]
+function Public.zhs(player, q_idx)
+    local trigger_count = small_count(q_idx or 1)
     for _ = 1, trigger_count do
         tzbd(player)
     end
@@ -3221,7 +3113,7 @@ local function zhs(player, q_idx)
     return true
 end
 
-local function wolf(player, q_idx)
+function Public.wolf(player, q_idx)
     if not player.character or not player.character.valid then
         return false
     end
@@ -3238,7 +3130,7 @@ local function wolf(player, q_idx)
     return true
 end
 
-local function dutu(player, q_idx)
+function Public.dutu(player, q_idx)
     if player.character.get_item_count('coin') >= 1500 and math.random(1, 8) == 1 then
         player.remove_item {
             name = 'coin',
@@ -3262,7 +3154,7 @@ end
  
 -- wxs 修复目标类型名单：每次施法内容不变，提为模块级只读常量
 local player_build_types = { 'wall', 'ammo-turret', 'fluid-turret', 'electric-turret', 'electric-pole', 'gate' }
-local function wxs(player, q_idx)
+function Public.wxs(player, q_idx)
     local position = player.physical_position
     local entities = player.physical_surface.find_entities_filtered({
         type = player_build_types,
@@ -3285,7 +3177,7 @@ local function wxs(player, q_idx)
     return false
 end
 
-local function junhuo(player, q_idx)
+function Public.junhuo(player, q_idx)
     -- 基础子弹数量
     local base_bullets = 10
 
@@ -3312,7 +3204,7 @@ local function junhuo(player, q_idx)
     return true
 end
 
-local function genben(player, q_idx)
+function Public.genben(player, q_idx)
     insert_item_to_player(player, 'defender-capsule', 1, QUALITY_NAMES[q_idx])
 
     new_print(player, { 'tianfu.genben_over' })
@@ -3325,7 +3217,7 @@ local function fish(player, q_idx)
     -- 添加魔法值加成：每200魔法多给的鱼随品质(11223)缩放
     local rpg_t = rpgtable.get('rpg_t')
     local magic_bonus = math.floor(rpg_t[player.index].magicka / 200) + times
-    local count = base_count + magic_bonus * ({1, 1, 2, 2, 3})[q_idx]
+    local count = base_count + magic_bonus * small_count(q_idx)
     -- 最大鱼数为25
     if count >= 25 then
         count = 25
@@ -3335,7 +3227,7 @@ local function fish(player, q_idx)
     return true
 end
 
-local function lengdongyubaoxianshu(player, q_idx)
+function Public.lengdongyubaoxianshu(player, q_idx)
     local fish_count = player.get_item_count('raw-fish')
     if fish_count > 0 then
         player.remove_item({ name = 'raw-fish', count = fish_count })
@@ -3345,12 +3237,11 @@ local function lengdongyubaoxianshu(player, q_idx)
     return true
 end
 
-local function ailunisi(player, q_idx)
+function Public.ailunisi(player, q_idx)
     return true
 end
-Public.ailunisi = ailunisi
 
-local function haiguanfang(player, q_idx)
+function Public.haiguanfang(player, q_idx)
     local main_table = WPT.get()
     local player_index = player.index
     local car_entity = main_table.tank[player_index]
@@ -3459,9 +3350,8 @@ local function haiguanfang(player, q_idx)
     return true
 end
 
-Public.haiguanfang = haiguanfang
 
-local function emengyingrao(player, q_idx)
+function Public.emengyingrao(player, q_idx)
     
     if not player.character or not player.character.valid then
         return false
@@ -3509,9 +3399,8 @@ local function emengyingrao(player, q_idx)
     return true
 end
 
-Public.emengyingrao = emengyingrao
 
-local function falibiqu(player, q_idx)
+function Public.falibiqu(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     local player_position = player.physical_position
     local surface = player.physical_surface
@@ -3544,16 +3433,9 @@ local function falibiqu(player, q_idx)
     return true
 end
 
-Public.falibiqu = falibiqu
 
-local function zdfs(player, q_idx)
-    local position = player.physical_position
-    local entities = EntityCache.find_entities_cached(player.physical_surface, {
-        position = position,
-        type = goal,
-        radius = 27,
-        force = game.forces.enemy
-    })
+function Public.zdfs(player, q_idx)
+    local entities, position = nearby_targets(player, 27)
     if #entities ~= 0 then
         local e = player.physical_surface.create_entity({
             name = 'explosive-rocket',
@@ -3568,43 +3450,7 @@ local function zdfs(player, q_idx)
     return true
 end
 
-local function zdfs2(player, q_idx)
-    local position = player.physical_position
-    local entities = EntityCache.find_entities_cached(player.physical_surface, {
-        position = position,
-        type = goal,
-        radius = 27,
-        force = game.forces.enemy
-    })
-
-    for i = 1, 2, 1 do
-        if #entities ~= 0 then
-            local index = math.random(1, #entities)
-            local target = entities[index]
-            if target and target.valid and target.health then
-                if target.health > 0 then
-                    local e = player.physical_surface.create_entity({
-                        name = 'explosive-rocket',
-                        position = position,
-                        force = 'player',
-                        source = player.character,
-                        target = target,
-                        speed = 1,
-                        player = player,
-                        quality = QUALITY_NAMES[q_idx or 1]
-
-                    })
-                end
-            end
-            table.remove(entities, index)
-        end
-    end
-    return true
-end
-
-
-
-local function kejigongsi(player, q_idx)
+function Public.kejigongsi(player, q_idx)
     -- 获取已研发科技数量
     local main_table=WPT.get()
     local researched_count=main_table.science
@@ -3617,14 +3463,14 @@ local function kejigongsi(player, q_idx)
     return true
 end
 
-local function jingong(player, q_idx)
+function Public.jingong(player, q_idx)
     insert_item_to_player(player, 'destroyer-capsule', 1, QUALITY_NAMES[q_idx])
     new_print(player, { 'tianfu.jingong_over' })
 
     return true
 end
 
-local function hd(player, q_idx)
+function Public.hd(player, q_idx)
     local something = player.get_inventory(defines.inventory.character_guns)
     -- 检查inventory是否存在且有效
     if not something then
@@ -3661,7 +3507,7 @@ local function hd(player, q_idx)
     return true
 end
 
-local function fali(player, q_idx)
+function Public.fali(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     local player_position = player.physical_position
     local count = 0
@@ -3684,7 +3530,7 @@ local function fali(player, q_idx)
     return true
 end
 
-local function juqichengjian(player, q_idx)
+function Public.juqichengjian(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     local player_index = player.index
     local current_mana = rpg_t[player_index].mana or 0
@@ -3702,13 +3548,7 @@ local function juqichengjian(player, q_idx)
         })
         if #enemies > 0 then
             rpg_t[player_index].mana = current_mana - mana_cost
-            table.sort(enemies, function(a, b)
-                local dist_a = (a and a.valid) and
-                ((a.position.x - player.physical_position.x) ^ 2 + (a.position.y - player.physical_position.y) ^ 2) or math.huge
-                local dist_b = (b and b.valid) and
-                ((b.position.x - player.physical_position.x) ^ 2 + (b.position.y - player.physical_position.y) ^ 2) or math.huge
-                return dist_a < dist_b
-            end)
+            Effects.sort_nearest(enemies, player)
             local max_targets = math.min(#enemies, 5)
             for i = 1, max_targets do
                 local target = enemies[i]
@@ -3728,9 +3568,8 @@ local function juqichengjian(player, q_idx)
     return true
 end
 
-Public.juqichengjian = juqichengjian
 
-local function carxiu(player, q_idx)
+function Public.carxiu(player, q_idx)
     local position = player.physical_position
     local entities = player.physical_surface.find_entities_filtered {
         name = car_name,
@@ -3750,7 +3589,7 @@ local function carxiu(player, q_idx)
     return true
 end
 
-local function ftlt(player, q_idx)
+function Public.ftlt(player, q_idx)
     local all = 100
     local t = math.random(30, 45)
     -- 检查玩家已有物品数量
@@ -3768,7 +3607,7 @@ local function ftlt(player, q_idx)
     return true
 end
 
-local function tdlx(player, q_idx)
+function Public.tdlx(player, q_idx)
     local players = game.connected_players
     local count = #players
     local xp = #players * 5 * COEFF_LOW[q_idx]
@@ -3780,7 +3619,7 @@ local function tdlx(player, q_idx)
     return true
 end
 
-local function fangshou(player, q_idx)
+function Public.fangshou(player, q_idx)
     -- 获取玩家的敏捷属性
     local rpg_t = rpgtable.get('rpg_t')
     local agility = rpg_t[player.index].dexterity
@@ -3821,7 +3660,7 @@ local function fangshou(player, q_idx)
     return true
 end
 
-local function dianluban(player, q_idx)
+function Public.dianluban(player, q_idx)
     -- 获取玩家的敏捷属性
     local rpg_t = rpgtable.get('rpg_t')
     local agility = rpg_t[player.index].dexterity
@@ -3852,13 +3691,13 @@ local function dianluban(player, q_idx)
     return true
 end
 
-local function xueqiu(player, q_idx)
+function Public.xueqiu(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     rpg_t[player.index].xp = rpg_t[player.index].xp + math.floor(2 * COEFF_LOW[q_idx] + 0.5)
     return true
 end
 
-local function jiguang(player, q_idx)
+function Public.jiguang(player, q_idx)
     -- 基础获得1个激光炮塔
     local count = 1
     -- 获取玩家的敏捷属性
@@ -3878,7 +3717,7 @@ local function jiguang(player, q_idx)
     return true
 end
 
-local function wudi(player, q_idx)
+function Public.wudi(player, q_idx)
     if math.random(1, 7) ~= 1 then
         return true
     end
@@ -3888,7 +3727,7 @@ local function wudi(player, q_idx)
     return true
 end
 
-local function pailei(player, q_idx)
+function Public.pailei(player, q_idx)
     local entities = player.physical_surface.find_entities_filtered {
         position = player.physical_position,
         radius = 20,
@@ -3905,7 +3744,7 @@ local function pailei(player, q_idx)
     return true
 end
 
-local function sansan(player, q_idx)
+function Public.sansan(player, q_idx)
     -- 获取玩家的敏捷属性
     local rpg_t = rpgtable.get('rpg_t')
     local dexterity = rpg_t[player.index].dexterity or 0
@@ -3963,37 +3802,25 @@ local function sansan(player, q_idx)
     return true
 end
 
-local function mlst(player, q_idx)
-    local rpg_t = rpgtable.get('rpg_t')
-    local k = math.floor(rpg_t[player.index].magicka / 200) + 1
-    if k <= 1 then
-        k = 1
-    end
-    if k >= 5 then
-        k = 5
-    end
-    local mlst_gain = TianfuQuality.qround(k * COEFF_LOW[q_idx])
-    rpg_t[player.index].vitality = rpg_t[player.index].vitality + mlst_gain
-    new_print(player, { 'tianfu.mlst_over', mlst_gain })
+local function attribute_gain(player, q_idx, source, target, message)
+    local stats = rpgtable.get('rpg_t')[player.index]
+    local steps = math.floor(stats[source] / 200) + 1
+    if steps <= 1 then steps = 1 end
+    if steps >= 5 then steps = 5 end
+    local gain = TianfuQuality.qround(steps * COEFF_LOW[q_idx])
+    stats[target] = stats[target] + gain
+    new_print(player, {message, gain})
     return true
 end
 
-local function xxyd(player, q_idx)
-    local rpg_t = rpgtable.get('rpg_t')
-    local k = math.floor(rpg_t[player.index].vitality / 200) + 1
-    if k <= 1 then
-        k = 1
-    end
-    if k >= 5 then
-        k = 5
-    end
-    local xxyd_gain = TianfuQuality.qround(k * COEFF_LOW[q_idx])
-    rpg_t[player.index].magicka = rpg_t[player.index].magicka + xxyd_gain
-    new_print(player, { 'tianfu.xxyd_over', xxyd_gain })
-    return true
+function Public.mlst(player, q_idx)
+    return attribute_gain(player, q_idx, 'magicka', 'vitality', 'tianfu.mlst_over')
 end
 
-local function morefali(player, q_idx)
+function Public.xxyd(player, q_idx)
+    return attribute_gain(player, q_idx, 'vitality', 'magicka', 'tianfu.xxyd_over')
+end
+function Public.morefali(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     local coin = 0
     local huifu = math.floor(rpg_t[player.index].mana_max * 0.3 * COEFF_LOW[q_idx])
@@ -4008,13 +3835,13 @@ local function morefali(player, q_idx)
     new_print(player, { 'tianfu.morefali_over', coin })
 end
 
-local function rlfdz(player, q_idx)
+function Public.rlfdz(player, q_idx)
     --判断冷却时间是否到了
     insert_item_to_player(player, 'accumulator', 3, QUALITY_NAMES[q_idx])
     return true
 end
 
-local function yuer(player, q_idx)
+function Public.yuer(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     local position = player.physical_position
     --每有200点法力就额外给一条鱼
@@ -4049,7 +3876,7 @@ local function yuer(player, q_idx)
     return true
 end
 
-local function shen_fa(player, q_idx)
+function Public.shen_fa(player, q_idx)
   
     -- 基于玩家魔力计算伤害
     local rpg_t = rpgtable.get('rpg_t')
@@ -4146,7 +3973,7 @@ end
                         end
                    
                 end)
-local function diyu_rongyan(player, q_idx)
+function Public.diyu_rongyan(player, q_idx)
     local surface = player.physical_surface
     local position = player.physical_position
     local times = RPG_spee.spells.upgrade_spell(player, "huanxing_huoshan_penfa", true)
@@ -4199,7 +4026,7 @@ local function diyu_rongyan(player, q_idx)
     return true
 end
 
-local function lanhuangjiaonang(player, q_idx)
+function Public.lanhuangjiaonang(player, q_idx)
     --检查冷却时间
 
     -- 随机决定是减速胶囊还是剧毒胶囊
@@ -4223,7 +4050,7 @@ local function lanhuangjiaonang(player, q_idx)
     return true
 end
 
-local function zishenzhuanjia(player, q_idx)
+function Public.zishenzhuanjia(player, q_idx)
     if math.random(1, 100) > math.floor(10 * COEFF_REG[q_idx]) then return false end
     
     local surface = player.physical_surface
@@ -4342,7 +4169,7 @@ local function zishenzhuanjia(player, q_idx)
     return false
 end
 
-local function daodaoku(player, q_idx)
+function Public.daodaoku(player, q_idx)
     -- 检查冷却时间
 
     -- 获取玩家力量属性
@@ -4397,7 +4224,7 @@ end
 
 
 -- 霰弹合成触发函数
-local function xiandanhecheng(player, q_idx)
+function Public.xiandanhecheng(player, q_idx)
 
     -- 检查冷却时间
 
@@ -4437,7 +4264,7 @@ local function xiandanhecheng(player, q_idx)
     new_print(player, { 'tianfu.xiandanhecheng_over', craft_count })
     return true
 end
-local function hushenfu(player, q_idx)
+function Public.hushenfu(player, q_idx)
     local this = TPT.get()
     if not player.character or not player.character.valid then
         return true
@@ -4474,7 +4301,7 @@ local function hushenfu(player, q_idx)
 end
 
 -- 灼烧技能实现
-local function zhuoshao(player, q_idx)
+function Public.zhuoshao(player, q_idx)
      local huo_dun_level = RPG_spee.spells.upgrade_spell(player, "huo_dun", true)
     if not player.character or not player.character.valid then
         return false
@@ -4529,7 +4356,7 @@ local function zhuoshao(player, q_idx)
 end
 
 -- 贴身护卫技能实现
-local function tieshenhuwei(player, q_idx)
+function Public.tieshenhuwei(player, q_idx)
 
     local ammo_name = RPG_spee.spells.upgrade_spell(player, "wudi_turret", false)
     
@@ -4594,7 +4421,7 @@ local function tieshenhuwei(player, q_idx)
 end
 
 -- 水护符充能恢复技能实现
-local function shui_hu_fu(player, q_idx)
+function Public.shui_hu_fu(player, q_idx)
 
     local this = TPT.get()
     local times = RPG_spee.spells.upgrade_spell(player, "shui_long_dan", true)
@@ -4608,7 +4435,7 @@ local function shui_hu_fu(player, q_idx)
 
     -- 每30秒获得充能（品质越高充能越多），最多3层
     if this.shui_hu_fu_charge[player.index] < 3 then
-        local charge_gain = ({1, 1, 2, 2, 3})[q_idx or 1]
+        local charge_gain = small_count(q_idx or 1)
         this.shui_hu_fu_charge[player.index] = math.min(3, this.shui_hu_fu_charge[player.index] + charge_gain)
         
         -- 显示充能获得提示
@@ -4621,7 +4448,7 @@ end
 
 -- 水遁天赋：每10秒释放一次劣化版水龙弹
 -- 水遁天赋：每10秒释放一次劣化版水龙弹
-local function shui_dun(player, q_idx)
+function Public.shui_dun(player, q_idx)
     -- 1. 基础检查
     local times = RPG_spee.spells.upgrade_spell(player, "shui_long_dan", true)
     if not player.character or not player.character.valid then
@@ -4706,7 +4533,7 @@ local function shui_dun(player, q_idx)
 end
 
 -- 力大砖飞天赋实现
-local function lidazhuanfei(player, q_idx)
+function Public.lidazhuanfei(player, q_idx)
     
     
     local surface = player.physical_surface
@@ -4818,259 +4645,151 @@ local function lidazhuanfei(player, q_idx)
     return true
 end
 
-Public.lidazhuanfei = lidazhuanfei
--- 传说宝藏技能实现
-local function chuanqibaozang(player, q_idx)
-    
-    if not player.character or not player.character.valid then
-        return false
+-- 物品按名称直接查。候选顺序来自背包格，不遍历此配置，也不合并同名不同品质。
+local treasure_items = {
+    -- 【weapons表】枪械类武器
+    ['submachine-gun'] = {value = 50, rarity = 2},
+    ['shotgun'] = {value = 40, rarity = 2},
+    ['tank-machine-gun'] = {value = 600, rarity = 3},
+    ['combat-shotgun'] = {value = 400, rarity = 5},
+    ['rocket-launcher'] = {value = 500, rarity = 5},
+    ['land-mine'] = {value = 10, rarity = 4},
+    -- 【ammo表】弹药类
+    ['firearm-magazine'] = {value = 3, rarity = 1},
+    ['piercing-rounds-magazine'] = {value = 6, rarity = 4},
+    ['uranium-rounds-magazine'] = {value = 20, rarity = 8},
+    ['shotgun-shell'] = {value = 3, rarity = 1},
+    ['piercing-shotgun-shell'] = {value = 8, rarity = 5},
+    ['cannon-shell'] = {value = 8, rarity = 4},
+    ['explosive-cannon-shell'] = {value = 12, rarity = 5},
+    ['uranium-cannon-shell'] = {value = 16, rarity = 7},
+    ['explosive-uranium-cannon-shell'] = {value = 20, rarity = 8},
+    ['artillery-shell'] = {value = 64, rarity = 300},
+    ['rocket'] = {value = 45, rarity = 7},
+    ['explosive-rocket'] = {value = 50, rarity = 7},
+    ['atomic-bomb'] = {value = 15000, rarity = 10},
+    ['flamethrower-ammo'] = {value = 20, rarity = 6},
+    -- 【caspules表】投掷类和胶囊类
+    ['grenade'] = {value = 16, rarity = 2},
+    ['cluster-grenade'] = {value = 55, rarity = 5},
+    ['poison-capsule'] = {value = 28, rarity = 6},
+    ['slowdown-capsule'] = {value = 8, rarity = 1},
+    ['defender-capsule'] = {value = 10, rarity = 1},
+    ['distractor-capsule'] = {value = 30, rarity = 3},
+    ['destroyer-capsule'] = {value = 70, rarity = 5},
+    -- 【armor表】护甲类（战斗相关）
+    ['light-armor'] = {value = 25, rarity = 1},
+    ['heavy-armor'] = {value = 250, rarity = 4},
+    ['modular-armor'] = {value = 750, rarity = 5},
+    ['power-armor'] = {value = 5000, rarity = 6},
+    ['power-armor-mk2'] = {value = 35000, rarity = 10},
+    -- 【equipment表】装备模块（战斗相关）
+    ['solar-panel-equipment'] = {value = 240, rarity = 3},
+    ['fission-reactor-equipment'] = {value = 9000, rarity = 7},
+    ['energy-shield-equipment'] = {value = 400, rarity = 6},
+    ['energy-shield-mk2-equipment'] = {value = 4000, rarity = 8},
+    ['battery-equipment'] = {value = 160, rarity = 2},
+    ['battery-mk2-equipment'] = {value = 5000, rarity = 8},
+    ['personal-laser-defense-equipment'] = {value = 4000, rarity = 7},
+    ['discharge-defense-equipment'] = {value = 7000, rarity = 8},
+    ['belt-immunity-equipment'] = {value = 200, rarity = 1},
+    ['exoskeleton-equipment'] = {value = 1000, rarity = 3},
+    ['personal-roboport-equipment'] = {value = 1000, rarity = 3},
+    ['personal-roboport-mk2-equipment'] = {value = 5000, rarity = 8},
+    ['night-vision-equipment'] = {value = 250, rarity = 1},
+    -- 【defense表】防御建筑（战斗相关）
+    ['stone-wall'] = {value = 4, rarity = 1},
+    ['gate'] = {value = 8, rarity = 1},
+    ['gun-turret'] = {value = 64, rarity = 1},
+    ['laser-turret'] = {value = 1024, rarity = 6},
+    ['flamethrower-turret'] = {value = 10048, rarity = 6},
+    ['artillery-turret'] = {value = 15192, rarity = 8},
+    ['tesla-turret'] = {value = 30750, rarity = 8},
+    ['rocket-turret'] = {value = 10000, rarity = 8},
+}
+
+local quality_rank = {}
+for rank, name in ipairs(QUALITY_NAMES) do
+    quality_rank[name] = rank
+end
+
+local upgrades = {
+    {name = 'legendary', chance = 0.005, divisor = 4},
+    {name = 'epic', chance = 0.015, divisor = 2},
+    {name = 'rare', chance = 0.025},
+    {name = 'uncommon', chance = 0.05}
+}
+
+local function treasure_quality(magic, q_idx)
+    local bonus = math.min(magic / 600 / 100, 0.1)
+    local roll = math.random()
+    local threshold = 0
+    for _, upgrade in ipairs(upgrades) do
+        local chance = upgrade.chance + bonus
+        if upgrade.divisor then
+            chance = chance - bonus / upgrade.divisor
+        end
+        threshold = threshold + chance
+        if roll <= threshold then
+            if quality_rank[upgrade.name] < q_idx then break end
+            return upgrade.name
+        end
     end
+    return QUALITY_NAMES[q_idx]
+end
 
-      if not script.active_mods['quality'] then
-        return false
-      end
-    
-    -- 获取玩家的魔法和敏捷属性
-    local rpg_t = rpgtable.get('rpg_t')
-    local magic = rpg_t[player.index].magicka or 0
-    local dexterity = rpg_t[player.index].dexterity or 0
-
-    --限制魔法最大3000、敏捷最大1000
-    magic = math.min(magic, 3000)
-    dexterity = math.min(dexterity, 1000)
-    
-    -- 定义武器类物品列表（基于basic_markets.lua的6个表，保留value和rarity属性）
-    local weapon_items = {
-        -- 【weapons表】枪械类武器
-        {name = 'submachine-gun', value = 50, rarity = 2},
-        {name = 'shotgun', value = 40, rarity = 2},
-        {name = 'tank-machine-gun', value = 600, rarity = 3},
-        {name = 'combat-shotgun', value = 400, rarity = 5},
-        {name = 'rocket-launcher', value = 500, rarity = 5},
-        {name = 'land-mine', value = 10, rarity = 4},
-        
-        -- 【ammo表】弹药类
-        {name = 'firearm-magazine', value = 3, rarity = 1},
-        {name = 'piercing-rounds-magazine', value = 6, rarity = 4},
-        {name = 'uranium-rounds-magazine', value = 20, rarity = 8},
-        {name = 'shotgun-shell', value = 3, rarity = 1},
-        {name = 'piercing-shotgun-shell', value = 8, rarity = 5},
-        {name = 'cannon-shell', value = 8, rarity = 4},
-        {name = 'explosive-cannon-shell', value = 12, rarity = 5},
-        {name = 'uranium-cannon-shell', value = 16, rarity = 7},
-        {name = 'explosive-uranium-cannon-shell', value = 20, rarity = 8},
-        {name = 'artillery-shell', value = 64, rarity = 300},
-        {name = 'rocket', value = 45, rarity = 7},
-        {name = 'explosive-rocket', value = 50, rarity = 7},
-        {name = 'atomic-bomb', value = 15000, rarity = 10},
-        {name = 'flamethrower-ammo', value = 20, rarity = 6},
-        
-        -- 【caspules表】投掷类和胶囊类
-        {name = 'grenade', value = 16, rarity = 2},
-        {name = 'cluster-grenade', value = 55, rarity = 5},
-        {name = 'poison-capsule', value = 28, rarity = 6},
-        {name = 'slowdown-capsule', value = 8, rarity = 1},
-        {name = 'defender-capsule', value = 10, rarity = 1},
-        {name = 'distractor-capsule', value = 30, rarity = 3},
-        {name = 'destroyer-capsule', value = 70, rarity = 5},
-        
-        -- 【armor表】护甲类（战斗相关）
-        {name = 'light-armor', value = 25, rarity = 1},
-        {name = 'heavy-armor', value = 250, rarity = 4},
-        {name = 'modular-armor', value = 750, rarity = 5},
-        {name = 'power-armor', value = 5000, rarity = 6},
-        {name = 'power-armor-mk2', value = 35000, rarity = 10},
-        
-        -- 【equipment表】装备模块（战斗相关）
-        {name = 'solar-panel-equipment', value = 240, rarity = 3},
-        {name = 'fission-reactor-equipment', value = 9000, rarity = 7},
-        {name = 'energy-shield-equipment', value = 400, rarity = 6},
-        {name = 'energy-shield-mk2-equipment', value = 4000, rarity = 8},
-        {name = 'battery-equipment', value = 160, rarity = 2},
-        {name = 'battery-mk2-equipment', value = 5000, rarity = 8},
-        {name = 'personal-laser-defense-equipment', value = 4000, rarity = 7},
-        {name = 'discharge-defense-equipment', value = 7000, rarity = 8},
-        {name = 'belt-immunity-equipment', value = 200, rarity = 1},
-        {name = 'exoskeleton-equipment', value = 1000, rarity = 3},
-        {name = 'personal-roboport-equipment', value = 1000, rarity = 3},
-        {name = 'personal-roboport-mk2-equipment', value = 5000, rarity = 8},
-        {name = 'night-vision-equipment', value = 250, rarity = 1},
-        
-        -- 【defense表】防御建筑（战斗相关）
-        {name = 'stone-wall', value = 4, rarity = 1},
-        {name = 'gate', value = 8, rarity = 1},
-        {name = 'gun-turret', value = 64, rarity = 1},
-        {name = 'laser-turret', value = 1024, rarity = 6},
-        {name = 'flamethrower-turret', value = 10048, rarity = 6},
-        {name = 'artillery-turret', value = 15192, rarity = 8},
-        {name = 'tesla-turret', value = 30750, rarity = 8},
-        {name = 'rocket-turret', value = 10000, rarity = 8},
-    }
-    
-    -- 获取玩家背包中的所有物品
+function Public.chuanqibaozang(player, q_idx)
+    if not player.character or not player.character.valid then return false end
+    if not script.active_mods['quality'] then return false end
+    local stats = rpgtable.get('rpg_t')[player.index]
+    local magic = math.min(stats.magicka or 0, 3000)
+    local dexterity = math.min(stats.dexterity or 0, 1000)
     local main_inventory = player.get_inventory(defines.inventory.character_main)
-    if not main_inventory then
-    
-        return false
-    end
-    
-    local can_do=math.floor(dexterity/100)
-    if can_do <=0 then 
-        can_do=1
-    end
-    
-    -- 查找背包中的武器类物品（同名物品只选择一个）
-    local weapon_stacks = {}
-    local found_weapon_names = {} -- 用于记录已经找到的武器名称
-    
+    if not main_inventory then return false end
+
+    local limit = math.max(1, math.floor(dexterity / 100))
+    local candidates, seen = {}, {}
     for i = 1, #main_inventory do
         local stack = main_inventory[i]
         if stack.valid_for_read then
-            -- 检查是否为武器类物品
-            for _, weapon_item in ipairs(weapon_items) do
-                if weapon_item.rarity <= can_do then
-                    if stack.name == weapon_item.name then
-                        -- 检查这个武器名称是否已经被记录
-                        if not found_weapon_names[stack.name] then
-                            -- 如果没有记录过，加入列表并标记为已找到
-                            table.insert(weapon_stacks, {index = i, stack = stack, item_info = weapon_item})
-                            found_weapon_names[stack.name] = true
-                            break
-                        end
-                        -- 如果已经记录过同名武器，跳过这个物品
-                    end
-                end
+            local name = stack.name
+            local item = treasure_items[name]
+            if item and item.rarity <= limit and not seen[name] then
+                candidates[#candidates + 1] = stack
+                seen[name] = true
             end
         end
     end
-    
-    -- 如果没有找到武器类物品，返回false
-    if #weapon_stacks == 0 then
-   
-        return false
+    if #candidates == 0 then return false end
+
+    local selected = candidates[math.random(1, #candidates)]
+    local item_name, item_count = selected.name, selected.count
+    local item_info = treasure_items[item_name]
+    local current_quality = selected.quality and selected.quality.name or 'normal'
+    local upgraded_quality = treasure_quality(magic, q_idx)
+    local target_rank, current_rank = quality_rank[upgraded_quality], quality_rank[current_quality]
+    if target_rank <= current_rank then return false end
+
+    local count = math.floor(magic * dexterity / item_info.value / target_rank * current_rank)
+    if count == 0 then count = 1 end
+    count = math.min(count, item_count)
+    if count < 1 then return false end
+
+    -- 沿用原扣除及回填规则。传给 remove 的只有名称和数量。
+    local removed = main_inventory.remove({name = item_name, count = count})
+    if removed < count then count = removed end
+    if count <= 0 then return false end
+    local inserted = main_inventory.insert({name = item_name, count = count, quality = upgraded_quality})
+    if inserted > 0 then
+        new_print(player, {'tianfu.chuanqibaozang_success', count, upgraded_quality, item_name})
+        return true
     end
-    
-    -- 随机选择一个武器物品
-    local selected = weapon_stacks[math.random(1, #weapon_stacks)]
-    local item_name = selected.stack.name
-    local item_count = selected.stack.count
-    local item_info = selected.item_info  -- 保留物品的value和rarity信息
-    local current_quality = "normal"
-    if selected.stack.quality and selected.stack.quality.name then
-        current_quality = selected.stack.quality.name
-    end
-    
-    -- 计算品质提升概率（与魔法属性挂钩）
-    -- 基础概率：魔法属性每300点增加1%成功率
-    local base_chance = math.min(magic / 600/100, 0.1)  -- 最高50%成功率
-   
-    local quality_upgrades = { 
-        { name = "legendary", chance = 0.005 }, -- 1% 
-        { name = "epic",      chance = 0.015 }, -- 3% 
-        { name = "rare",      chance = 0.025 }, -- 5% 
-        { name = "uncommon",  chance = 0.05 }  -- 10% 
-    } 
-    
-    local base_chance = base_chance or 0 
-    
-    local upgraded_quality = nil -- 默认为 nil (即 Normal) 
-    local random_roll = math.random() 
-    local current_threshold = 0 -- 当前累加的阈值 
-    
-    -- 遍历配置表进行判断 
-    for _, item in ipairs(quality_upgrades) do 
-        -- 计算当前这一项的实际概率 
-        local actual_chance = item.chance + base_chance 
-        if item.chance ==0.005 then 
-actual_chance=actual_chance-base_chance/4
-        end
-              if item.chance ==0.015 then 
-actual_chance=actual_chance-base_chance/2
-        end
-        -- 累加阈值 
-        current_threshold = current_threshold + actual_chance 
-        
-        -- 判断随机数是否落在当前范围内 
-        if random_roll <= current_threshold then 
-            upgraded_quality = item.name 
-            break -- 一旦命中，立即停止循环 
-        end 
-    end 
-
-    --品质价值倍数：普通品质+100，稀有品质+200，史诗品质+300，传说品质+400
-    local quality_multipliers = {
-        normal = 1,
-        uncommon = 2,
-        rare = 3,
-        epic = 4,
-        legendary = 5
-    }
-
-
-    
-
-    -- 新规则：天赋品质决定最低产出品质
-    -- q_idx 为天赋自身品质等级（1=normal ~ 5=legendary），与 quality_multipliers 的值一一对应
-    local quality_names_by_idx = {"normal", "uncommon", "rare", "epic", "legendary"}
-    local tianfu_quality = quality_names_by_idx[q_idx]
-
-    -- 如果随机到的品质低于天赋品质（或未随机到任何品质），则以天赋品质为最低产出品质
-    if not upgraded_quality or quality_multipliers[upgraded_quality] < q_idx then
-        upgraded_quality = tianfu_quality
-    end
-
-    -- 如果最终产出品质不高于物品当前品质，则无提升，返回
-    if quality_multipliers[upgraded_quality] <= quality_multipliers[current_quality] then
-        return false
-    end
-    
-    --逻辑：1.计算提升总价值 =玩家魔力*敏捷
-    local total_upgrade_value = magic * dexterity
-
-    
-    --2.计算转化的物品数=计算提升总价值/物品价值/品质价值倍数/当前物品品质倍数
-    local target_quality_multiplier = quality_multipliers[upgraded_quality]
-    local current_quality_multiplier = quality_multipliers[current_quality]
-    local convert_count = math.floor(total_upgrade_value / item_info.value / target_quality_multiplier * current_quality_multiplier)
-    
-    if convert_count == 0 then
-        convert_count=1
-    end
-    -- 确保转化的物品数不超过背包中的实际数量
-    convert_count = math.min(convert_count, item_count)
-    
-    -- 如果转化的物品数小于1，返回失败
-    if convert_count < 1 then
-        return false
-    end
-
-    --3.移除玩家对应背包数量的物品，插入等量高品质的物品。
-    -- 移除原物品
-    local removed = main_inventory.remove({name = item_name, count = convert_count})
-    if removed < convert_count then
-        -- 如果移除失败，尝试移除实际能移除的数量
-        convert_count = removed
-    end
-    
-    if convert_count > 0 then
-        -- 插入高品质物品
-        local inserted = main_inventory.insert({name = item_name, count = convert_count, quality = upgraded_quality})
-        
-        if inserted > 0 then
-            new_print(player, {'tianfu.chuanqibaozang_success', convert_count, upgraded_quality, item_name})
-            return true
-        else
-            -- 如果插入失败，返还原来的物品
-            main_inventory.insert({name = item_name, count = convert_count})
-            new_print(player, {'tianfu.chuanqibaozang_inventory_full'})
-            return false
-        end
-    end
-
+    main_inventory.insert({name = item_name, count = count})
+    new_print(player, {'tianfu.chuanqibaozang_inventory_full'})
     return false
 end
 
-local function xuyiyiquan(player, q_idx)
+function Public.xuyiyiquan(player, q_idx)
     
     local rpg_t = rpgtable.get('rpg_t')
     local player_index = player.index
@@ -5151,7 +4870,7 @@ local function xuyiyiquan(player, q_idx)
     return true
 end
 
-local function guajichengsheng(player, q_idx)
+function Public.guajichengsheng(player, q_idx)
     local this = WPT.get()
     local index = player.index
     -- 技能内部另行检测未移动时长，周期派发的 AFK 门槛仍由天赋时钟判断。
@@ -5187,7 +4906,7 @@ local function guajichengsheng(player, q_idx)
     new_print(player, { 'tianfu.guajichengsheng_over', coin })
 end
 
-local function yuediaoyuerou(player, q_idx)
+function Public.yuediaoyuerou(player, q_idx)
     local this = WPT.get()
     local index = player.index
     if not this.yuediao then this.yuediao = {} end
@@ -5208,7 +4927,7 @@ local function yuediaoyuerou(player, q_idx)
     return true
 end
 
-local function linghang(player, q_idx)
+function Public.linghang(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     local my_level = rpg_t[player.index].level or 0
     if my_level <= 0 then
@@ -5268,7 +4987,7 @@ local DUODUO_ENEMY_POOL = {
 }
 local DUODUO_SPAWN_CAP = 30  -- 每轮生成实体硬上限（单轮安全闸，由 200 下调至 30）
 
-local function duoduoyishan(player, q_idx)
+function Public.duoduoyishan(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     local level = rpg_t[player.index].level or 1
     if level <= 0 then
@@ -5309,7 +5028,7 @@ end
 local FISH_SHOP_PRICE = 4
 local FISH_BASE_THRESHOLD = 1000 -- 卖鱼阈值 = 1000
 
-local function zidongfanmai(player, q_idx)
+function Public.zidongfanmai(player, q_idx)
     local threshold = FISH_BASE_THRESHOLD
     -- 背包鱼数量
     local fish_count = player.get_item_count('raw-fish')
@@ -5326,14 +5045,14 @@ local function zidongfanmai(player, q_idx)
     new_print(player, { 'tianfu.zidongfanmai_over', excess, coins })
 end
 
-local function huoliyu(player, q_idx)
+function Public.huoliyu(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     local magicka = rpg_t[player.index].magicka or 0
     -- 触发次数 = 1 + 每450魔力一次，封顶20
     local triggers = 1 + math.floor(magicka / 450)
     if triggers > 20 then triggers = 20 end
     -- 每消耗85条鱼 +__2__ 活力（品质作用于属性点，arr 模式 {1,1,2,2,3}）
-    local vit_each = ({1, 1, 2, 2, 3})[q_idx or 1]
+    local vit_each = small_count(q_idx or 1)
     local gained = 0
     for i = 1, triggers do
         local fish_count = player.get_item_count('raw-fish')
@@ -5352,120 +5071,16 @@ end
 
 
 -- 公共接口
--- 转出口：tianfu.lua 每 tick 轮询此表实现持续型天赋（键＝技能 id，值＝实现函数）。
+-- 对外保留原周期元数据和遍历顺序。运行时按技能名从 Public 取实现。
 Public.time_skills = time_skills
 
--- 导出所有技能函数（仅声明，具体实现在tianfu.lua中）
-Public.dianjiqiang = dianjiqiang
-Public.wanlaotianlei = wanlaotianlei
-Public.chongfengxianzhen = chongfengxianzhen
-Public.zhidanbing = zhidanbing
-Public.yanfayanjiuzhongxin = yanfayanjiuzhongxin
-Public.mlzq = mlzq
-Public.bujiwu = bujiwu
-Public.mzqz = mzqz
-Public.yjjn = yjjn
-Public.leitingwanjun = leitingwanjun
-Public.gcd = gcd
-Public.cjs = cjs
-Public.wjjt = wjjt
-Public.kls = kls
-Public.whea = whea
-Public.kytd = kytd
-Public.zhrm = zhrm
-Public.scmcc = scmcc
-Public.mbz = mbz
-Public.tls = tls
-Public.zsfs = zsfs
-Public.djrc = djrc
-Public.pulu = pulu
-Public.dafs = dafs
-Public.ljss = ljss
+-- mfxt 沿用历史别名，njbomb 由黏土炸弹模块实现。
 Public.mfxt = mfxd
-Public.ylsgd = ylsgd
-Public.jiansheche = jiansheche
-Public.fuzhushou = fuzhushou
-Public.zidongfanmai = zidongfanmai
-Public.huoliyu = huoliyu
 Public.njbomb = ClayBomb.njbomb
-Public.tann = tann
-Public.rsrl = rsrl
-Public.xly = xly
-Public.tzzj = tzzj
-Public.hhc = hhc
-Public.jgq = jgq
-Public.xj = xj
-Public.smlw = smlw
-Public.jndd = jndd
-Public.ycj = ycj
-Public.qns = qns
-Public.dl = dl
-Public.jxhx = jxhx
-Public.wlfs = wlfs
-Public.xxzb = xxzb
-Public.juemuren = juemuren
-Public.lg = lg
-Public.xxg = xxg
-Public.dgwd = dgwd
-Public.honzha = honzha
-Public.chifu = chifu
-Public.touqian = touqian
-Public.fatiao = fatiao
-Public.fkdda = fkdda
-Public.fkddb = fkddb
-Public.keyan = keyan
-Public.hmds = hmds
-Public.sglz = sglz
-Public.bpz = bpz
-Public.boom_player = boom_player
-Public.small_buss = small_buss
-Public.zrsc = zrsc
-Public.zhs = zhs
-Public.wolf = wolf
-Public.dutu = dutu
-Public.wxs = wxs
-Public.junhuo = junhuo
-Public.genben = genben
 Public.fish = fish
-Public.zdfs = zdfs
-Public.zdfs2 = zdfs2
-Public.jingong = jingong
-Public.kejigongsi = kejigongsi
-Public.hd = hd
-Public.fali = fali
-Public.carxiu = carxiu
-Public.ftlt = ftlt
-Public.tdlx = tdlx
-Public.fangshou = fangshou
-Public.dianluban = dianluban
-Public.xueqiu = xueqiu
-Public.jiguang = jiguang
-Public.wudi = wudi
-Public.pailei = pailei
-Public.sansan = sansan
-Public.mlst = mlst
-Public.xxyd = xxyd
-Public.morefali = morefali
-Public.rlfdz = rlfdz
-Public.yuer = yuer
-Public.shen_fa = shen_fa
-Public.lengdongyubaoxianshu = lengdongyubaoxianshu
-Public.diyu_rongyan = diyu_rongyan
-Public.lanhuangjiaonang = lanhuangjiaonang
-Public.zishenzhuanjia = zishenzhuanjia
-Public.daodaoku = daodaoku
-Public.xiandanhecheng = xiandanhecheng
-Public.hushenfu = hushenfu
-Public.zhuoshao = zhuoshao
-Public.tieshenhuwei = tieshenhuwei
-Public.shui_hu_fu = shui_hu_fu
-Public.shui_dun = shui_dun
-Public.chuanqibaozang = chuanqibaozang
-Public.tesla_battery = tesla_battery
-Public.xuyiyiquan = xuyiyiquan
 
 -- 工业城市天赋：每分钟吸收周围污染转化为金币
-local function gycs(player, q_idx)
+function Public.gycs(player, q_idx)
         local rpg_t = rpgtable.get('rpg_t')
         -- 获取玩家坦克位置和表面
         local position = player.physical_position
@@ -5524,13 +5139,12 @@ local function gycs(player, q_idx)
     return true
 end
 
-Public.gycs = gycs
 
 -- 检查属性是否是4个属性中最高的
 local is_highest_attribute = functions.is_highest_attribute
 
 -- 电磁干扰天赋：敏捷大于1200且为4个属性中最高时，每秒消耗装甲电池电量对附近虫子造成激光伤害
-local function dcrg(player, q_idx)
+function Public.dcrg(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     -- 检查敏捷是否大于1200且为4个属性中最高
     local dexterity = rpg_t[player.index].dexterity or 0
@@ -5631,8 +5245,6 @@ local function dcrg(player, q_idx)
     return true
 end
 
-Public.dcrg = dcrg
-Public.danmu_gongji = danmu_gongji
 -- 核弹支援天赋：活力大于1200时，血量低于50%召唤2个核弹轰炸
 
 -- 工程车天赋：每10秒依次获得1个物品
@@ -5643,7 +5255,7 @@ local item_sequence = {
     'oil-refinery', 'chemical-plant', 'storage-chest', 'roboport',
     'construction-robot', 'logistic-robot', 'requester-chest', 'passive-provider-chest'
 }
-local function gongchengche(player, q_idx)
+function Public.gongchengche(player, q_idx)
 
     local this=WPT.get()
     local car = get_player_car_entity(player)
@@ -5687,10 +5299,9 @@ local function gongchengche(player, q_idx)
     return true
 end
 
-Public.gongchengche = gongchengche
 
 -- 冶炼车天赋：每10秒基于附近矿物类型获得对应冶炼成品
-local function yelianche(player, q_idx)
+function Public.yelianche(player, q_idx)
     local car = get_player_car_entity(player)
     if not car or not car.valid then
         return true
@@ -5748,10 +5359,9 @@ local function yelianche(player, q_idx)
     return true
 end
 
-Public.yelianche = yelianche
 
 -- 未来战士天赋：每90秒获得1个特斯拉子弹，如果没有装备特斯拉枪则改为获得特斯拉枪
-local function weilai(player, q_idx)
+function Public.weilai(player, q_idx)
     -- 检查冷却时间
    
 
@@ -5796,9 +5406,8 @@ local function weilai(player, q_idx)
     return true
 end
 
-Public.weilai = weilai
 
-local function jidiche(player, q_idx)
+function Public.jidiche(player, q_idx)
     local this = WPT.get()
     local car = get_player_car_entity(player)
   
@@ -5898,11 +5507,10 @@ local function jidiche(player, q_idx)
     -- 更新全局池子
     this.build_buffer[player.index] = buffer
 end
-Public.jidiche = jidiche
 
 -- 先驱者天赋：每20分钟提升1%激光、子弹、重炮、火焰、电击伤害
 -- 疾风步天赋：移速提高10%，每有100点法力值移速提高10%，最大50%
-local function jifengbu(player, q_idx)
+function Public.jifengbu(player, q_idx)
     do
         if player.force.name ~= 'player' then
             return false
@@ -5937,10 +5545,9 @@ local function jifengbu(player, q_idx)
     return false
 end
 
-Public.jifengbu = jifengbu
 
 -- 乐队鼓手天赋：每10秒提升附近玩家的移动速度
-local function yuedui_gushou(player, q_idx)
+function Public.yuedui_gushou(player, q_idx)
     do
         local surface = player.physical_surface
         local character = player.character
@@ -5970,169 +5577,121 @@ local function yuedui_gushou(player, q_idx)
     return false
 end
 
-Public.yuedui_gushou = yuedui_gushou
 
--- 背包整理天赋：自动整理背包和车辆之间的物品
--- 背包整理天赋：自动整理背包和车辆之间的物品
--- 背包整理 talent：自动整理背包和车辆物品
-local function beibaozhengli(player, q_idx)
+-- 背包整理读取两份快照。车内先处理，因此当前车内条目就是首次匹配，
+-- 后续背包独有的条目在车内必为零。背包可扣量取首条，持有量取末条再加手持。
+local excluded_items = {
+    ['raw-fish'] = true, ['coin'] = true, ['modular-armor'] = true,
+    ['power-armor'] = true, ['power-armor-mk2'] = true, ['mech-armor'] = true,
+}
 
-    local blacklist_items = {
-        ['raw-fish'] = true, ['coin'] = true, ['modular-armor'] = true,
-        ['power-armor'] = true, ['power-armor-mk2'] = true, ['mech-armor'] = true,
-    }
+local science_packs = {
+    ['automation-science-pack'] = true, ['logistic-science-pack'] = true,
+    ['military-science-pack'] = true, ['chemical-science-pack'] = true,
+    ['production-science-pack'] = true, ['utility-science-pack'] = true,
+    ['space-science-pack'] = true,
+}
 
-    local science_packs = {
-        ['automation-science-pack'] = true, ['logistic-science-pack'] = true,
-        ['military-science-pack'] = true, ['chemical-science-pack'] = true,
-        ['production-science-pack'] = true, ['utility-science-pack'] = true,
-        ['space-science-pack'] = true,
-    }
+local function inventory_index(contents, player)
+    local index = {}
+    for _, entry in pairs(contents) do
+        local name, quality = entry.name, entry.quality or 'normal'
+        local by_quality = index[name]
+        if not by_quality then
+            by_quality = {}
+            index[name] = by_quality
+        end
+        local stock = by_quality[quality]
+        if stock then
+            stock.total = entry.count
+        else
+            by_quality[quality] = {available = entry.count, total = entry.count}
+        end
+    end
+    local cursor = player.cursor_stack
+    if cursor and cursor.valid_for_read then
+        local name, quality = cursor.name, cursor.quality.name
+        index[name] = index[name] or {}
+        local stock = index[name][quality] or {available = 0, total = 0}
+        stock.total = stock.total + cursor.count
+        index[name][quality] = stock
+    end
+    return index
+end
 
+local function transfer_stack(source, target, name, quality, count)
+    if count > 0 then
+        local spec = {name = name, count = count, quality = quality}
+        if target.can_insert(spec) then
+            local removed = source.remove(spec)
+            if removed > 0 then
+                return target.insert({name = name, count = removed, quality = quality})
+            end
+        end
+    end
+    return 0
+end
+
+function Public.beibaozhengli(player, q_idx)
     local tank = get_player_car_entity(player)
-
-    
     if not tank or not tank.valid then return false end
-    
     if player.physical_surface ~= tank.surface then return false end
 
     local main_inv = player.get_inventory(defines.inventory.character_main)
     local tank_inv = tank.get_inventory(defines.inventory.car_trunk)
     if not main_inv or not tank_inv then return false end
+    local backpack = main_inv.get_contents()
+    local trunk = tank_inv.get_contents()
 
-    -- 1. 数据预处理：一次性获取所有库存内容（减少API调用）
-    local p_contents = main_inv.get_contents()
-    local t_contents = tank_inv.get_contents()
-    local items_transferred = 0
-
-    -- 计算背包可用容量比例：空闲槽位 / 总槽位
-    local inv_total = #main_inv
-    local inv_free = 0
-    for i = 1, inv_total do
-        if not main_inv[i].valid_for_read then inv_free = inv_free + 1 end
+    local slots, free = #main_inv, 0
+    for i = 1, slots do
+        if not main_inv[i].valid_for_read then free = free + 1 end
     end
-    local inv_free_ratio = inv_total > 0 and (inv_free / inv_total) or 0
-
-    -- 2. 统计玩家持有的总量（背包 + 手持）
-    -- 结构：counts[name][quality] = count
-    local player_total = {}
-    for _, entry in pairs(p_contents) do
-        local q = entry.quality or "normal"
-        player_total[entry.name] = player_total[entry.name] or {}
-        player_total[entry.name][q] = entry.count
-    end
-
-    -- 处理手持物品（不作为扣除源，但计入总量）
-    local cursor = player.cursor_stack
-    local cursor_info = nil
-    if cursor and cursor.valid_for_read then
-        local c_name, c_qual = cursor.name, cursor.quality.name
-        player_total[c_name] = player_total[c_name] or {}
-        player_total[c_name][c_qual] = (player_total[c_name][c_qual] or 0) + cursor.count
-        cursor_info = {name = c_name, quality = c_qual}
-    end
-
-    -- 3. 合并处理：遍历坦克里的物品 + 玩家原本有的物品
-    -- 我们只需要遍历坦克和背包的并集
+    local low_space = slots == 0 or free / slots < 0.1
+    local held = inventory_index(backpack, player)
     local processed = {}
+    local transferred = 0
 
-    -- 内部函数：处理核心逻辑
-    local function process_item(name, quality, q_idx)
-        local key = name .. "_" .. quality
-        if processed[key] or blacklist_items[name] then return end
+    local function process(entry, in_tank)
+        local name, quality = entry.name, entry.quality or 'normal'
+        local key = name .. '_' .. quality
+        if processed[key] or excluded_items[name] then return end
         processed[key] = true
-
         local proto = prototypes.item[name]
         if not proto then return end
 
-        -- 科技瓶：背包里的全部传送到车内，不从车内补充回背包
+        local stock = held[name] and held[name][quality]
+        local available = stock and stock.available or 0
         if science_packs[name] then
-            local in_inv = 0
-            for _, v in pairs(p_contents) do
-                if v.name == name and (v.quality or "normal") == quality then
-                    in_inv = v.count; break
-                end
-            end
-            if in_inv > 0 then
-                local spec = {name = name, count = in_inv, quality = quality}
-                if tank_inv.can_insert(spec) then
-                    local removed = main_inv.remove(spec)
-                    if removed > 0 then
-                        items_transferred = items_transferred + tank_inv.insert({name = name, count = removed, quality = quality})
-                    end
-                end
-            end
+            transferred = transferred + transfer_stack(main_inv, tank_inv, name, quality, available)
             return
         end
-
-        local target_count = proto.stack_size * 2
-        local current_owned = (player_total[name] and player_total[name][quality]) or 0
-        
-        -- 这里的逻辑：只要坦克有，或者玩家有，都会进入这个逻辑
-        if current_owned > target_count and inv_free_ratio < 0.1 then
-            -- 情况 A: 玩家拿多了，往车里放
-            local to_move = current_owned - target_count
-            local in_inv = 0
-            for _, v in pairs(p_contents) do 
-                if v.name == name and (v.quality or "normal") == quality then 
-                    in_inv = v.count; break 
-                end 
-            end
-            to_move = math.min(to_move, in_inv)
-
-            if to_move > 0 then
-                local spec = {name = name, count = to_move, quality = quality}
-                if tank_inv.can_insert(spec) then
-                    local removed = main_inv.remove(spec)
-                    if removed > 0 then
-                        items_transferred = items_transferred + tank_inv.insert({name = name, count = removed, quality = quality})
-                    end
-                end
-            end
-
-        elseif current_owned < target_count then
-            -- 情况 B: 玩家少了，从车里补 (即使玩家现在是0，只要车里有，也会补)
-            local needed = target_count - current_owned
-            -- 检查车里有多少
-            local in_tank = 0
-            for _, v in pairs(t_contents) do 
-                if v.name == name and (v.quality or "normal") == quality then 
-                    in_tank = v.count; break 
-                end 
-            end
-
-            local to_take = math.min(needed, in_tank)
-            if to_take > 0 then
-                local spec = {name = name, count = to_take, quality = quality}
-                if main_inv.can_insert(spec) then
-                    local removed = tank_inv.remove(spec)
-                    if removed > 0 then
-                        items_transferred = items_transferred + main_inv.insert({name = name, count = removed, quality = quality})
-                    end
-                end
-            end
+        local target = proto.stack_size * 2
+        local total = stock and stock.total or 0
+        if total > target and low_space then
+            local count = math.min(total - target, available)
+            transferred = transferred + transfer_stack(main_inv, tank_inv, name, quality, count)
+        elseif total < target then
+            local count = math.min(target - total, in_tank)
+            transferred = transferred + transfer_stack(tank_inv, main_inv, name, quality, count)
         end
     end
 
-    -- 先处理坦克里的物品（满足“车里有就补”的需求）
-    for _, entry in pairs(t_contents) do
-        process_item(entry.name, entry.quality or "normal")
+    for _, entry in pairs(trunk) do
+        process(entry, entry.count)
     end
-    -- 再处理玩家背包里的物品（处理“玩家多了要放回”的需求）
-    for _, entry in pairs(p_contents) do
-        process_item(entry.name, entry.quality or "normal")
+    for _, entry in pairs(backpack) do
+        process(entry, 0)
     end
-
-    if items_transferred > 0 then
-        new_print(player, {'tianfu.beibaozhengli_over', items_transferred})
+    if transferred > 0 then
+        new_print(player, {'tianfu.beibaozhengli_over', transferred})
     end
     return true
 end
 
-Public.beibaozhengli = beibaozhengli
 
 -- 附魔天赋：每30秒召唤一只附魔虫子
-local function fumo(player, q_idx)
+function Public.fumo(player, q_idx)
 
     -- 检查玩家是否有效且有角色
     if not player or not player.valid or not player.character or not player.character.valid then
@@ -6269,9 +5828,8 @@ local function fumo(player, q_idx)
     return false
 end
 
-Public.fumo = fumo
 
-local function xunshoushi(player, q_idx)
+function Public.xunshoushi(player, q_idx)
 
     local surface = player.physical_surface
     local position = player.physical_position
@@ -6299,7 +5857,7 @@ local function xunshoushi(player, q_idx)
         return true
     end
 
-    local class_count = ({1, 1, 2, 2, 3})[q_idx or 1]
+    local class_count = small_count(q_idx or 1)
     local used = {}
     for _ = 1, math.min(class_count, #available_bugs) do
         local idx = math.random(1, #available_bugs)
@@ -6323,10 +5881,9 @@ local function xunshoushi(player, q_idx)
     return true
 end
 
-Public.xunshoushi = xunshoushi
 
 -- 天照：每三秒随机点燃1个敌人，直到敌人死亡
-local function tianzhao(player, q_idx)
+function Public.tianzhao(player, q_idx)
 
     if not player or not player.valid or not player.character or not player.character.valid then
         return false
@@ -6369,10 +5926,9 @@ local function tianzhao(player, q_idx)
     return true
 end
 
-Public.tianzhao = tianzhao
 
 -- 超时空商店：每20分钟刷新商店物品，玩家可以以2折价格购买1件物品
-local function chaoshikongshangdian(player, q_idx)
+function Public.chaoshikongshangdian(player, q_idx)
 
     local this = TPT.get()
     local index = player.index
@@ -6437,24 +5993,18 @@ local function chaoshikongshangdian(player, q_idx)
     return true
 end
 
-Public.chaoshikongshangdian = chaoshikongshangdian
 
 Public.get_total_crafting_time = get_total_crafting_time
 
 Public.insert_item_to_player = insert_item_to_player
 
-local function qiche_ren(player, q_idx)
+function Public.qiche_ren(player, q_idx)
     
     return true
 end
 
 
-Public.qiche_ren = qiche_ren
 
-Public.guajichengsheng = guajichengsheng
-Public.yuediaoyuerou = yuediaoyuerou
-Public.linghang = linghang
-Public.duoduoyishan = duoduoyishan
 
 -- ===================================================================
 -- ===================================================================

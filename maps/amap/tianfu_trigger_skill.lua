@@ -1,6 +1,6 @@
 -- tianfu_trigger_skill.lua
 -- tianfu_trigger_skill.lua —— 触发型天赋的技能实现库：击杀/受击/用胶囊/科研完成等触发点由 tianfu.lua 事件层判定，
--- 再按 trigger_skills 表（数据在 tianfu_trigger_skills_data，本文件尾部原样转出口）调到这里的具体实现。
+-- 事件按技能名调用 Public.<技能名>，tianfu_trigger_skills_data 提供独立的触发技能目录和冷却。
 -- 加载位置：仅被 maps/amap/tianfu.lua require（消费链：tianfu 事件层 → 本文件）。
 -- 危险面①：Token.register 17 发（全库最密）＝各天赋的延迟/分帧副作用——连锁反应二段（liansuofanying_chain_token）、
 --   闪电链分帧（do_lightning_chain）、导弹/无人机（fire_missile_token/fire_drone_token）、各类到期解除
@@ -27,6 +27,7 @@ local tianfu_time_skill = require 'maps.amap.tianfu_time_skill'
 local functions = require 'maps.amap.functions'
 local Runtime = require 'maps.amap.tianfu_runtime'
 local Effects = require 'maps.amap.tianfu_effects'
+local small_count = require 'maps.amap.tianfu_quality'.small_count
 
 local Public = {}
 
@@ -65,7 +66,7 @@ end
 
 local deal_damage_with_floating_text = Effects.direct(WPT, true)
 -- 触发技能表
--- 技能名→实现 的映射表在纯数据模块 tianfu_trigger_skills_data（增删技能清单去那边改，本文件只做实现与转出口）。
+-- 触发技能目录和冷却的定义见 tianfu_trigger_skills_data。
 local trigger_skills = require 'maps.amap.tianfu_trigger_skills_data'.trigger_skills
 
 local grant_kill_coin
@@ -154,7 +155,7 @@ local check_tick = Runtime.trigger_gate(TPT, trigger_skills)
 -- 技能函数定义开始
 
 -- 周期性能量平衡
-local function bpz(player, q_idx)
+function Public.bpz(player, q_idx)
     local this = TPT.get()
     local rpg_t = rpgtable.get('rpg_t')
     if not this.bpz_count[player.index] then
@@ -165,7 +166,7 @@ local function bpz(player, q_idx)
         if rpg_t[player.index].dexterity > rpg_t[player.index].strength then
             if rpg_t[player.index].dexterity > rpg_t[player.index].magicka then
                 if rpg_t[player.index].dexterity > rpg_t[player.index].vitality then
-                    local bpz_gain = ({1, 1, 2, 2, 3})[q_idx or 1]
+                    local bpz_gain = small_count(q_idx or 1)
                     rpg_t[player.index].dexterity = rpg_t[player.index].dexterity + bpz_gain
                     new_print(player, { 'tianfu.bpz_over', bpz_gain })
                 end
@@ -176,7 +177,7 @@ local function bpz(player, q_idx)
 end
 
 -- 鱼宝宝天赋
-local function yubaobao(player, q_idx)
+function Public.yubaobao(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     if not rpg_t[player.index] then
         return
@@ -206,7 +207,7 @@ local function yubaobao(player, q_idx)
 end
 
 -- 复活天赋
-local function relife(player, q_idx)
+function Public.relife(player, q_idx)
     if check_tick(player, 'relife') then
         player.character.destructible = false
         player.character.health = 100
@@ -237,7 +238,7 @@ local function relife(player, q_idx)
 end
 
 -- 集卡天赋
-local function jika(player, q_idx)
+function Public.jika(player, q_idx)
     -- 检查冷却时间
     if not check_tick(player, 'jika') then
         return false
@@ -264,7 +265,7 @@ local function jika(player, q_idx)
 end
 
 -- 被动召唤
-local function bei_dong_zhao_huan(player, q_idx)
+function Public.bei_dong_zhao_huan(player, q_idx)
     -- 检查冷却时间
     if not check_tick(player, 'bei_dong_zhao_huan') then
         return
@@ -408,7 +409,7 @@ remaining_value=remaining_value*2+12
 end
 
 -- 神秘魔发
-local function smmf(player, event, q_idx)
+function Public.smmf(player, event, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     local moli = rpg_t[player.index].mana
     local damage = event.final_damage_amount
@@ -427,7 +428,7 @@ local function smmf(player, event, q_idx)
 end
 
 -- 力量提升
-local function liliangup(player, q_idx)
+function Public.liliangup(player, q_idx)
     local this = TPT.get()
     if not this.mine_count[player.name] then
         this.mine_count[player.name] = 0
@@ -436,14 +437,14 @@ local function liliangup(player, q_idx)
     if this.mine_count[player.name] >= 10 then
         this.mine_count[player.name] = this.mine_count[player.name] - 10
         local rpg_t = rpgtable.get('rpg_t')
-        local liliangup_gain = ({1, 1, 2, 2, 3})[q_idx or 1]
+        local liliangup_gain = small_count(q_idx or 1)
         rpg_t[player.index].strength = rpg_t[player.index].strength + liliangup_gain
         new_print(player, { 'tianfu.liliangup_over', liliangup_gain })
     end
 end
 
 -- 饮血剑
-local function yinxuejian(player, q_idx)
+function Public.yinxuejian(player, q_idx)
     if math.random(1, 5) ~= 1 then
         return
     end
@@ -491,7 +492,7 @@ local function yinxuejian(player, q_idx)
 end
 
 -- 吸血
-local function xixue(player, q_idx)
+function Public.xixue(player, q_idx)
     local this = TPT.get()
     if not this.xixue_count[player.name] then
         this.xixue_count[player.name] = 0
@@ -500,7 +501,7 @@ local function xixue(player, q_idx)
     if this.xixue_count[player.name] >= 75 then
         this.xixue_count[player.name] = this.xixue_count[player.name] - 75
         local rpg_t = rpgtable.get('rpg_t')
-        local stat_gain = ({1, 1, 2, 2, 3})[q_idx or 1]
+        local stat_gain = small_count(q_idx or 1)
 
         local choices = { function()
             rpg_t[player.index].vitality = rpg_t[player.index].vitality + stat_gain
@@ -519,7 +520,7 @@ local function xixue(player, q_idx)
 end
 
 -- 失心疯
-local function sxf(player, q_idx)
+function Public.sxf(player, q_idx)
     local this = TPT.get()
     if not this.sxf_count[player.name] then
         this.sxf_count[player.name] = 0
@@ -538,7 +539,7 @@ local function sxf(player, q_idx)
 end
 
 -- 血术
-local function xueshu(player, q_idx)
+function Public.xueshu(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     local coin = math.floor(math.random(25, 50) * COEFF_REG[q_idx or 1])
     local xp = math.floor(math.random(10, 15) * COEFF_REG[q_idx or 1])
@@ -551,7 +552,7 @@ local function xueshu(player, q_idx)
 end
 
 -- 空间切割
-local function kxj(player, q_idx)
+function Public.kxj(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     local coin = math.floor(50 * COEFF_REG[q_idx or 1])
     local dex_gain = math.floor(2 * COEFF_LOW[q_idx or 1] + 0.5)
@@ -564,7 +565,7 @@ local function kxj(player, q_idx)
 end
 
 -- 区域空间
-local function qykj(player, q_idx)
+function Public.qykj(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     local coin = math.random(50, 150)
     local k = math.floor(rpg_t[player.index].dexterity / 100) + 1
@@ -574,11 +575,11 @@ local function qykj(player, q_idx)
 end
 
 -- 游侠
-local function youxia(player, entity, q_idx)
+function Public.youxia(player, entity, q_idx)
     if math.random(1, 10) > 2 then
         return false
     end
-    local pet_count = ({1, 1, 2, 2, 3})[q_idx or 1]
+    local pet_count = small_count(q_idx or 1)
     for _ = 1, pet_count do
         local offset = {x = math.random(-2, 2), y = math.random(-2, 2)}
     local e = player.physical_surface.create_entity({
@@ -607,7 +608,7 @@ local function youxia(player, entity, q_idx)
 end
 
 -- 建造者
-local function jiantazhe(player, entity, q_idx)
+function Public.jiantazhe(player, entity, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     local ok = false
     if rpg_t[player.index].strength < 800 then
@@ -645,7 +646,7 @@ local function jiantazhe(player, entity, q_idx)
 end
 
 -- 图克斯
-local function tuks(player, entity, q_idx)
+function Public.tuks(player, entity, q_idx)
     -- 检查实体有效性
     if not entity or not entity.valid then
         return false
@@ -658,7 +659,7 @@ local function tuks(player, entity, q_idx)
     local create = surface.create_entity
 
     if entity.force.index ~= player.force.index then
-        local splash_count = ({1, 1, 2, 2, 3})[q_idx or 1]
+        local splash_count = small_count(q_idx or 1)
         for _ = 1, splash_count do
         create({
             name = 'acid-splash-fire-worm-big',
@@ -674,7 +675,7 @@ local function tuks(player, entity, q_idx)
 end
 
 -- 保镭塔
-local function baot(player, entity, q_idx)
+function Public.baot(player, entity, q_idx)
     local surface = player.physical_surface
     local create = surface.create_entity
 
@@ -689,7 +690,7 @@ local function baot(player, entity, q_idx)
 end
 
 -- 魔法斗篷
-local function mdt(player, q_idx)
+function Public.mdt(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     local magicka = rpg_t[player.index].magicka
 
@@ -734,7 +735,7 @@ local function mdt(player, q_idx)
 end
 
 -- 血翼蝙蝠
-local function xybg(player, q_idx)
+function Public.xybg(player, q_idx)
     local this = TPT.get()
     local number = player.character.get_item_count('raw-fish')
     if number > 1 then
@@ -767,13 +768,13 @@ local function xybg(player, q_idx)
 end
 
 -- 愈合术
-local function yhw(player, target, name, q_idx)
+function Public.yhw(player, target, name, q_idx)
     if check_tick(player, 'yhw') then
         if name == 'raw-fish' then
             insert_item_to_player(player, 'raw-fish', count)
             return
         end
-        local projectile_count = ({1, 1, 2, 2, 3})[q_idx or 1]
+        local projectile_count = small_count(q_idx or 1)
         for _ = 1, projectile_count do
         local e = player.physical_surface.create_entity({
             name = name,
@@ -789,7 +790,7 @@ local function yhw(player, target, name, q_idx)
 end
 
 -- 引力
-local function yl(player, position, q_idx)
+function Public.yl(player, position, q_idx)
     local this = TPT.get()
     if not this.yl_count[player.name] then
         this.yl_count[player.name] = 0
@@ -820,7 +821,7 @@ local function yl(player, position, q_idx)
 end
 
 -- 死亡预知
-local function willdie(player, q_idx)
+function Public.willdie(player, q_idx)
     if check_tick(player, 'willdie') then
         local index = player.index
         local main_table = WPT.get()
@@ -855,7 +856,7 @@ local function willdie(player, q_idx)
 end
 
 -- 延时术
-local function yanshu(player, q_idx)
+function Public.yanshu(player, q_idx)
     if check_tick(player, 'yanshu') then
         local index = player.index
         local main_table = WPT.get()
@@ -887,7 +888,7 @@ local function yanshu(player, q_idx)
 end
 
 -- 疯狂重生
-local function fcz(player, q_idx)
+function Public.fcz(player, q_idx)
     if check_tick(player, 'fcz') then
         local rpg_t = rpgtable.get('rpg_t')
         rpg_t[player.index].vitality = rpg_t[player.index].vitality + math.floor(2 * COEFF_LOW[q_idx or 1] + 0.5)
@@ -900,7 +901,7 @@ local function fcz(player, q_idx)
 end
 
 -- 御风者
-local function yfz(player, player1, q_idx)
+function Public.yfz(player, player1, q_idx)
     if player ~= player1 then
         -- 基础金币
         local base_coins = 2
@@ -918,7 +919,7 @@ local function yfz(player, player1, q_idx)
 end
 
 -- 天使
-local function tianshi(player, player1, q_idx)
+function Public.tianshi(player, player1, q_idx)
 
     if player == player1 then
         return
@@ -938,10 +939,10 @@ local function tianshi(player, player1, q_idx)
 end
 
 -- 太极金钟
-local function tjjz(player, q_idx)
+function Public.tjjz(player, q_idx)
 
     if check_tick(player, 'tjjz') then
-        local stat_gain = ({1, 1, 2, 2, 3})[q_idx or 1]
+        local stat_gain = small_count(q_idx or 1)
         for l, player1 in pairs(game.connected_players) do
             local rpg_t = rpgtable.get('rpg_t')
             rpg_t[player1.index].vitality = rpg_t[player1.index].vitality + stat_gain
@@ -955,7 +956,7 @@ local function tjjz(player, q_idx)
 end
 
 -- 魔晶杖
-local function mijingzhang(player, q_idx)
+function Public.mijingzhang(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     local player_index = player.index
     
@@ -987,13 +988,7 @@ local function mijingzhang(player, q_idx)
     
     
     if #enemies > 0 then
-        table.sort(enemies, function(a, b)
-            local dist_a = (a and a.valid) and
-            ((a.position.x - player.physical_position.x) ^ 2 + (a.position.y - player.physical_position.y) ^ 2) or math.huge
-            local dist_b = (b and b.valid) and
-            ((b.position.x - player.physical_position.x) ^ 2 + (b.position.y - player.physical_position.y) ^ 2) or math.huge
-            return dist_a < dist_b
-        end)
+        Effects.sort_nearest(enemies, player)
         
         local target = enemies[1]
         local target_position = target.position
@@ -1027,7 +1022,7 @@ local function mijingzhang(player, q_idx)
 end
 
 -- 圣光重击
-local function shengguangzhongji(player, q_idx)
+function Public.shengguangzhongji(player, q_idx)
     -- 获取玩家最大生命值
     local max_health = math.min(player.character.max_health, 30000)
     
@@ -1042,7 +1037,7 @@ local function shengguangzhongji(player, q_idx)
     splash_damage(player.physical_surface, player.physical_position, damage_amount, 3, true,player)
 end
 -- 武器大师
-local function wuqidashi(player, damage_amount, q_idx)
+function Public.wuqidashi(player, damage_amount, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     if not rpg_t[player.index] then
         return damage_amount
@@ -1092,7 +1087,7 @@ local function wuqidashi(player, damage_amount, q_idx)
 end
 
 -- 精准制导
-local function jingzhunzhidao(player, combat_robot, q_idx)
+function Public.jingzhunzhidao(player, combat_robot, q_idx)
     local surface = combat_robot.surface
     local position = combat_robot.position
     
@@ -1130,7 +1125,7 @@ local function jingzhunzhidao(player, combat_robot, q_idx)
 end
 
 -- 联合军团
-local function lianhejuntuan(player, q_idx)
+function Public.lianhejuntuan(player, q_idx)
     player.physical_surface.create_entity({
         name = 'distractor-capsule',
         position = {
@@ -1155,7 +1150,7 @@ local function lianhejuntuan(player, q_idx)
 end
 
 -- 越杀越多
-local function yueshayueduo(player, entity, q_idx)
+function Public.yueshayueduo(player, entity, q_idx)
     local this = TPT.get()
     -- 初始化玩家的杀敌计数
     if not this.biter_kill[player.index] then
@@ -1201,16 +1196,16 @@ local function yueshayueduo(player, entity, q_idx)
 end
 
 -- 宰割
-local function zg(player, q_idx)
+function Public.zg(player, q_idx)
     if math.random(1, 4) ~= 1 then
         return
     end
-    local coin_count = ({1, 1, 2, 2, 3})[q_idx or 1]
+    local coin_count = small_count(q_idx or 1)
     grant_kill_coin(player, coin_count)
 end
 
 -- 赏金猎人
-local function sgj(player, q_idx)
+function Public.sgj(player, q_idx)
     local this = TPT.get()
     if not this.sgj_count[player.name] then
         this.sgj_count[player.name] = 0
@@ -1219,14 +1214,14 @@ local function sgj(player, q_idx)
     if this.sgj_count[player.name] >= 50 then
         this.sgj_count[player.name] = this.sgj_count[player.name] - 50
         local rpg_t = rpgtable.get('rpg_t')
-        local sgj_gain = ({1, 1, 2, 2, 3})[q_idx or 1]
+        local sgj_gain = small_count(q_idx or 1)
         rpg_t[player.index].strength = rpg_t[player.index].strength + sgj_gain
         new_print(player, { 'tianfu.sgj_over', sgj_gain })
     end
 end
 
 -- 赏金猎人
-local function sangjin(player, entity, q_idx)
+function Public.sangjin(player, entity, q_idx)
     if entity.name == 'biter-spawner' or entity.name == 'spitter-spawner' then
         grant_kill_coin(player, math.floor(250 * COEFF_REG[q_idx or 1]))
     end
@@ -1235,7 +1230,7 @@ end
 
 
 -- 好运连连
-local function hyll(player, q_idx)
+function Public.hyll(player, q_idx)
     local this = TPT.get()
 
     local k = math.random(1, 200)
@@ -1255,7 +1250,7 @@ local function hyll(player, q_idx)
 end
 
 -- 帝国将军
-local function dgjx(player, q_idx)
+function Public.dgjx(player, q_idx)
     if math.random(1, 10) ~= 1 then
         return
     end
@@ -1274,7 +1269,7 @@ Spells.lightning_chain(data.position, data.surface, data.player, data.times)
 end
 )
 -- 闪电五连鞭
-local function shandianwulianbian(player, q_idx)
+function Public.shandianwulianbian(player, q_idx)
     
     if not check_tick(player, "shandianwulianbian") then
         return
@@ -1318,7 +1313,7 @@ end
 
 
 -- 水护符：受伤时触发，消耗充能击退虫子并抵消伤害
-local function shui_hu_fu(player, event_data, q_idx)
+function Public.shui_hu_fu(player, event_data, q_idx)
     local this = TPT.get()
     local index = player.index
     
@@ -1489,7 +1484,7 @@ end
 local is_highest_attribute = functions.is_highest_attribute
 
 -- 召唤空袭天赋：使用拆除计划框选敌人时召唤空袭
-local function zhaohuan_kongxi(player, event, q_idx)
+function Public.zhaohuan_kongxi(player, event, q_idx)
     -- 获取玩家RPG属性
     local rpg_t = rpgtable.get('rpg_t')
     local strength = rpg_t[player.index].strength
@@ -1572,7 +1567,7 @@ local function zhaohuan_kongxi(player, event, q_idx)
     
     return true
 end
-local function shouyiren(player, event, q_idx)
+function Public.shouyiren(player, event, q_idx)
     -- 5%概率获得1金币
     local chance = 1
     local random = math.random(1, 100)
@@ -1595,7 +1590,7 @@ local function shouyiren(player, event, q_idx)
     
     return false
 end
-local function hkzy(player, event, q_idx)
+function Public.hkzy(player, event, q_idx)
     -- 获取玩家RPG属性
     local rpg_t = rpgtable.get('rpg_t')
     local vitality = rpg_t[player.index].vitality
@@ -1635,7 +1630,7 @@ local function hkzy(player, event, q_idx)
 end
 
 -- 成双成对：当使用剧毒胶囊时自动发射减速胶囊，反之亦然
-local function chengshuangchengdui(player, event_position, item_name, q_idx)
+function Public.chengshuangchengdui(player, event_position, item_name, q_idx)
     -- 检查冷却时间
     if not check_tick(player, 'chengshuangchengdui') then
         return false
@@ -1690,7 +1685,7 @@ end
 
 
 -- 手搓的神天赋：手搓物品有概率额外获得1个
-local function shoucuo_de_shen(player, event, q_idx)
+function Public.shoucuo_de_shen(player, event, q_idx)
     -- 获取玩家RPG属性
     local rpg_t = rpgtable.get('rpg_t')
     local dexterity = rpg_t[player.index].dexterity
@@ -1720,7 +1715,8 @@ local function shoucuo_de_shen(player, event, q_idx)
     
     return true
 end
-local function htms(player,event, q_idx)
+-- 红图抹杀天赋：使用拆除计划框选敌人时直接造成伤害。
+function Public.htms(player,event, q_idx)
     -- 获取玩家RPG属性
     local rpg_t = rpgtable.get('rpg_t')
     local magicka = rpg_t[player.index].magicka
@@ -1813,61 +1809,13 @@ end
 
 
 -- 公共接口
--- 转出口：tianfu.lua 事件层经此表派发触发技能（键＝技能 id，值＝实现函数）。
+-- 对外保留原触发元数据和遍历顺序。
 Public.trigger_skills = trigger_skills
 
--- 导出所有技能函数
-Public.bpz = bpz
-Public.yubaobao = yubaobao
-Public.relife = relife
-Public.jika = jika
-Public.bei_dong_zhao_huan = bei_dong_zhao_huan
-Public.mijingzhang = mijingzhang
-Public.shengguangzhongji = shengguangzhongji
-Public.wuqidashi = wuqidashi
-Public.jingzhunzhidao = jingzhunzhidao
-Public.xybg = xybg
-Public.yinxuejian = yinxuejian
-Public.mdt = mdt
-Public.yfz = yfz
-Public.smmf = smmf
-Public.tianshi = tianshi
-Public.tjjz = tjjz
-Public.sxf = sxf
-Public.yhw = yhw
-Public.yl = yl
-Public.kxj = kxj
-Public.qykj = qykj
-Public.xueshu = xueshu
-Public.baot = baot
-Public.tuks = tuks
-Public.willdie = willdie
-Public.yanshu = yanshu
-Public.liliangup = liliangup
-Public.fcz = fcz
-Public.jiantazhe = jiantazhe
-Public.youxia = youxia
-Public.xixue = xixue
-Public.zg = zg
-Public.sgj = sgj
-Public.sangjin = sangjin
-Public.yueshayueduo = yueshayueduo
-Public.hyll = hyll
-Public.dgjx = dgjx
-Public.shandianwulianbian = shandianwulianbian
-Public.shui_hu_fu = shui_hu_fu
-Public.shoucuo_de_shen = shoucuo_de_shen
--- 红图抹杀天赋：使用拆除计划框选敌人时直接造成伤害
-Public.chengshuangchengdui = chengshuangchengdui
-Public.htms = htms
-Public.zhaohuan_kongxi = zhaohuan_kongxi
-Public.hkzy = hkzy
 
-Public.shouyiren = shouyiren
-Public.lianhejuntuan = lianhejuntuan
 
 -- 顶级掠食者天赋
-local function dingjilueshizhe(player, event_data, q_idx)
+function Public.dingjilueshizhe(player, event_data, q_idx)
     -- 初始化击杀计数
     local this = TPT.get()
     local player_index = player.index
@@ -1889,7 +1837,7 @@ local function dingjilueshizhe(player, event_data, q_idx)
         local rpg_t = rpgtable.get('rpg_t')
         
         -- 为所有玩家增加力量和活力
-        local stat_gain = ({1, 1, 2, 2, 3})[q_idx or 1]
+        local stat_gain = small_count(q_idx or 1)
         for _, p in pairs(game.connected_players) do
             if rpg_t[p.index] then
                 rpg_t[p.index].strength = (rpg_t[p.index].strength or 0) + stat_gain
@@ -1905,10 +1853,9 @@ local function dingjilueshizhe(player, event_data, q_idx)
     end
 end
 
-Public.dingjilueshizhe = dingjilueshizhe
 
 -- 致命一击天赋：火箭弹伤害有15%概率翻倍
-local function zhiming(player, event_data, q_idx)
+function Public.zhiming(player, event_data, q_idx)
     -- 检查是否是实体受伤事件
     if not event_data or not event_data.entity then
         return false
@@ -1933,7 +1880,6 @@ local function zhiming(player, event_data, q_idx)
     return false
 end
 
-Public.zhiming = zhiming
 
 -- 注册神赐之手效果结束的Token
 local remove_shencizhishou_effect = Token.register(function(player_index)
@@ -1977,7 +1923,7 @@ local countdown_tick = Token.register(function(params)
 end)
 
 -- 神赐之手天赋：使用红图后10秒内（此处代码设定为16秒），我方所有单位受伤后立即回复所有血量
-local function shencizhishou(player, event_data, q_idx)
+function Public.shencizhishou(player, event_data, q_idx)
     local this = TPT.get()
     local player_index = player.index
     
@@ -2016,10 +1962,9 @@ local function shencizhishou(player, event_data, q_idx)
     return true
 end
 
-Public.shencizhishou = shencizhishou
 
 -- 裁决者天赋：在杀死虫子后，有概率召唤进攻无人机
-local function caijuezhe(player, entity, q_idx)
+function Public.caijuezhe(player, entity, q_idx)
     -- 检查实体有效性
     -- 获取玩家RPG属性
    
@@ -2033,7 +1978,7 @@ local function caijuezhe(player, entity, q_idx)
         local surface = player.physical_surface
         
         -- 召唤进攻无人机
-        local drone_count = ({1, 1, 2, 2, 3})[q_idx or 1]
+        local drone_count = small_count(q_idx or 1)
         
         for i = 1, drone_count do
             -- 在玩家周围随机位置生成无人机
@@ -2060,17 +2005,16 @@ local function caijuezhe(player, entity, q_idx)
     end
 end
 
-Public.caijuezhe = caijuezhe
 
 -- 陪审团天赋：当你的无人机杀死一个虫子，你有0.5%的概率，获得+1力量
-local function peishentuanyuan(player, entity, q_idx)
+function Public.peishentuanyuan(player, entity, q_idx)
     -- 生成随机数判断是否触发
  
         -- 获取玩家RPG属性
         local rpg_t = rpgtable.get('rpg_t')
         
         -- 增加力量
-        rpg_t[player.index].strength = rpg_t[player.index].strength + ({1, 1, 2, 2, 3})[q_idx or 1]
+        rpg_t[player.index].strength = rpg_t[player.index].strength + small_count(q_idx or 1)
         
         -- 显示效果信息
         new_print(player, { 'tianfu.peishentuanyuan_over' })
@@ -2079,7 +2023,7 @@ end
 
 --- 收缴武器天赋：当你的无人机杀死敌方虫子时，有2%的概率获得子弹，霰弹，火箭弹中的一种
 -- 300力量解锁红子弹，1200力量解锁贫铀弹，800力量解锁穿甲霰弹，600力量解锁爆裂导弹
-local function shoujiao_wuqi(player, entity, q_idx)
+function Public.shoujiao_wuqi(player, entity, q_idx)
     -- 检查玩家有效性
     if not player or not player.valid then
         return false
@@ -2152,7 +2096,7 @@ local function shoujiao_wuqi(player, entity, q_idx)
 end
 
 -- 替身术：受到伤害时，向远离伤害的一侧移动，并在原地留下1个小虫子，获得1秒无敌
-local function tishenshu(player, event, q_idx)
+function Public.tishenshu(player, event, q_idx)
     if not check_tick(player, 'tishenshu') then
         return false
     end
@@ -2242,12 +2186,9 @@ local function tishenshu(player, event, q_idx)
     new_print(player, { 'tianfu.tishenshu_over' })
 end
 
-Public.peishentuanyuan = peishentuanyuan
-Public.tishenshu = tishenshu
-Public.shoujiao_wuqi = shoujiao_wuqi
 
 --- 亡灵大军天赋：在击杀虫子的时候，有30%的概率封印其灵魂，封印到64个的时候，合并放出这些灵魂（召唤虫子）
-local function wanglingdajun(player, entity, q_idx)
+function Public.wanglingdajun(player, entity, q_idx)
     -- 检查是否是虫子单位
     if not entity or not entity.valid then
         return false
@@ -2353,12 +2294,11 @@ local function wanglingdajun(player, entity, q_idx)
     return true
 end
 
-Public.wanglingdajun = wanglingdajun
 
 -- 虫母天赋：在杀死一只敌方虫子后，在原地生成1个无敌的虫巢和1个沙虫，虫巢和沙虫持续10秒，期间虫巢每秒都会召唤3只虫子
 
 -- 封印卷轴天赋：每杀死1只虫子，有10%的概率封印灵魂，每封印50只虫子，最大法力值提升20点
-local function fengyinjuanzhou(player, event_data, q_idx)
+function Public.fengyinjuanzhou(player, event_data, q_idx)
     local this = TPT.get()
     local rpg_t = rpgtable.get('rpg_t')
     
@@ -2389,10 +2329,9 @@ local function fengyinjuanzhou(player, event_data, q_idx)
     return true
 end
 
-Public.fengyinjuanzhou = fengyinjuanzhou
 
 -- 低阶教徒天赋实现
-local function dijiaojiaotu(player, event_data, q_idx)
+function Public.dijiaojiaotu(player, event_data, q_idx)
     if not check_tick(player, 'dijiaojiaotu') then
         return false
     end
@@ -2416,12 +2355,11 @@ local function dijiaojiaotu(player, event_data, q_idx)
     return true
 end
 
-Public.dijiaojiaotu = dijiaojiaotu
 
 -- 五行诀天赋：如果魔法是最高属性，击杀虫子有5%概率触发随机元素效果
 -- wuxingjue 五行元素名单：每次触发内容不变，提为模块级只读常量
 local elements = {'fire', 'water', 'lightning', 'wind', 'dark'}
-local function wuxingjue(player, event_data, q_idx)
+function Public.wuxingjue(player, event_data, q_idx)
    
     -- 获取玩家RPG属性
     local rpg_t = rpgtable.get('rpg_t')
@@ -2662,7 +2600,7 @@ local function wuxingjue(player, event_data, q_idx)
         player.character_running_speed_modifier = original_speed + speed_bonus
         
         -- 创建掩护无人机（受品质加成）
-        local drone_count = ({1, 1, 2, 2, 3})[q_idx or 1]
+        local drone_count = small_count(q_idx or 1)
         for i = 1, drone_count do
             local offset_x = math.random(-5, 5)
             local offset_y = math.random(-5, 5)
@@ -2729,10 +2667,9 @@ local function wuxingjue(player, event_data, q_idx)
     return true
 end
 
-Public.wuxingjue = wuxingjue
 
 -- 破阵霸王枪天赋：如果力量超过800且为全属性最高，当使用物理伤害杀死虫子后，击退面前的虫子4格，并对这些虫子造成力量的50%的爆炸伤害，回复25%力量的血量，每次触发伤害永久+10，冷却3秒
-local function pochen_bawangqiang(player, entity, q_idx)
+function Public.pochen_bawangqiang(player, entity, q_idx)
     if not player or not player.valid or not player.character then
         return false
     end
@@ -2889,15 +2826,14 @@ local function pochen_bawangqiang(player, entity, q_idx)
     return true
 end
 
-Public.pochen_bawangqiang = pochen_bawangqiang
 
 --- 噬魔者天赋：杀死虫子的时候有20%的概率，恢复1点法力值
-local function shimozhe(player, q_idx)
+function Public.shimozhe(player, q_idx)
     -- 20%概率触发
     if math.random(1, 100) <= 20 then
     local rpg_t = rpgtable.get('rpg_t')
     local player_index = player.index
-        local shimozhe_gain = ({1, 1, 2, 2, 3})[q_idx or 1]
+        local shimozhe_gain = small_count(q_idx or 1)
         rpg_t[player_index].mana = rpg_t[player_index].mana + shimozhe_gain
         if rpg_t[player_index].mana > rpg_t[player_index].mana_max then
             rpg_t[player_index].mana = rpg_t[player_index].mana_max
@@ -2908,10 +2844,9 @@ local function shimozhe(player, q_idx)
     return true
 end
 
-Public.shimozhe = shimozhe
 
 --- 炎魔天赋：杀死虫子时，有5%的概率触发地狱熔岩，冷却2秒
-local function yanmo(player, entity, q_idx)
+function Public.yanmo(player, entity, q_idx)
     
     -- 5%概率触发
     if math.random(1, 100) > 5 then
@@ -2970,10 +2905,9 @@ local function yanmo(player, entity, q_idx)
     return true
 end
 
-Public.yanmo = yanmo
 
 --- 双刃剑天赋：自动攻击可以同时攻击两名敌人，但攻击力下降40%
-local function shuangrenjian(player, enemies, q_idx)
+function Public.shuangrenjian(player, enemies, q_idx)
     
     local rpg_t = rpgtable.get('rpg_t')
     local player_index = player.index
@@ -3015,10 +2949,9 @@ local function shuangrenjian(player, enemies, q_idx)
     return true
 end
 
-Public.shuangrenjian = shuangrenjian
 
 --- 血爆天赋：受到伤害有20%的概率存储伤害，当伤害达到10%的最大生命值时，释放这些伤害，平均分配给附近（5米）的所有虫子
-local function xuebao(player, event, q_idx)
+function Public.xuebao(player, event, q_idx)
     if not player or not player.valid or not player.character then
         return false
     end
@@ -3082,9 +3015,8 @@ local function xuebao(player, event, q_idx)
     return true
 end
 
-Public.xuebao = xuebao
 
-local function weiyang(event,player, q_idx)
+function Public.weiyang(event,player, q_idx)
 
 
     local fish_count = player.get_item_count('raw-fish')
@@ -3118,10 +3050,9 @@ local function weiyang(event,player, q_idx)
     return true
 end
 
-Public.weiyang = weiyang
 
 -- 杀戮经验：杀虫获得额外经验（原经验×0.2×品质系数）
-local function shalujingyan(player, entity, q_idx)
+function Public.shalujingyan(player, entity, q_idx)
     if not entity or not entity.valid then
         return false
     end
@@ -3147,7 +3078,6 @@ local function shalujingyan(player, entity, q_idx)
     return true
 end
 
-Public.shalujingyan = shalujingyan
 
 -- ===================================================================
 -- ===================================================================
@@ -3299,7 +3229,7 @@ Public.wangzhezhengmu = function(player, entity, q_idx)
             this.wangzhezhengmu_units[unit_number] = nil
         end
     end
-    if alive >= ({1, 1, 2, 2, 3})[q_idx or 1] then
+    if alive >= small_count(q_idx or 1) then
         return false
     end
     local position = player.physical_surface.find_non_colliding_position(entity.name, entity.position, 4, 0.5) or entity.position
@@ -3719,7 +3649,7 @@ end
 
 -- 每一次完成科研，四维属性各 +{1,1,2,2,3}（永久）
 Public.xuefuwuche = function(player, q_idx)
-    local gain = ({1, 1, 2, 2, 3})[q_idx or 1]
+    local gain = small_count(q_idx or 1)
     local rpg_t = rpgtable.get('rpg_t')
     rpg_t[player.index].vitality = rpg_t[player.index].vitality + gain
     rpg_t[player.index].magicka = rpg_t[player.index].magicka + gain

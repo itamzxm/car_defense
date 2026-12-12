@@ -25,6 +25,13 @@ local QUALITY_COLORS = {
 local COEFF_LOW = {1, 1.2, 1.4, 1.6, 1.8}
 local COEFF_REG = {1, 1.2, 1.4, 1.6, 1.8}
 
+-- 小额数量逐档取值，卡面与实际结算共用。是否缺省到第一档由各技能原规则决定。
+local SMALL_COUNTS = {1, 1, 2, 2, 3}
+
+function Public.small_count(q)
+    return SMALL_COUNTS[q]
+end
+
 -- 转运（zhuanyun）开箱保底阈值：逐档 {3,3,2,2,2}；天赋卡面展示（DISPLAY）与开箱结算（loot.lua）共用同源
 local ZHUANYUN_THRESHOLD = {3, 3, 2, 2, 2}
 
@@ -52,7 +59,7 @@ local DISPLAY = {
     quanneng = { coeff = 'REG', vals = {15} },                                             -- 全属性 15
     cjs = { vals = { {v = 3, c = 'LOW'}, {v = 30, c = 'REG'}, {v = 1, c = 'LOW'} } },       -- 其他+3魔力LOW / 自己+30经验REG / 全能神全体+1魔力LOW
     whea = { coeff = 'LOW', vals = {5} },                                                  -- 每50虫 +5活力
-    kytd = { arr = {1, 1, 2, 2, 3} },                                                      -- 每敏捷为主玩家 +1 敏捷(11223)
+    kytd = { arr = SMALL_COUNTS },                                                      -- 每敏捷为主玩家 +1 敏捷(11223)
     dcrg = { coeff = 'REG', vals = {480} },                                                -- 满电激光伤害 480
     shit_luck = { arr = {2, 3, 4, 5, 6} },
     xuetu = { coeff = 'LOW', vals = {1.5} },                                              -- 手搓经验 ×1.5（小数基准，不取整仅限2位）
@@ -60,45 +67,45 @@ local DISPLAY = {
     dianjiqiang = { coeff = 'REG', vals = {15} },                                          -- 电击枪基础伤害 15×REG
     wanlaotianlei = { coeff = 'REG', vals = {20} },                                        -- 万牢天雷引基础伤害 20×REG（额外+自身魔力，品质作用于魔法伤害）
     danmu_gongji = { coeff = 'LOW', vals = {8} },                                           -- 弹幕投掷数 8×LOW
-    chongfengxianzhen = { arr = {1, 1, 2, 2, 3} },                                         -- 冲锋活力 +1(11223)
+    chongfengxianzhen = { arr = SMALL_COUNTS },                                         -- 冲锋活力 +1(11223)
     bujiwu = { coeff = 'REG', vals = {5, 5} },                                              -- 布吉舞 收取/每150敏 +5 均×REG
     mzqz = { vals = { {v = 0.5, c = 'LOW'}, {v = 2, c = 'LOW'} } },                         -- 魔杖窃贼 经验0.5×/法力2× LOW（0.5小数不取整）
     zhrm = { coeff = 'REG', vals = {50} },                                                 -- 最大法力50%经验 → 40/50/60/70/80%
     kejigongsi = { coeff = 'REG', vals = {3.5} },                                          -- 科技3.5倍金币（小数，限2位）
     mbz = { mult = 'REG' },                                                                -- 敏捷=(等级*2+10)×REG
-    tls = { arr = {1, 1, 2, 2, 3} },                                                      -- 每35级多召唤+1次(11223)
+    tls = { arr = SMALL_COUNTS },                                                      -- 每35级多召唤+1次(11223)
     zsfs = { coeff = 'REG', vals = {5} },                                                  -- 偷取5%金币 REG
-    djrc = { arr = {1, 1, 2, 2, 3} },                                                      -- 每小时学习{1,1,2,2,3}个
+    djrc = { arr = SMALL_COUNTS },                                                      -- 每小时学习{1,1,2,2,3}个
     pulu = { coeff = 'REG', vals = {20} },                                                 -- 铺路宽20×REG
     scmcc = { coeff = 'REG', vals = {400} },                                               -- 铁矿基准400×REG
-    dafs = { arr = {1, 1, 2, 2, 3} },                                                      -- 每友方虫1经验(11223)
-    ljss = { arr = {1, 1, 2, 2, 3} },                                                      -- 每杀1经验/每125魔+1 均11223
+    dafs = { arr = SMALL_COUNTS },                                                      -- 每友方虫1经验(11223)
+    ljss = { arr = SMALL_COUNTS },                                                      -- 每杀1经验/每125魔+1 均11223
     ylsgd = { coeff = 'LOW', vals = {6, 3} },                                              -- 6建筑/每200敏+3 均LOW
     tann = { coeff = 'REG', vals = {3, 1} },                                               -- 偷3%/每100敏+1% 均REG
     xly = { coeff = 'REG', vals = {100, 100} },                                            -- 分发100经验/每10级+100 均REG
     tzzj = { coeff = 'REG', vals = {5} },                                                  -- 资产+5% REG
     xj = { coeff = 'LOW', vals = {20} },                                                    -- 已损失生命20%伤害 LOW
-    jndd = { arr = {1, 1, 2, 2, 3} },                                                    -- 低初始值11223，仅缩放「每100敏捷金币系数」K
+    jndd = { arr = SMALL_COUNTS },                                                    -- 低初始值11223，仅缩放「每100敏捷金币系数」K
     ycj = { coeff = 'REG', vals = {60, 10} },                                              -- 60金/每100敏+10 均REG
     falibiqu = { coeff = 'REG', vals = {10, 2} },                                          -- 伤害10+法力2% 均REG
     dl = { coeff = 'LOW', vals = {1.5} },                                                  -- 移速1.5倍 LOW（小数限2位）
     jifengbu = { coeff = 'LOW', vals = {10, 10} },                                         -- 移速10%/每100法+10% 均LOW
     jxhx = { coeff = 'REG', vals = {2500} },                                               -- 充电2500 REG
-    xxzb = { arr = {1, 1, 2, 2, 3} },                                                     -- 每秒/每400活力 +1法力(11223)
+    xxzb = { arr = SMALL_COUNTS },                                                     -- 每秒/每400活力 +1法力(11223)
     xuyiyiquan = { coeff = 'REG', vals = {40} },
     juemuren = { coeff = 'LOW', vals = {20} },
-    lg = { arr = {1, 1, 2, 2, 3} },                                                       -- 每100尸体 +1力量(11223)
-    xxg = { arr = {1, 1, 2, 2, 3} },                                                      -- 每100尸体 +1活力(11223)
+    lg = { arr = SMALL_COUNTS },                                                       -- 每100尸体 +1力量(11223)
+    xxg = { arr = SMALL_COUNTS },                                                      -- 每100尸体 +1活力(11223)
     chifu = { arr = {2, 2, 3, 3, 4} },                                              -- 治疗2%×LOW→四舍五入
     touqian = { coeff = 'REG', vals = {30} },
     sglz = { coeff = 'LOW', vals = {15, 10} },
-    bpz = { arr = {1, 1, 2, 2, 3} },
+    bpz = { arr = SMALL_COUNTS },
     small_buss = { coeff = 'REG', vals = {10} },
     zrsc = { arr = {3, 4, 4, 5, 5} },                                              -- 活力+3×LOW→四舍五入
-    zhs = { arr = {1, 1, 2, 2, 3} },
+    zhs = { arr = SMALL_COUNTS },
     wolf = { coeff = 'LOW', vals = {20} },
     wxs = { coeff = 'LOW', vals = {5} },
-    fish = { arr = {1, 1, 2, 2, 3} },                                                     -- 每200魔法 +1鱼(11223)
+    fish = { arr = SMALL_COUNTS },                                                     -- 每200魔法 +1鱼(11223)
     hd = { coeff = 'REG', vals = {5} },
     fali = { coeff = 'LOW', vals = {5} },
     juqichengjian = { mult = 'REG' },
@@ -114,7 +121,7 @@ local DISPLAY = {
     zishenzhuanjia = { coeff = 'REG', vals = {10} },  -- 触发率 10%×REG
     hushenfu = { coeff = 'LOW', vals = {10} },        -- 治疗 10%×LOW
     zhuoshao = { coeff = 'REG', vals = {15, 4} },     -- 基础15/每级+4 均×REG
-    shui_hu_fu = { arr = {1, 1, 2, 2, 3} },          -- 每30秒充能层数
+    shui_hu_fu = { arr = SMALL_COUNTS },          -- 每30秒充能层数
     chaoshikongshangdian = { arr = {20, 16, 12, 8, 4} },  -- 原价折扣%(逆方向:品质越高越便宜)
     yelianche = { coeff = 'REG', vals = {50} },           -- 冶炼量=敏捷50%×REG
     tianzhao = { arr = {1, 2, 3, 4, 5} },                -- 点燃目标数
@@ -129,29 +136,29 @@ local DISPLAY = {
     shengguangzhongji = { coeff = 'LOW', vals = {1, 2} }, -- 圣光重击 治疗1%/伤害2% 均×LOW
     yinxuejian = { coeff = 'LOW', vals = {20} },          -- 饮血剑 回血20%力×LOW
     smmf = { arr = {4, 5, 6, 6, 7} },                 -- 魔法盾 1:4×LOW 四舍五入取整
-    tjjz = { arr = {1, 1, 2, 2, 3} },                    -- 痛苦教教主 四维+{1,1,2,2,3}
+    tjjz = { arr = SMALL_COUNTS },                    -- 痛苦教教主 四维+{1,1,2,2,3}
     relife = { arr = {6, 7, 8, 9, 10} },               -- 重生 无敌6秒×REG
     sxf = { coeff = 'REG', vals = {30} },                 -- 失心疯 +30敏×REG
     kxj = { vals = { {v = 2, c = 'LOW'}, {v = 50, c = 'REG'} } }, -- 疯狂科学家 +2敏LOW / +50金币REG
     baot = { coeff = 'REG', vals = {25} },                 -- 暴徒 力量25%伤害×REG
     willdie = { arr = {8, 9, 10, 11, 12} },               -- 时间回溯 安全8秒×REG
-    liliangup = { arr = {1, 1, 2, 2, 3} },                 -- 力量训练 +{1,1,2,2,3}力
+    liliangup = { arr = SMALL_COUNTS },                 -- 力量训练 +{1,1,2,2,3}力
     fcz = { arr = {2, 2, 3, 3, 4} },                    -- 复仇者 全属性+2×LOW→四舍五入
     jiantazhe = { coeff = 'REG', vals = {20} },             -- 践踏者 力量20%伤害×REG
-    xixue = { arr = {1, 1, 2, 2, 3} },                      -- 蠕虫 属性+{1,1,2,2,3}
-    zg = { arr = {1, 1, 2, 2, 3} },                         -- 宰割 金币{1,1,2,2,3}
-    sgj = { arr = {1, 1, 2, 2, 3} },                        -- 收割机 力量+{1,1,2,2,3}
+    xixue = { arr = SMALL_COUNTS },                      -- 蠕虫 属性+{1,1,2,2,3}
+    zg = { arr = SMALL_COUNTS },                         -- 宰割 金币{1,1,2,2,3}
+    sgj = { arr = SMALL_COUNTS },                        -- 收割机 力量+{1,1,2,2,3}
     sangjin = { coeff = 'REG', vals = {250} },               -- 赏金猎人 250金币×REG
     dgjx = { coeff = 'REG', vals = {5} },                   -- 帝国军饷 5金币×REG
     htms = { coeff = 'REG', vals = {500, 300} },             -- 红图抹杀 总伤害(500+法力*300)×REG
     shouyiren = { coeff = 'REG', vals = {5} },               -- 手艺人 5金币×REG
-    dingjilueshizhe = { arr = {1, 1, 2, 2, 3} },             -- 顶级掠食者 力/活+{1,1,2,2,3}
-    peishentuanyuan = { arr = {1, 1, 2, 2, 3} },             -- 陪审团 力量+{1,1,2,2,3}
+    dingjilueshizhe = { arr = SMALL_COUNTS },             -- 顶级掠食者 力/活+{1,1,2,2,3}
+    peishentuanyuan = { arr = SMALL_COUNTS },             -- 陪审团 力量+{1,1,2,2,3}
     shencizhishou = { arr = {16, 17, 18, 19, 20} },     -- 神赐之手 持续16/17/18/19/20秒
     fengyinjuanzhou = { coeff = 'LOW', vals = {10} },         -- 封印卷轴 法力+10×LOW
     dijiaojiaotu = { coeff = 'LOW', vals = {2, 5} },           -- 低级教徒 法力2/经验5×LOW
     pochen_bawangqiang = { vals = { {v = 50, c = 'REG'}, {v = 25, c = 'REG'}, {v = 10, c = 'LOW'} } }, -- 破阵霸王枪 力50%×REG/血25%×REG/伤+10×LOW
-    shimozhe = { arr = {1, 1, 2, 2, 3} },                            -- 噬魔者 法力+{1,1,2,2,3}
+    shimozhe = { arr = SMALL_COUNTS },                            -- 噬魔者 法力+{1,1,2,2,3}
     yl = { arr = {1, 2, 3, 4, 5} },                              -- 鱼灵 攻击目标数
     yanmo = { mult = 'REG' },                                  -- 炎魔 伤害×REG
     leitingwanjun = { mult = 'REG' },                       -- 雷霆万钧 伤害×REG
@@ -173,7 +180,7 @@ local DISPLAY = {
     shuangrenjian = { mult = "REG" },
     shui_dun = { mult = "REG" },
     tianshi = { mult = "REG" },
-    tuks = { arr = {1, 1, 2, 2, 3} },
+    tuks = { arr = SMALL_COUNTS },
     wudi = { mult = "REG" },
     wuxingjue = { mult = "REG" },
     xuebao = { mult = "REG" },
@@ -181,7 +188,7 @@ local DISPLAY = {
     xybg = { mult = "LOW" },
     yanshu = { arr = {0.1, 0.2, 0.3, 0.4, 0.5} },
     yfz = { mult = "REG" },
-    youxia = { arr = {1, 1, 2, 2, 3} },
+    youxia = { arr = SMALL_COUNTS },
     yubaobao = { mult = "LOW" },
     zhaohuan_kongxi = { mult = "REG" },
     zhiming = { mult = "REG" },
@@ -190,13 +197,13 @@ local DISPLAY = {
     yuediaoyuerou = { coeff = 'REG', vals = {10} },     -- 越钓越肉：每分钟鱼 10×REG
     duoduoyishan = { coeff = 'REG', vals = {5} },    -- 多多益善：金币 = 实际召唤数 × 5 × REG（单轮封顶30只，金币跟随实际虫子，每只基础5金币、品质线性缩放）
     zidongfanmai = { arr = {4, 4, 4, 4, 4} },           -- 自动贩卖机：每条鱼按商店价 4 金币贩卖（不随品质变化，__2__恒为4）
-    huoliyu = { arr = {1, 1, 2, 2, 3} },                -- 每85条鱼 +__2__活力(11223)
+    huoliyu = { arr = SMALL_COUNTS },                -- 每85条鱼 +__2__活力(11223)
 
     xuexijinjie = { arr = {0.3, 0.4, 0.5, 0.6, 0.8} },            -- 学习进阶：每层每秒回复生命上限 {0.3..0.8}%
     luoduozhexuemai = { arr = {4, 4, 6, 6, 8} },                  -- 掠夺者血脉：恢复已损生命 {4,4,6,6,8}%
     bujiezhiqu = { arr = {40, 50, 60, 70, 80} },                  -- 不竭之躯：触发回复生命上限 {40..80}%
     juntuanhaoling = {},
-    wangzhezhengmu = { arrs = { {1, 1, 2, 2, 3}, {20, 24, 28, 32, 36} } }, -- 亡者征募：存活上限{1,1,2,2,3} + 亡语20%×LOW
+    wangzhezhengmu = { arrs = { SMALL_COUNTS, {20, 24, 28, 32, 36} } }, -- 亡者征募：存活上限{1,1,2,2,3} + 亡语20%×LOW
     yinglingwange = { arr = {50, 60, 70, 80, 100} },              -- 英灵挽歌：清算=死者生命上限 {50..100}%
     fenshenmifa = { arrs = { {8, 9.6, 11.2, 12.8, 14.4}, {1.5, 2.0, 2.5, 3.0, 3.5} } }, -- 焚身秘法：燃料比8%×LOW + 倍率表
 
@@ -213,7 +220,7 @@ local DISPLAY = {
     guzhuyizhi = { arr = {3, 3.5, 4, 4.5, 5} },                    -- 孤注一掷：赢局倍率 {3..5} 倍
     huixiang = { coeff = 'LOW', vals = {30} },                     -- 回响：复读 30%×LOW
     chezaiduannpeng = { coeff = 'REG', vals = {150, 50} },         -- 车载暖棚：矿石150×REG / 石砖50×REG
-    xuefuwuche = { arr = {1, 1, 2, 2, 3} },                        -- 学富五车：四维各+{1,1,2,2,3}
+    xuefuwuche = { arr = SMALL_COUNTS },                        -- 学富五车：四维各+{1,1,2,2,3}
     qianchuanguihai = { arr = {60, 50, 40, 32, 25} },              -- 千川归海：转移间隔 {60..25} 秒
     tianshitouzi = { arr = {20, 30, 50, 80, 120} },                -- 天使投资：每分钟资助 {20..120} 经验
     zhuleishu = { arr = {30, 25, 20, 15, 12} },                    -- 筑垒术：施工间隔 {30..12} 秒

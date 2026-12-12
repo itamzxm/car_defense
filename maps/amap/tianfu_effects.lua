@@ -114,4 +114,25 @@ function Effects.splash(cache, goal, deal_damage, chain)
     end
 end
 
+-- 排序原地改变查询结果。沿用 table.sort 的比较和同距次序，不能改成只取前几个。
+-- 排序中没有技能回调。仅在这一次排序内共享原点与距离，少量目标免建索引。
+function Effects.sort_nearest(enemies, player)
+    if #enemies < 2 then return end
+    local origin
+    local distances = #enemies > 3 and {}
+    local function distance(entity)
+        if not entity or not entity.valid then return math.huge end
+        local pos = entity.position
+        origin = origin or player.physical_position
+        local d = (pos.x - origin.x) ^ 2 + (pos.y - origin.y) ^ 2
+        if distances then distances[entity] = d end
+        return d
+    end
+    table.sort(enemies, function(a, b)
+        if distances then
+            return (distances[a] or distance(a)) < (distances[b] or distance(b))
+        end
+        return distance(a) < distance(b)
+    end)
+end
 return Effects
