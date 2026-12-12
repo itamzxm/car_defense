@@ -12,34 +12,38 @@ local function prune(state)
     for _, def in ipairs(Spells.conjure_items()) do
         if def.entityName then known[def.entityName] = true end
     end
-    if not next(known) then
-        Pool.list(spells, true)
-        return
-    end
+    if not next(known) then return end
 
     local kept = {}
-    local dropped, malformed = false, false
+    local dropped = false
     for i = 1, #spells do
         local entry = spells[i]
         if entry and entry.entityName and not known[entry.entityName] then
             dropped = true
         else
-            if not entry then malformed = true end
             kept[#kept + 1] = entry
         end
     end
     if dropped then state.rpg_spells = kept end
     pruned = true
-    -- 旧档中存在空洞或 false 条目时，仍按原完整读取路径暴露损坏记录。
-    if malformed then Pool.list(state.rpg_spells, true) end
 end
 
--- Global 会重绑整张表；外部还可就地改条目，故不跨请求保存池引用或启用索引。
-function Pool.read(rpg)
+-- pruned 只表示按目录修剪过孤儿。Global 能重绑整张表，公开接口也会返回可原地改写的数组。
+local function current(rpg)
     local state = rpg.get()
     if not pruned then prune(state) end
-    local spells = state.rpg_spells
-    return spells, #spells
+    return state.rpg_spells
+end
+
+function Pool.read(rpg)
+    local spells = current(rpg)
+    local count = #spells
+    -- 即使只取首槽，也要在回血、扣鱼或改界面之前按原顺序读完整池。
+    -- 不生成列表，不缓存校验结果，保证空洞或非法记录在热端和新入端同样报错。
+    for i = 1, count do
+        local _ = spells[i].enabled
+    end
+    return spells, count
 end
 
 function Pool.at(spells, count, slot)
@@ -112,7 +116,7 @@ function Pool.attach(rpg)
     end
 
     function rpg.rebuild_spells(rebuild)
-        local spells = Pool.read(rpg)
+        local spells = current(rpg)
         local active, names = Pool.list(spells, true)
         if rebuild then rpg.get().rpg_spells = active end
         return active, names
