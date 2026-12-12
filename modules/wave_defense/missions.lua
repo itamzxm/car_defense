@@ -57,6 +57,7 @@ local function attempt_regroup_and_restart(surface, search_position, target_posi
     if not this[mission_key] then this[mission_key] = {} end
     this[mission_key][group.unique_id] = {
         target_pos = target_position,
+        created_tick = game.tick,
         retry_count = retry_count + 1,
         active = true
     }
@@ -161,18 +162,21 @@ function Missions.send_allies(kill_forces)
     allied_attack(group, target)
     WPT.get().allied_missions[group.unique_id] = {
         target_pos = target,
+        created_tick = game.tick,
         retry_count = 0,
         active = true
     }
     Task.set_timeout_in_ticks(60 * 60 * 2, kill_forces, units)
 end
 
--- 原任务簿以组 id 作为清理比较值。
 local function clean_missions(missions)
     if not missions then return end
     local current_time = game.tick
-    for id in pairs(missions) do
-        if current_time - id > 36000 then
+    for id, mission in pairs(missions) do
+        -- 旧档没有创建时间，从首次清扫开始计时。组编号与任务年龄无关。
+        if mission.created_tick == nil then
+            mission.created_tick = current_time
+        elseif current_time - mission.created_tick > 36000 then
             missions[id] = nil
         end
     end

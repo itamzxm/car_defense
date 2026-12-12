@@ -245,6 +245,7 @@ function Routes.attack(group)
         if valid(target) then
             this.enemy_missions[group.unique_id] = {
                 target_pos = target.position,
+                created_tick = game.tick,
                 retry_count = 0,
                 active = true
             }
