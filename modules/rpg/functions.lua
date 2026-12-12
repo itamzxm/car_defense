@@ -57,24 +57,6 @@ function(player)
 end
 )
 
--- 以下技能函数已迁移至 spells.lua：jx、ssz、lyly、huo_dun、shui_long_dan、ufo、jgq、
--- lightning_chain、biter_special_forces、ch、advanced_fishing、wudi_turret、
--- huanxing_huoshan_penfa、leizhenyu、diankuang
--- 相关 Token（kill_forces/kill_turret/active_lava_burst_task/leizhenyu_work/
--- diankuang_self_loss_token/diankuang_burst_token）也已迁移至 spells.lua
-
-
-
-
-
-
-
-
-
-
-
-
-
 local desync =
 Token.register(
 function(data)
@@ -103,40 +85,16 @@ end
 end
 )
 
-local function create_healthbar(player, size)
-  return rendering.draw_sprite(
-  {
+local function create_bar(player, size, tint, offset_y)
+  return rendering.draw_sprite{
     sprite = 'virtual-signal/signal-white',
-    tint = Color.green,
+    tint = tint,
     x_scale = size * 8,
     y_scale = size - 0.2,
     render_layer = 'light-effect',
-    target =
-            {
-                entity = player.character,
-                offset = { 0, -2.5 },
-            },
+    target = {entity = player.character, offset = {0, offset_y}},
     surface = player.physical_surface
   }
-)
-end
-
-local function create_manabar(player, size)
-  return rendering.draw_sprite(
-  {
-    sprite = 'virtual-signal/signal-white',
-    tint = Color.blue,
-    x_scale = size * 8,
-    y_scale = size - 0.2,
-    render_layer = 'light-effect',
-       target =
-            {
-                entity = player.character,
-                offset = { 0, -2 },
-            },
-    surface = player.physical_surface
-  }
-)
 end
 
 local function set_bar(min, max, id, mana)
@@ -280,6 +238,29 @@ function Public.validate_player(player)
   return true
 end
 
+-- 扣蓝前更新主面板，扣蓝后更新快捷栏。回蓝在加值前更新两处。
+local function update_panel_mana(player, rpg_t)
+  local frame = player.gui.screen[main_frame_name]
+  if frame then
+    local data = Gui.get_data(frame)
+    if data.mana and data.mana.valid then
+      data.mana.caption = rpg_t.mana
+    end
+  end
+end
+
+local function update_spell_mana(player, rpg_t)
+  local frame = player.gui.screen[spell_gui_frame_name]
+  local spells = frame and frame.spell_table
+  if not spells then return end
+  if spells.mana then
+    spells.mana.caption = math.floor(rpg_t.mana)
+  end
+  if spells.maxmana then
+    spells.maxmana.caption = math.floor(rpg_t.mana_max)
+  end
+end
+
 function Public.remove_mana(player, mana_to_remove)
   local rpg_extra = Public.get('rpg_extra')
   local rpg_t = Public.get_value_from_player(player.index)
@@ -302,13 +283,7 @@ function Public.remove_mana(player, mana_to_remove)
     return
   end
 
-  if player.gui.screen[main_frame_name] then
-    local f = player.gui.screen[main_frame_name]
-    local data = Gui.get_data(f)
-    if data.mana and data.mana.valid then
-      data.mana.caption = rpg_t.mana
-    end
-  end
+  update_panel_mana(player, rpg_t)
 
   rpg_t.mana = rpg_t.mana - mana_to_remove
 
@@ -317,17 +292,7 @@ function Public.remove_mana(player, mana_to_remove)
     return
   end
 
-  if player.gui.screen[spell_gui_frame_name] then
-    local f = player.gui.screen[spell_gui_frame_name]
-    if f['spell_table'] then
-      if f['spell_table']['mana'] then
-        f['spell_table']['mana'].caption = math.floor(rpg_t.mana)
-      end
-      if f['spell_table']['maxmana'] then
-        f['spell_table']['maxmana'].caption = math.floor(rpg_t.mana_max)
-      end
-    end
-  end
+  update_spell_mana(player, rpg_t)
 end
 
 function Public.update_mana(player)
@@ -345,24 +310,8 @@ function Public.update_mana(player)
     rpg_t.mana = rpg_t.mana_max
   end
 
-  if player.gui.screen[main_frame_name] then
-    local f = player.gui.screen[main_frame_name]
-    local data = Gui.get_data(f)
-    if data.mana and data.mana.valid then
-      data.mana.caption = rpg_t.mana
-    end
-  end
-  if player.gui.screen[spell_gui_frame_name] then
-    local f = player.gui.screen[spell_gui_frame_name]
-    if f['spell_table'] then
-      if f['spell_table']['mana'] then
-        f['spell_table']['mana'].caption = math.floor(rpg_t.mana)
-      end
-      if f['spell_table']['maxmana'] then
-        f['spell_table']['maxmana'].caption = math.floor(rpg_t.mana_max)
-      end
-    end
-  end
+  update_panel_mana(player, rpg_t)
+  update_spell_mana(player, rpg_t)
 
   if rpg_t.mana < 1 then
     return
@@ -371,7 +320,7 @@ function Public.update_mana(player)
     if rpg_t.show_bars then
       if player.character and player.character.valid then
         if not rpg_t.mana_bar or not rpg_t.mana_bar.valid then
-          rpg_t.mana_bar = create_manabar(player, 0.5)
+          rpg_t.mana_bar = create_bar(player, 0.5, Color.blue, -2)
         end
         set_bar(rpg_t.mana, rpg_t.mana_max, rpg_t.mana_bar, true)
       end
@@ -400,24 +349,8 @@ function Public.reward_mana(player, mana_to_add)
     return
   end
 
-  if player.gui.screen[main_frame_name] then
-    local f = player.gui.screen[main_frame_name]
-    local data = Gui.get_data(f)
-    if data.mana and data.mana.valid then
-      data.mana.caption = rpg_t.mana
-    end
-  end
-  if player.gui.screen[spell_gui_frame_name] then
-    local f = player.gui.screen[spell_gui_frame_name]
-    if f['spell_table'] then
-      if f['spell_table']['mana'] then
-        f['spell_table']['mana'].caption = math.floor(rpg_t.mana)
-      end
-      if f['spell_table']['maxmana'] then
-        f['spell_table']['maxmana'].caption = math.floor(rpg_t.mana_max)
-      end
-    end
-  end
+  update_panel_mana(player, rpg_t)
+  update_spell_mana(player, rpg_t)
 
   if rpg_t.mana_max < 1 then
     return
@@ -473,7 +406,7 @@ function Public.update_health(player)
       -- Factorio 2.0中max_health已从prototype移至entity
       local max_life = math.floor( player.character.max_health)
       if not rpg_t.health_bar or not rpg_t.health_bar.valid then
-        rpg_t.health_bar = create_healthbar(player, 0.5)
+        rpg_t.health_bar = create_bar(player, 0.5, Color.green, -2.5)
       end
       set_bar(player.character.health, max_life, rpg_t.health_bar)
     else
@@ -668,71 +601,23 @@ function Public.rpg_reset_player(player, one_time_reset)
     player.set_controller({type = defines.controllers.god})
     player.create_character()
   end
-  local rpg_t = Public.get_value_from_player(player.index)
+  local old = Public.get_value_from_player(player.index)
   local rpg_extra = Public.get('rpg_extra')
+  local health_bar, mana_bar, total
+  local spent, level, points_left, xp
   if one_time_reset then
-    local total = rpg_t.total
-    if not total then
-      total = 0
+    spent = old.total or 0
+    if old.text and old.text.valid then
+      old.text.destroy()
+      old.text = nil
     end
-    if rpg_t.text and rpg_t.text.valid then
-      rpg_t.text.destroy()
-      rpg_t.text = nil
-    end
-    local old_level = rpg_t.level
-    local old_points_left = rpg_t.points_left
-    local old_xp = rpg_t.xp
-    rpg_t =
-    Public.set_new_player_tbl(
-    player.index,
-    {
-      level = 1,
-      xp = 0,
-      strength = 10,
-      magicka = 10,
-      dexterity = 10,
-      vitality = 10,
-      mana = 0,
-      mana_max = 0,
-      last_spawned = 0,
-      last_cast_position = {x = 0, y = -5},  -- 使用特殊值表示未设置状态
-      auto_cast_enabled = false,
-      crafting_speed = 0,
-      dropdown_select_index = 1,
-      dropdown_select_index1 = 1,
-      dropdown_select_index2 = 1,
-      dropdown_select_index3 = 1,
-      allocate_index = 1,
-      flame_boots = false,
-      explosive_bullets = false,
-      enable_entity_spawn = false,
-      health_bar = rpg_t.health_bar,
-      mana_bar = rpg_t.mana_bar,
-      points_left = 0,
-      last_floaty_text = visuals_delay,
-      xp_since_last_floaty_text = 0,
-      reset = true,
-      capped = false,
-      bonus = rpg_extra.breached_walls or 1,
-      rotated_entity_delay = 0,
-      last_mined_entity_position = {x = 0, y = 0},
-      show_bars = true,
-      stone_path = false,
-      one_punch = false,
-      transfered_once = false,
-      auto_toggle_features = {
-        stone_path = false,
-        one_punch = false
-      }
-    }
-  )
-  rpg_t.points_left = old_points_left + total
-  rpg_t.xp = round(old_xp)
-  rpg_t.level = old_level
-else
-  Public.set_new_player_tbl(
-  player.index,
-  {
+    level, points_left, xp = old.level, old.points_left, old.xp
+    health_bar, mana_bar = old.health_bar, old.mana_bar
+  else
+    total = 0
+  end
+
+  local rpg_t = Public.set_new_player_tbl(player.index, {
     level = 1,
     xp = 0,
     strength = 10,
@@ -741,11 +626,11 @@ else
     vitality = 10,
     mana = 0,
     mana_max = 0,
-      last_spawned = 0,
-      last_cast_position = {x = 0, y = -5},  -- 使用特殊值表示未设置状态
-      auto_cast_enabled = false,
-      crafting_speed = 0,
-      dropdown_select_index = 1,
+    last_spawned = 0,
+    last_cast_position = {x = 0, y = -5},
+    auto_cast_enabled = false,
+    crafting_speed = 0,
+    dropdown_select_index = 1,
     dropdown_select_index1 = 1,
     dropdown_select_index2 = 1,
     dropdown_select_index3 = 1,
@@ -753,13 +638,15 @@ else
     flame_boots = false,
     explosive_bullets = false,
     enable_entity_spawn = false,
+    health_bar = health_bar,
+    mana_bar = mana_bar,
     points_left = 0,
     last_floaty_text = visuals_delay,
     xp_since_last_floaty_text = 0,
-    reset = false,
+    reset = not not one_time_reset,
     capped = false,
-    total = 0,
-    bonus = 1,
+    total = total,
+    bonus = one_time_reset and rpg_extra.breached_walls or 1,
     rotated_entity_delay = 0,
     last_mined_entity_position = {x = 0, y = 0},
     show_bars = true,
@@ -770,13 +657,16 @@ else
       stone_path = false,
       one_punch = false
     }
-  }
-)
-end
-Public.draw_gui_char_button(player)
-Public.draw_level_text(player)
-Public.update_char_button(player)
-Public.update_player_stats(player)
+  })
+  if one_time_reset then
+    rpg_t.points_left = points_left + spent
+    rpg_t.xp = round(xp)
+    rpg_t.level = level
+  end
+  Public.draw_gui_char_button(player)
+  Public.draw_level_text(player)
+  Public.update_char_button(player)
+  Public.update_player_stats(player)
 end
 
 function Public.rpg_reset_all_players()

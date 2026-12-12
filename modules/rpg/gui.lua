@@ -967,180 +967,112 @@ Gui.on_click(
     end
 )
 
-Gui.on_click(
-    save_button_name,
-    function(event)
-        local player = event.player
-        if not player or not player.valid or not player.character then
-            return
-        end
-
-        local screen = player.gui.screen
-        local frame = screen[settings_frame_name]
-        local data = Gui.get_data(event.element)
-        local health_bar_gui_input = data.health_bar_gui_input
-        local reset_gui_input = data.reset_gui_input
-        local spell_gui_input1 = data.spell_gui_input1
-        local spell_gui_input2 = data.spell_gui_input2
-        local spell_gui_input3 = data.spell_gui_input3
-        local magic_pickup_gui_input = data.magic_pickup_gui_input
-        local movement_speed_gui_input = data.movement_speed_gui_input
-        local flame_boots_gui_input = data.flame_boots_gui_input
-        local explosive_bullets_gui_input = data.explosive_bullets_gui_input
-        local stone_path_gui_input = data.stone_path_gui_input
-        local one_punch_gui_input = data.one_punch_gui_input
-        local auto_cast_gui_input = data.auto_cast_gui_input
-        local auto_allocate_gui_input = data.auto_allocate_gui_input
-
-        local rpg_t = Public.get_value_from_player(player.index)
-
-        if frame and frame.valid then
-            -- 处理自动施法设置
-            if auto_cast_gui_input and auto_cast_gui_input.valid then
-                rpg_t.auto_cast_enabled = auto_cast_gui_input.state
-            end
-
-            if one_punch_gui_input and one_punch_gui_input.valid then
-                if not one_punch_gui_input.state then
-                    rpg_t.one_punch = false
-                elseif one_punch_gui_input.state then
-                    rpg_t.one_punch = true
-                end
-            end
-
-            if stone_path_gui_input and stone_path_gui_input.valid then
-                if not stone_path_gui_input.state then
-                    rpg_t.stone_path = false
-                elseif stone_path_gui_input.state then
-                    rpg_t.stone_path = true
-                end
-            end
-
-            if flame_boots_gui_input and flame_boots_gui_input.valid then
-                if not flame_boots_gui_input.state then
-                    rpg_t.flame_boots = false
-                elseif flame_boots_gui_input.state then
-                    rpg_t.flame_boots = true
-                end
-            end
-
-            if explosive_bullets_gui_input and explosive_bullets_gui_input.valid then
-                if not explosive_bullets_gui_input.state then
-                    rpg_t.explosive_bullets = false
-                elseif explosive_bullets_gui_input.state then
-                    rpg_t.explosive_bullets = true
-                end
-            end
-
-            if movement_speed_gui_input and movement_speed_gui_input.valid then
-                if not movement_speed_gui_input.state then
-                    P.disable_single_modifier(player, 'character_running_speed_modifier', true)
-                    P.update_player_modifiers(player)
-                elseif movement_speed_gui_input.state then
-                    P.disable_single_modifier(player, 'character_running_speed_modifier', false)
-                    P.update_player_modifiers(player)
-                end
-            end
-
-            if magic_pickup_gui_input and magic_pickup_gui_input.valid then
-                if not magic_pickup_gui_input.state then
-                    P.disable_single_modifier(player, 'character_item_pickup_distance_bonus', true)
-                    P.disable_single_modifier(player, 'character_build_distance_bonus', true)
-                    P.disable_single_modifier(player, 'character_item_drop_distance_bonus', true)
-                    P.disable_single_modifier(player, 'character_reach_distance_bonus', true)
-                    P.disable_single_modifier(player, 'character_loot_pickup_distance_bonus', true)
-                    P.disable_single_modifier(player, 'character_resource_reach_distance_bonus', true)
-                    P.update_player_modifiers(player)
-                elseif magic_pickup_gui_input.state then
-                    P.disable_single_modifier(player, 'character_item_pickup_distance_bonus', false)
-                    P.disable_single_modifier(player, 'character_build_distance_bonus', false)
-                    P.disable_single_modifier(player, 'character_item_drop_distance_bonus', false)
-                    P.disable_single_modifier(player, 'character_reach_distance_bonus', false)
-                    P.disable_single_modifier(player, 'character_loot_pickup_distance_bonus', false)
-                    P.disable_single_modifier(player, 'character_resource_reach_distance_bonus', false)
-                    P.update_player_modifiers(player)
-                end
-            end
-            if spell_gui_input1 and spell_gui_input1.valid and spell_gui_input1.selected_index then
-                rpg_t.dropdown_select_index1 = spell_gui_input1.selected_index
-            end
-            if spell_gui_input2 and spell_gui_input2.valid and spell_gui_input2.selected_index then
-                rpg_t.dropdown_select_index2 = spell_gui_input2.selected_index
-            end
-            if spell_gui_input3 and spell_gui_input3.valid and spell_gui_input3.selected_index then
-                rpg_t.dropdown_select_index3 = spell_gui_input3.selected_index
-            end
-            if auto_allocate_gui_input and auto_allocate_gui_input.valid and auto_allocate_gui_input.selected_index then
-                rpg_t.allocate_index = auto_allocate_gui_input.selected_index
-            end
-            if player.gui.screen[spell_gui_frame_name] then
-                Public.update_spell_gui(player, nil)
-            end
-
-            if reset_gui_input and reset_gui_input.valid and reset_gui_input.state then
-                if not rpg_t.reset then
-                    rpg_t.allocate_index = 1
-                    rpg_t.reset = true
-                    Public.rpg_reset_player(player, true)
-                end
-            end
-            if health_bar_gui_input and health_bar_gui_input.valid then
-                if not health_bar_gui_input.state then
-                    rpg_t.show_bars = false
-                    Public.update_health(player)
-                    Public.update_mana(player)
-                elseif health_bar_gui_input.state then
-                    rpg_t.show_bars = true
-                    Public.update_health(player)
-                    Public.update_mana(player)
-                end
-            end
-
-            remove_settings_frame(event.element)
-
-            if player.gui.screen[main_frame_name] then
-                toggle(player, true)
-            end
-        end
+local function save_checkbox(rpg_t, key, input)
+    if input and input.valid then
+        rpg_t[key] = not not input.state
     end
-)
+end
 
-Gui.on_click(
-    discard_button_name,
-    function(event)
-        local player = event.player
-        local screen = player.gui.screen
-        local frame = screen[settings_frame_name]
-        if not player or not player.valid or not player.character then
-            return
-        end
-        if frame and frame.valid then
-            Gui.remove_data_recursively(frame)
-            frame.destroy()
-        end
+local function save_selection(rpg_t, key, input)
+    if input and input.valid and input.selected_index then
+        rpg_t[key] = input.selected_index
     end
-)
+end
 
-Gui.on_click(
-    settings_button_name,
-    function(event)
-        local player = event.player
-        local screen = player.gui.screen
-        local frame = screen[settings_frame_name]
-        if not player or not player.valid or not player.character then
-            return
-        end
+local reach_modifiers = {
+    'character_item_pickup_distance_bonus',
+    'character_build_distance_bonus',
+    'character_item_drop_distance_bonus',
+    'character_reach_distance_bonus',
+    'character_loot_pickup_distance_bonus',
+    'character_resource_reach_distance_bonus'
+}
 
-     
-
-        if frame and frame.valid then
-            Gui.remove_data_recursively(frame)
-            frame.destroy()
-        else
-            Public.extra_settings(player)
-        end
+Gui.on_click(save_button_name, function(event)
+    local player = event.player
+    if not player or not player.valid or not player.character then
+        return
     end
-)
+
+    local screen = player.gui.screen
+    local frame = screen[settings_frame_name]
+    local data = Gui.get_data(event.element)
+    local rpg_t = Public.get_value_from_player(player.index)
+    if not frame or not frame.valid then
+        return
+    end
+
+    local auto = data.auto_cast_gui_input
+    if auto and auto.valid then
+        rpg_t.auto_cast_enabled = auto.state
+    end
+    -- 旧存档中已打开的设置页仍可能携带这些控件。
+    save_checkbox(rpg_t, 'one_punch', data.one_punch_gui_input)
+    save_checkbox(rpg_t, 'stone_path', data.stone_path_gui_input)
+    save_checkbox(rpg_t, 'flame_boots', data.flame_boots_gui_input)
+    save_checkbox(rpg_t, 'explosive_bullets', data.explosive_bullets_gui_input)
+
+    local movement = data.movement_speed_gui_input
+    if movement and movement.valid then
+        P.disable_single_modifier(player, 'character_running_speed_modifier', not movement.state)
+        P.update_player_modifiers(player)
+    end
+    local pickup = data.magic_pickup_gui_input
+    if pickup and pickup.valid then
+        local disabled = not pickup.state
+        for _, key in ipairs(reach_modifiers) do
+            P.disable_single_modifier(player, key, disabled)
+        end
+        P.update_player_modifiers(player)
+    end
+
+    for n = 1, 3 do
+        save_selection(rpg_t, 'dropdown_select_index' .. n, data['spell_gui_input' .. n])
+    end
+    save_selection(rpg_t, 'allocate_index', data.auto_allocate_gui_input)
+    if player.gui.screen[spell_gui_frame_name] then
+        Public.update_spell_gui(player, nil)
+    end
+
+    local reset = data.reset_gui_input
+    if reset and reset.valid and reset.state and not rpg_t.reset then
+        rpg_t.allocate_index = 1
+        rpg_t.reset = true
+        Public.rpg_reset_player(player, true)
+    end
+    local bars = data.health_bar_gui_input
+    if bars and bars.valid then
+        rpg_t.show_bars = not not bars.state
+        Public.update_health(player)
+        Public.update_mana(player)
+    end
+
+    remove_settings_frame(event.element)
+    if player.gui.screen[main_frame_name] then
+        toggle(player, true)
+    end
+end)
+
+local function settings_click(event, open_if_closed)
+    local player = event.player
+    local frame = player.gui.screen[settings_frame_name]
+    if not player or not player.valid or not player.character then
+        return
+    end
+    if frame and frame.valid then
+        remove_settings_frame(frame)
+    elseif open_if_closed then
+        Public.extra_settings(player)
+    end
+end
+
+Gui.on_click(discard_button_name, function(event)
+    settings_click(event, false)
+end)
+
+Gui.on_click(settings_button_name, function(event)
+    settings_click(event, true)
+end)
 
 Gui.on_click(
     transfer_button_name,
@@ -1218,59 +1150,22 @@ Gui.on_click(
     end
 )
 
-Gui.on_click(
-    spell1_button_name,
-    function(event)
+local function spell_click(slot)
+    return function(event)
         local player = event.player
-        local screen = player.gui.screen
-        local frame = screen[spell_gui_frame_name]
+        local frame = player.gui.screen[spell_gui_frame_name]
         if not player or not player.valid or not player.character then
             return
         end
-
-      
-
         if frame and frame.valid then
-            Public.update_spell_gui(player, 1)
+            Public.update_spell_gui(player, slot)
         end
     end
-)
+end
 
-Gui.on_click(
-    spell2_button_name,
-    function(event)
-        local player = event.player
-        local screen = player.gui.screen
-        local frame = screen[spell_gui_frame_name]
-        if not player or not player.valid or not player.character then
-            return
-        end
-
-   
-
-        if frame and frame.valid then
-            Public.update_spell_gui(player, 2)
-        end
-    end
-)
-
-Gui.on_click(
-    spell3_button_name,
-    function(event)
-        local player = event.player
-        local screen = player.gui.screen
-        local frame = screen[spell_gui_frame_name]
-        if not player or not player.valid or not player.character then
-            return
-        end
-
-    
-
-        if frame and frame.valid then
-            Public.update_spell_gui(player, 3)
-        end
-    end
-)
+Gui.on_click(spell1_button_name, spell_click(1))
+Gui.on_click(spell2_button_name, spell_click(2))
+Gui.on_click(spell3_button_name, spell_click(3))
 
 local function panel_spell_click(event, n)
     local player = event.player

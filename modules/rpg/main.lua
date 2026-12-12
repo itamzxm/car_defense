@@ -58,6 +58,19 @@ local function train_type_cause(cause)
   return players
 end
 
+local function vehicle_players(cause)
+  local players = {}
+  local driver = cause.get_driver()
+  if driver and driver.player then
+    players[#players + 1] = driver.player
+  end
+  local passenger = cause.get_passenger()
+  if passenger and passenger.player then
+    players[#players + 1] = passenger.player
+  end
+  return players
+end
+
 local get_cause_player = {
   ['character'] = function(cause)
     if not cause.player then
@@ -74,38 +87,8 @@ local get_cause_player = {
     end
     return {game.players[cause.last_user.index]}
   end,
-  ['car'] = function(cause)
-    local players = {}
-    local driver = cause.get_driver()
-    if driver then
-      if driver.player then
-        players[#players + 1] = driver.player
-      end
-    end
-    local passenger = cause.get_passenger()
-    if passenger then
-      if passenger.player then
-        players[#players + 1] = passenger.player
-      end
-    end
-    return players
-  end,
-  ['spider-vehicle'] = function(cause)
-    local players = {}
-    local driver = cause.get_driver()
-    if driver then
-      if driver.player then
-        players[#players + 1] = driver.player
-      end
-    end
-    local passenger = cause.get_passenger()
-    if passenger then
-      if passenger.player then
-        players[#players + 1] = passenger.player
-      end
-    end
-    return players
-  end,
+  ['car'] = vehicle_players,
+  ['spider-vehicle'] = vehicle_players,
   ['locomotive'] = train_type_cause,
   ['cargo-wagon'] = train_type_cause,
   ['artillery-wagon'] = train_type_cause,
@@ -123,7 +106,31 @@ end
 end
 )
 
+-- 炮塔优先归放置者，其次归最后使用者。无人认领时，两个入口的入池和分配规则不同。
+local function award_turret_xp(cause, amount, players)
+  if amount then
+    local owners = WPT.get().gun_turret
+    local owner = owners and owners[cause.unit_number]
+    local player = owner and game.players[owner]
+    if player and player.valid and player.character and player.character.valid then
+      Public.gain_xp(player, amount)
+      return
+    end
+    if cause.last_user and cause.last_user.valid then
+      Public.gain_xp(cause.last_user, amount)
+      return
+    end
+  end
 
+  if players then
+    local inserted = Public.add_to_global_pool(amount or 0.5, true)
+    for _, player in pairs(players) do
+      Public.gain_xp(player, inserted, true)
+    end
+  else
+    Public.add_to_global_pool(amount or 0.5, false)
+  end
+end
 
 local function on_entity_died(event)
   if not event.entity or not event.entity.valid then
@@ -169,129 +176,36 @@ local function on_entity_died(event)
   end
 
   local cause = event.cause
-  local type = cause.type
-  if not type then
-    goto continue
+  local kind = cause.type
+  if kind and cause.force.index == 1 and die_cause[kind] then
+    local amount = rpg_extra.rpg_xp_yield[entity.name]
+    award_turret_xp(cause, amount and amount / 5)
+    return
   end
 
-  if cause.force.index == 1 then
-    if die_cause[type] then
-      if rpg_extra.rpg_xp_yield[entity.name] then
-        local amount = rpg_extra.rpg_xp_yield[entity.name]
-        amount = amount / 5
-        
-        -- 尝试给放置炮塔的玩家经验
-        local this = WPT.get()
-        if this.gun_turret and this.gun_turret[cause.unit_number] then
-          local player = game.players[this.gun_turret[cause.unit_number]]
-          if player and player.valid and player.character and player.character.valid then
-            Public.gain_xp(player, amount)
-          else
-            -- 如果找不到玩家，尝试使用last_user
-            if cause.last_user and cause.last_user.valid then
-              Public.gain_xp(cause.last_user, amount)
-            else
-              -- 如果没有last_user，则放入全局经验池
-              Public.add_to_global_pool(amount, false)
-            end
-          end
-        else
-          -- 如果找不到炮塔所有者，尝试使用last_user
-          if cause.last_user and cause.last_user.valid then
-            Public.gain_xp(cause.last_user, amount)
-          else
-            -- 如果没有last_user，则放入全局经验池
-            Public.add_to_global_pool(amount, false)
-          end
-        end
-      else
-        Public.add_to_global_pool(0.5, false)
-      end
-      return
+  if cause.force.index == entity.force.index then return end
+  local resolve_players = get_cause_player[kind]
+  if not resolve_players then return end
+  local players = resolve_players(cause)
+  if not players or not players[1] then return end
+
+  if die_cause[kind] then
+    award_turret_xp(cause, rpg_extra.rpg_xp_yield[entity.name], players)
+    return
+  end
+
+  for _, player in pairs(players) do
+    if game.forces.enemy.get_evolution_factor() >= 0.2 then
+      local index = player.index
     end
-  end
-
-  ::continue::
-
-  if cause.force.index == entity.force.index then
-    return
-  end
-
-  if not get_cause_player[cause.type] then
-    return
-  end
-
-  local players = get_cause_player[cause.type](cause)
-  if not players then
-    return
-  end
-  if not players[1] then
-    return
-  end
-
-  local this=WPT.get()
- 
-  --Grant normal XP
-  -- 检查是否是炮塔击杀
-  if die_cause[cause.type] then
-    -- 炮塔击杀普通敌人，直接给炮塔所有者经验
-    if rpg_extra.rpg_xp_yield[entity.name] then
-      local amount = rpg_extra.rpg_xp_yield[entity.name]
-      
-      -- 尝试给放置炮塔的玩家经验
-      if this.gun_turret and this.gun_turret[cause.unit_number] then
-        local player = game.players[this.gun_turret[cause.unit_number]]
-        if player and player.valid and player.character and player.character.valid then
-          Public.gain_xp(player, amount)
-          -- 炮塔击杀不再给玩家回蓝
-        else
-          -- 如果找不到玩家，尝试使用last_user
-          if cause.last_user and cause.last_user.valid then
-            Public.gain_xp(cause.last_user, amount)
-          else
-            -- 如果没有last_user，则放入全局经验池
-            local inserted = Public.add_to_global_pool(amount, true)
-            for _, p in pairs(players) do
-              Public.gain_xp(p, inserted, true)
-            end
-          end
-        end
-      else
-        -- 如果找不到炮塔所有者，尝试使用last_user
-        if cause.last_user and cause.last_user.valid then
-          Public.gain_xp(cause.last_user, amount)
-        else
-          -- 如果没有last_user，则放入全局经验池
-          local inserted = Public.add_to_global_pool(amount, true)
-          for _, p in pairs(players) do
-            Public.gain_xp(p, inserted, true)
-          end
-        end
-      end
+    local amount = rpg_extra.rpg_xp_yield[entity.name]
+    if not amount then
+      Public.gain_xp(player, 0.5)
+    elseif rpg_extra.turret_kills_to_global_pool then
+      local inserted = Public.add_to_global_pool(amount, true)
+      Public.gain_xp(player, inserted, true)
     else
-      local inserted = Public.add_to_global_pool(0.5, true)
-      for _, p in pairs(players) do
-        Public.gain_xp(p, inserted, true)
-      end
-    end
-  else
-    -- 非炮塔击杀，按原逻辑处理
-    for _, player in pairs(players) do
-      if game.forces.enemy.get_evolution_factor() >= 0.2 then
-        local index = player.index
-      end
-
-      if rpg_extra.rpg_xp_yield[entity.name] then
-        local amount = rpg_extra.rpg_xp_yield[entity.name]
-        if rpg_extra.turret_kills_to_global_pool then
-          local inserted = Public.add_to_global_pool(amount, true)
-          Public.gain_xp(player, inserted, true)
-        else
-          Public.gain_xp(player, amount)
-        end
-      else
-        Public.gain_xp(player, 0.5)
-      end
+      Public.gain_xp(player, amount)
     end
   end
 end
@@ -645,10 +559,39 @@ local function damage_entity(e)
   end
 end
 
+local worm_names = {
+  ['small-worm-turret'] = true,
+  ['medium-worm-turret'] = true,
+  ['big-worm-turret'] = true,
+  ['behemoth-worm-turret'] = true
+}
+
+local function track_summon(key, limit_key, unit)
+  local this = WPT.get()
+  if not this[key] then this[key] = {} end
+  local active = {}
+  for _, existing in pairs(this[key]) do
+    if existing.valid then
+      active[#active + 1] = existing
+    end
+  end
+  this[key] = active
+  if #active >= this[limit_key] then
+    active[1].destroy()
+    this[key][1] = nil
+  end
+  this[key][#this[key] + 1] = unit
+end
+
+local function spell_radius(player, config)
+  local reach = player.character_reach_distance_bonus * 3 + 15
+  local limit = config.max_range
+  if reach >= limit then return limit end
+  return reach
+end
 
 local function on_player_used_capsule(event)
   local enable_mana = Public.get('rpg_extra').enable_mana
-  local surface_name = Public.get('rpg_extra').surface_name
   if not enable_mana then
     return
   end
@@ -670,22 +613,7 @@ local function on_player_used_capsule(event)
     return
   end
 
-  local item = event.item
-
-  if not item then
-    return
-  end
-
-  local name = item.name
-
-
-  -- if player.physical_surface ~= game.surfaces['nauvis'] and not string.find(player.physical_surface.name, "yiciyuan") then
-  --   return
-  -- end
-
-  if name ~= 'raw-fish' then
-    return
-  end
+  if not event.item or event.item.name ~= 'raw-fish' then return end
 
   Public.get_heal_modifier_from_using_fish(player)
 
@@ -714,29 +642,13 @@ local function on_player_used_capsule(event)
     return
   end
 
-  local  dist_bonus
-  if projectile_types[object.entityName] then
-    dist_bonus= player.character_reach_distance_bonus*3+15
-
-    local dist=projectile_types[object.entityName].max_range
-    if dist_bonus>= dist then
-      dist_bonus=dist
-    end
-  end
-
-  if object.itam_code then
-    dist_bonus= player.character_reach_distance_bonus*3+15
-
-    local dist=itam_spell[object.entityName].max_range
-    if dist_bonus>= dist then
-      dist_bonus=dist
-    end
-
-  end
-
   local radius = 15
-  if dist_bonus then
-    radius=dist_bonus
+  local projectile = projectile_types[object.entityName]
+  if projectile then
+    radius = spell_radius(player, projectile)
+  end
+  if object.itam_code then
+    radius = spell_radius(player, itam_spell[object.entityName])
   end
   local area = {
     left_top = {x = position.x - radius, y = position.y - radius},
@@ -763,77 +675,31 @@ local function on_player_used_capsule(event)
   local target_pos
   if object.target then
     target_pos = {position.x, position.y}
-  elseif projectile_types[object.entityName] then
-    local coord_modifier = get_near_coord_modifier(projectile_types[object.entityName].max_range)
+  elseif projectile then
+    local coord_modifier = get_near_coord_modifier(projectile.max_range)
     target_pos = {position.x + coord_modifier.x, position.y + coord_modifier.y}
   end
 
-  local range
-  if object.range then
-    range = object.range
-  else
-    range = 0
-  end
-
-  local force
-  if object.force then
-    force = object.force
-  else
-    force = 'player'
-  end
-
+  local range = object.range or 0
+  local force = object.force or 'player'
 
   if object.itam_code then
-    local spell_success=false
-    local spell_daoju=Spells.upgrade_spell(player, object.entityName, false)
-
-    -- 通用 handler 调度：从 spells.lua 的 handlers 表查找对应函数
+    local level = Spells.upgrade_spell(player, object.entityName, false)
     local handler = Spells.handlers[object.entityName]
-    if handler then
-      if handler(position, surface, player, spell_daoju) then
-        spell_success=true
-      end
-    end
-
-    --重构位置
-    if spell_success then
+    local success = handler and handler(position, surface, player, level)
+    if success then
       Public.remove_mana(player, object.mana_cost)
-      player.create_local_flying_text{
-        text = {'rpg_main.object_spawned', object.name},
-        color = Color.success,
-        position = position,
-        speed = 0.8
-      }
-      --p(({'rpg_main.object_spawned', object.name}), Color.success)
-      Spells.upgrade_spell(player, object.entityName, true)
-
-      -- 保存偏移
-    else
-      player.create_local_flying_text{
-        text = {'itam_spells.fail'},
-        color = Color.fail,
-        position = position,
-        speed = 0.8
-      }
-      --p(({'itam_spells.fail'}), Color.fail)
     end
-
-
-
-    rpg_t.last_spawned = game.tick + object.tick
-    -- 保存相对于玩家的偏移量，而不是绝对位置
-    local player_pos = player.physical_position
-    local offset = {
-      x = position.x - player_pos.x,
-      y = position.y - player_pos.y
+    player.create_local_flying_text{
+      text = success and {'rpg_main.object_spawned', object.name} or {'itam_spells.fail'},
+      color = success and Color.success or Color.fail,
+      position = position,
+      speed = 0.8
     }
-    rpg_t.last_cast_position = offset
-  Public.update_mana(player)
-
-  return
-  end
-
-  if object.entityName == 'suicidal_comfylatron' then
+    if success then
+      Spells.upgrade_spell(player, object.entityName, true)
+    end
+  elseif object.entityName == 'suicidal_comfylatron' then
     Public.suicidal_comfylatron(position, surface)
     p(({'rpg_main.suicidal_comfylatron', 'Suicidal Comfylatron'}), Color.success)
     Public.remove_mana(player, object.mana_cost)
@@ -888,13 +754,13 @@ local function on_player_used_capsule(event)
     player.insert({name = object.entityName, count = object.amount})
     p(({'rpg_main.object_spawned', object.name}), Color.success)
     Public.remove_mana(player, object.mana_cost)
-  elseif projectile_types[object.entityName] then -- projectiles
+  elseif projectile then
     for i = 1, object.amount do
       local damage_area = {
         left_top = {x = position.x - 2, y = position.y - 2},
         right_bottom = {x = position.x + 2, y = position.y + 2}
       }
-      create_projectile(surface, projectile_types[object.entityName].name, position, force, target_pos, range,player)
+      create_projectile(surface, projectile.name, position, force, target_pos, range, player)
       if object.damage then
         for _, e in pairs(surface.find_entities_filtered({area = damage_area})) do
           damage_entity(e)
@@ -913,49 +779,11 @@ local function on_player_used_capsule(event)
         local unit = surface.create_entity({name = object.entityName, position = position, force = force})
         pet.biter_pets_tame_unit(player, unit)
         Public.remove_mana(player, object.mana_cost)
-        if object.entityName =='biter-spawner' or object.entityName =='spitter-spawner' then 
-          local this=WPT.get()
-          if not this.nest then this.nest ={} end
-          --整理生成新的数组
-          local new_nest={}
-          for i ,v in pairs(this.nest) do 
-            if v.valid then 
-              new_nest[#new_nest+1]=v
-            end
-          end
-          this.nest=new_nest
-          if #this.nest >= this.max_nest_number then 
-            this.nest[1].destroy()
-            this.nest[1]=nil
-          end 
-          this.nest[#this.nest+1]=unit
+        if object.entityName == 'biter-spawner' or object.entityName == 'spitter-spawner' then
+          track_summon('nest', 'max_nest_number', unit)
+        elseif worm_names[object.entityName] then
+          track_summon('worm', 'max_worm_number', unit)
         end
-
-      local worm_name={
-        ['small-worm-turret'] = true,
-        ['medium-worm-turret'] = true,
-        ['big-worm-turret'] = true,
-        ['behemoth-worm-turret'] = true
-      }
-      if worm_name[object.entityName] then 
-        local this=WPT.get()
-        if not this.worm then this.worm ={} end
-        --整理生成新的数组
-        local new_nest={}
-        for i ,v in pairs(this.worm) do 
-          if v.valid then 
-            new_nest[#new_nest+1]=v
-          end
-        end
-        this.worm=new_nest
-        if #this.worm >= this.max_worm_number then 
-          this.worm[1].destroy()
-          this.worm[1]=nil
-        end 
-        this.worm[#this.worm+1]=unit
-      end
-
-
       elseif object.aoe then
         for x = 1, -1, -1 do
           for y = 1, -1, -1 do
@@ -982,23 +810,15 @@ local function on_player_used_capsule(event)
     end
   end
 
-
+  -- 自定义技能执行失败也沿用原冷却，并记录下一次自动施法的相对位置。
   rpg_t.last_spawned = game.tick + object.tick
-  -- 保存相对于玩家的偏移量，而不是绝对位置
   local player_pos = player.physical_position
-  local offset = {
+  rpg_t.last_cast_position = {
     x = position.x - player_pos.x,
     y = position.y - player_pos.y
   }
- 
-  rpg_t.last_cast_position = offset
-
   Public.update_mana(player)
-
-  return
 end
-
-
 
 local function on_player_changed_surface(event)
   local player = game.get_player(event.player_index)

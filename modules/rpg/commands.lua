@@ -10,51 +10,15 @@ local Color = require 'utils.color_presets'
 
 local round = math.round
 
-local validate_args = function(data)
-    local player = data.player
-    local target = data.target
+local function connected_character(player)
+    return player and player.valid and player.character and player.connected and game.players[player.index]
+end
+
+local function validate_args(player, target)
     local rpg_t = Public.get_value_from_player(target.index)
-
-    if not target then
+    if not connected_character(target) or not connected_character(player) then
         return false
     end
-
-    if not target.valid then
-        return false
-    end
-
-    if not target.character then
-        return false
-    end
-
-    if not target.connected then
-        return false
-    end
-
-    if not game.players[target.index] then
-        return false
-    end
-
-    if not player then
-        return false
-    end
-
-    if not player.valid then
-        return false
-    end
-
-    if not player.character then
-        return false
-    end
-
-    if not player.connected then
-        return false
-    end
-
-    if not game.players[player.index] then
-        return false
-    end
-
     if not target or not game.players[target.index] then
         Utils.print_to(player, 'Invalid name.')
         return false
@@ -105,11 +69,7 @@ commands.add_command(
         end
 
         local param = cmd.parameter
-        if not param then
-            return
-        end
-
-        if param == '' then
+        if not param or param == '' then
             return
         end
 
@@ -118,15 +78,8 @@ commands.add_command(
             return
         end
 
-        local data = {
-            player = player,
-            target = target
-        }
-
-        if validate_args(data) then
-            local msg = print_stats(target)
-           -- player.play_sound {path = 'utility/scenario_message', volume_modifier = 1}
-            game.print(msg)
+        if validate_args(player, target) then
+            game.print(print_stats(target))
         else
             player.print('Please type a name of a player who is connected.', Color.warning)
         end
@@ -138,76 +91,37 @@ if _DEBUG then
         'give_xp',
         'DEBUG ONLY - if you are seeing this then this map is running on debug-mode.',
         function(cmd)
-            local p
             local player = game.player
             local param = tonumber(cmd.parameter)
-
-            if player then
-                if player ~= nil then
-                    p = player.print
-                    if not player.admin then
-                        p("[ERROR] You're not admin!", Color.fail)
-                        return
-                    end
-                    if not param then
-                        return
-                    end
-                    p('Distributed ' .. param .. ' of xp.')
-                    Public.give_xp(param)
-                end
-            end
-        end
-    )
-    commands.add_command(
-        'rpg_debug_module',
-        '',
-        function()
-            local player = game.player
-
-            if not (player and player.valid) then
-                return
-            end
-
+            if not player then return end
             if not player.admin then
+                player.print("[ERROR] You're not admin!", Color.fail)
                 return
             end
-
-            Public.toggle_debug()
+            if not param then return end
+            player.print('Distributed ' .. param .. ' of xp.')
+            Public.give_xp(param)
         end
     )
 
-    commands.add_command(
-        'rpg_debug_one_punch',
-        '',
-        function()
-            local player = game.player
+    local function is_admin()
+        local player = game.player
+        return player and player.valid and player.admin
+    end
 
-            if not (player and player.valid) then
-                return
-            end
+    commands.add_command('rpg_debug_module', '', function()
+        if is_admin() then Public.toggle_debug() end
+    end)
 
-            if not player.admin then
-                return
-            end
-
-            Public.toggle_debug_one_punch()
-        end
-    )
+    commands.add_command('rpg_debug_one_punch', '', function()
+        if is_admin() then Public.toggle_debug_one_punch() end
+    end)
 
     commands.add_command(
         'rpg_cheat_stats',
         '',
         function()
-            local player = game.player
-
-            if not (player and player.valid) then
-                return
-            end
-
-            if not player.admin then
-                return
-            end
-
+            if not is_admin() then return end
             local data = Public.get('rpg_t')
             for k, _ in pairs(data) do
                 data[k].dexterity = 999

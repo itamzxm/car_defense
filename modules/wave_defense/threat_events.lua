@@ -408,141 +408,80 @@ local function remove_unit(entity, skip_revive)
 end
 end
 
-local function place_nest_near_unit_group()
-  local unit_groups = WD.get('unit_groups')
-  local random_group = WD.get('random_group')
-  local group = unit_groups[random_group]
-  if not group then
-    return
-  end
-  if not group.valid then
-    return
-  end
-  if not group.members then
-    return
-  end
-  if not group.members[1] then
+local function random_group_member(group)
+  if not group or not group.valid or not group.members or not group.members[1] then
     return
   end
   local unit = group.members[math_random(1, #group.members)]
-  if not unit.valid then
-    return
-  end
+  if unit.valid then return unit end
+end
+
+local function building_nearby(unit, position, kind, radius)
+  return unit.surface.count_entities_filtered({
+    type = kind,
+    force = unit.force,
+    area = {{position.x - radius, position.y - radius}, {position.x + radius, position.y + radius}}
+  }) > 0
+end
+
+local function consume_builder(unit, position)
+  unit.surface.create_entity({name = 'blood-explosion-huge', position = position})
+  unit.surface.create_entity({name = 'blood-explosion-huge', position = unit.position})
+  remove_unit(unit, true)
+  unit.destroy()
+end
+
+local function place_nest_near_unit_group()
+  local unit = random_group_member(WD.get('unit_groups')[WD.get('random_group')])
+  if not unit then return end
   local name = 'biter-spawner'
   if math_random(1, 3) == 1 then
     name = 'spitter-spawner'
   end
   local position = unit.surface.find_non_colliding_position(name, unit.position, 12, 1)
-  if not position then
+  if not position or building_nearby(unit, position, 'unit-spawner', WD.get('nest_building_density')) then
     return
   end
-  local r = WD.get('nest_building_density')
-  if
-  unit.surface.count_entities_filtered(
-  {
-    type = 'unit-spawner',
-    force = unit.force,
-    area = {{position.x - r, position.y - r}, {position.x + r, position.y + r}}
-  }
-) > 0
-then
-  return
-end
-local spawner = unit.surface.create_entity({name = name, position = position, force = unit.force})
-local nests = WD.get('nests')
-nests[#nests + 1] = spawner
-unit.surface.create_entity({name = 'blood-explosion-huge', position = position})
-unit.surface.create_entity({name = 'blood-explosion-huge', position = unit.position})
-remove_unit(unit, true)
-unit.destroy()
-local threat = WD.get('threat')
-WD.set('threat', threat - threat_values[name])
-return true
+  local spawner = unit.surface.create_entity({name = name, position = position, force = unit.force})
+  local nests = WD.get('nests')
+  nests[#nests + 1] = spawner
+  consume_builder(unit, position)
+  WD.set('threat', WD.get('threat') - threat_values[name])
+  return true
 end
 
 function Public.build_nest()
-  local threat = WD.get('threat')
-  if threat < 1024 then
-    return
-  end
-  local index = WD.get('index')
-  if index == 0 then
-    return
-  end
-  for _ = 1, 2, 1 do
-    if place_nest_near_unit_group() then
-      return
-    end
+  if WD.get('threat') < 1024 or WD.get('index') == 0 then return end
+  for _ = 1, 2 do
+    if place_nest_near_unit_group() then return end
   end
 end
 
 function Public.build_worm()
   local threat = WD.get('threat')
-  if threat < 512 then
-    return
-  end
-  local worm_building_chance = WD.get('worm_building_chance')
-  if math_random(1, worm_building_chance) ~= 1 then
-    return
-  end
-
-  local index = WD.get('index')
-  if index == 0 then
-    return
-  end
+  if threat < 512 then return end
+  if math_random(1, WD.get('worm_building_chance')) ~= 1 then return end
+  if WD.get('index') == 0 then return end
 
   local random_group = WD.get('random_group')
-  local unit_groups = WD.get('unit_groups')
-  local group = unit_groups[random_group]
-  if not group then
-    return
-  end
-  if not group.valid then
-    return
-  end
-  if not group.members then
-    return
-  end
-  if not group.members[1] then
-    return
-  end
-  local unit = group.members[math_random(1, #group.members)]
-  if not unit.valid then
-    return
-  end
+  local unit = random_group_member(WD.get('unit_groups')[random_group])
+  if not unit then return end
 
   local wave_number = WD.get('wave_number')
-
-  local k =game.forces.enemy.get_evolution_factor()*1000
-  if k >wave_number then
-    wave_number=k
+  local evolution = game.forces.enemy.get_evolution_factor() * 1000
+  if evolution > wave_number then
+    wave_number = evolution
   end
   local position = unit.surface.find_non_colliding_position('assembling-machine-1', unit.position, 8, 1)
+  -- 即使落点无效也要完成抽签，以保持随机序列。
   BiterRolls.wave_defense_set_worm_raffle(wave_number)
   local worm = BiterRolls.wave_defense_roll_worm_name()
-  if not position then
+  if not position or building_nearby(unit, position, 'turret', WD.get('worm_building_density')) then
     return
   end
-
-  local worm_building_density = WD.get('worm_building_density')
-  local r = worm_building_density
-  if
-  unit.surface.count_entities_filtered(
-  {
-    type = 'turret',
-    force = unit.force,
-    area = {{position.x - r, position.y - r}, {position.x + r, position.y + r}}
-  }
-) > 0
-then
-  return
-end
-unit.surface.create_entity({name = worm, position = position, force = unit.force})
-unit.surface.create_entity({name = 'blood-explosion-huge', position = position})
-unit.surface.create_entity({name = 'blood-explosion-huge', position = unit.position})
-remove_unit(unit, true)
-unit.destroy()
-WD.set('threat', threat - threat_values[worm])
+  unit.surface.create_entity({name = worm, position = position, force = unit.force})
+  consume_builder(unit, position)
+  WD.set('threat', threat - threat_values[worm])
 end
 
 local function shred_simple_entities(entity)

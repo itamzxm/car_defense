@@ -300,144 +300,31 @@ function Public.set_surface_name(name)
     return this.rpg_extra.surface_name
 end
 
---- Enables the bars that shows above the player character.
---- If you disable mana but enable <enable_health_and_mana_bars> then only health will be shown
----@param value <boolean>
-function Public.enable_health_and_mana_bars(value)
-    if value then
-        this.rpg_extra.enable_health_and_mana_bars = value
-    else
-        this.rpg_extra.enable_health_and_mana_bars = false
+-- Global 在读档时重新绑定 this，不能把旧的 rpg_extra 缓存在闭包中。
+local function extra_setting(key)
+    return function(value)
+        this.rpg_extra[key] = value or false
+        return this.rpg_extra[key]
     end
-
-    return this.rpg_extra.enable_health_and_mana_bars
 end
 
---- Enables the mana feature that allows players to spawn entities.
----@param value <boolean>
-function Public.enable_mana(value)
-    if value then
-        this.rpg_extra.enable_mana = value
-    else
-        this.rpg_extra.enable_mana = false
-    end
-
-    return this.rpg_extra.enable_mana
-end
-
---- It boosts the amount of xp the players get after x amount of waves.
----@param value <boolean>
-function Public.enable_wave_defense(value)
-    if value then
-        this.rpg_extra.enable_wave_defense = value
-    else
-        this.rpg_extra.enable_wave_defense = false
-    end
-
-    return this.rpg_extra.enable_wave_defense
-end
-
---- Enables/disabled flame boots.
----@param value <boolean>
-function Public.enable_flame_boots(value)
-    if value then
-        this.rpg_extra.enable_flame_boots = value
-    else
-        this.rpg_extra.enable_flame_boots = false
-    end
-
-    return this.rpg_extra.enable_flame_boots
-end
-
---- Enables/disabled explosive bullets globally.
----@param value <boolean>
-function Public.enable_explosive_bullets_globally(value)
-    if value then
-        this.rpg_extra.enable_explosive_bullets_globally = value
-    else
-        this.rpg_extra.enable_explosive_bullets_globally = false
-    end
-
-    return this.rpg_extra.enable_explosive_bullets_globally
-end
-
-
---- Enables/disabled explosive bullets.
----@param value <boolean>
-function Public.enable_explosive_bullets(value)
-    if value then
-        this.rpg_extra.enable_explosive_bullets = value
-    else
-        this.rpg_extra.enable_explosive_bullets = false
-    end
-
-    return this.rpg_extra.enable_explosive_bullets
-end
+Public.enable_health_and_mana_bars = extra_setting('enable_health_and_mana_bars')
+Public.enable_mana = extra_setting('enable_mana')
+Public.enable_wave_defense = extra_setting('enable_wave_defense')
+Public.enable_flame_boots = extra_setting('enable_flame_boots')
+Public.enable_explosive_bullets_globally = extra_setting('enable_explosive_bullets_globally')
+Public.enable_explosive_bullets = extra_setting('enable_explosive_bullets')
 
 --- Fetches if the explosive bullets module is activated.
 function Public.get_explosive_bullets()
     return this.rpg_extra.enable_explosive_bullets
 end
 
---- Enables/disabled personal tax.
----@param value <boolean>
-function Public.personal_tax_rate(value)
-    if value then
-        this.rpg_extra.personal_tax_rate = value
-    else
-        this.rpg_extra.personal_tax_rate = false
-    end
-
-    return this.rpg_extra.personal_tax_rate
-end
-
---- Enables/disabled stone-path-tile creation on mined.
----@param value <boolean>
-function Public.enable_stone_path(value)
-    if value then
-        this.rpg_extra.enable_stone_path = value
-    else
-        this.rpg_extra.enable_stone_path = false
-    end
-
-    return this.rpg_extra.enable_stone_path
-end
-
---- Enables/disabled auto-allocations of skill-points.
----@param value <boolean>
-function Public.enable_auto_allocate(value)
-    if value then
-        this.rpg_extra.enable_auto_allocate = value
-    else
-        this.rpg_extra.enable_auto_allocate = false
-    end
-
-    return this.rpg_extra.enable_auto_allocate
-end
-
---- Enables/disabled stone-path-tile creation on mined.
----@param value <boolean>
-function Public.enable_one_punch(value)
-    if value then
-        this.rpg_extra.enable_one_punch = value
-    else
-        this.rpg_extra.enable_one_punch = false
-    end
-
-    return this.rpg_extra.enable_one_punch
-end
-
---- Enables/disabled stone-path-tile creation on mined.
----@param value <boolean>
-function Public.enable_one_punch_globally(value)
-    if value then
-        this.rpg_extra.enable_one_punch_globally = value
-    else
-        this.rpg_extra.enable_one_punch_globally = false
-    end
-
-    return this.rpg_extra.enable_one_punch_globally
-end
+Public.personal_tax_rate = extra_setting('personal_tax_rate')
+Public.enable_stone_path = extra_setting('enable_stone_path')
+Public.enable_auto_allocate = extra_setting('enable_auto_allocate')
+Public.enable_one_punch = extra_setting('enable_one_punch')
+Public.enable_one_punch_globally = extra_setting('enable_one_punch_globally')
 
 --- Retrieves the spells table or a given spell.
 ---@param key <string>

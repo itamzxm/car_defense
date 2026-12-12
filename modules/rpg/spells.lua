@@ -1,15 +1,8 @@
--- spells.lua
--- 魔法技能模块：技能数据 + 升级系统 + 技能实现函数 + 调度 handlers
--- 添加新魔法技能只需修改本文件：
---   1. 在 conjure_items() 末尾添加技能数据
---   2. 在 itam_spell 表登记升级参数（连续升级可留空表 {}，用默认值）
---   3. 编写 Public.技能ID(position, surface, player, times) 函数
---   4. 在 handlers 表注册 handler
---   5. 同步 locale/zh-CN/rpg.cfg 和 locale/en/rpg.cfg
+-- 技能定义和升级参数见 spells_data.lua。新增技能在本文件实现并登记 handlers，同步中英文 locale。
 
 -- 危险面（本仓库补充）：下方 8 发 Token.register（jx_timeout/jgq_work/kill_forces/kill_turret/
 --   active_lava_burst_task/leizhenyu_work/diankuang_self_loss_token/diankuang_burst_token）全部加载期注册，
---   token 序敏感——删/移/插队任一发＝其后全库 func_token 移位；新增 token 只许追加在本区序列尾部。
+--   token 序敏感——删/移/插队任一发＝其后全库 func_token 移位；新增 token 只许追加在全库最后一发之后。
 
 local Public = {}
 
@@ -21,7 +14,7 @@ local EntityCache = require 'maps.amap.entity_cache'
 local P = require 'player_modifiers'
 
 -- 因循环依赖（table.lua 顶层 require spells.lua），spells.lua 不能在顶层 require 'modules.rpg.table'
--- 使用懒加载：在使用 RPG 的函数内部首次调用时 require（require 会缓存，无性能问题）
+-- table.lua 在加载时通过 set_rpg_ref 回填引用。
 local RPG
 
 -- 辅助常量（为避免与 functions.lua 循环依赖，此处独立定义）
@@ -324,80 +317,42 @@ end
 Public.itam_spell = SpellsData.itam_spell
 Public.projectile_types = SpellsData.projectile_types
 
--- ============================================
--- 升级系统（从 main.lua 迁移）
--- 支持两种升级模式：
---   1. 连续升级（need_times+bonus+base 或 lianxu=true）
---   2. 阶段升级（need_list+upgrade_list）
--- 标准化后：默认走连续升级，need_times=50/bonus=1/base=1
--- ============================================
-local function upgrade_lianxu(player, spell_name, up)
-    local this = WPT.get()
-    local index = player.index
-
-    if not this.upgrade_spell[index] then
-        this.upgrade_spell[index] = {}
-    end
-    if not this.upgrade_spell[index][spell_name] then
-        this.upgrade_spell[index][spell_name] = 0
-    end
-
-    if up then
-        this.upgrade_spell[index][spell_name] = this.upgrade_spell[index][spell_name] + 1
-    end
-
-    local times = this.upgrade_spell[index][spell_name]
+-- 两类升级共用玩家计数，均在超过门槛后才生效。
+function Public.upgrade_spell(player, spell_name, up)
     local cfg = Public.itam_spell[spell_name]
-    -- 标准化默认值
-    local base = cfg.base or 1
-    local need_times = cfg.need_times or 50
-    local bonus = cfg.bonus or 1
+    if not cfg then return 1 end
 
+    local upgrades = WPT.get().upgrade_spell
+    local index = player.index
+    if not upgrades[index] then
+        upgrades[index] = {}
+    end
+    local counts = upgrades[index]
+    if not counts[spell_name] then
+        counts[spell_name] = 0
+    end
+    if up then
+        counts[spell_name] = counts[spell_name] + 1
+    end
+
+    local times = counts[spell_name]
+    if cfg.need_list and cfg.upgrade_list then
+        local stage = 1
+        for k, threshold in pairs(cfg.need_list) do
+            if times > threshold then
+                stage = k
+            end
+        end
+        return cfg.upgrade_list[stage]
+    end
+
+    local need_times = cfg.need_times or 50
     local bonus_time = 0
     while times > need_times do
         bonus_time = bonus_time + 1
         times = times - need_times
     end
-    return base + bonus_time * bonus
-end
-
-local function upgrade_stage(player, spell_name, up)
-    local this = WPT.get()
-    local index = player.index
-
-    if not this.upgrade_spell[index] then
-        this.upgrade_spell[index] = {}
-    end
-    if not this.upgrade_spell[index][spell_name] then
-        this.upgrade_spell[index][spell_name] = 0
-    end
-    if up then
-        this.upgrade_spell[index][spell_name] = this.upgrade_spell[index][spell_name] + 1
-    end
-
-    local times = this.upgrade_spell[index][spell_name]
-    local cfg = Public.itam_spell[spell_name]
-    local need_upgrade_list = cfg.need_list
-    local get_upgrade_list = cfg.upgrade_list
-
-    local spell_index = 1
-    for k, v in pairs(need_upgrade_list) do
-        if times > v then
-            spell_index = k
-        end
-    end
-    return get_upgrade_list[spell_index]
-end
-
-function Public.upgrade_spell(player, spell_name, up)
-    local cfg = Public.itam_spell[spell_name]
-    if not cfg then return 1 end
-    -- 阶段升级模式（need_list+upgrade_list）
-    if cfg.need_list and cfg.upgrade_list then
-        return upgrade_stage(player, spell_name, up)
-    end
-    -- 默认：连续升级模式（标准化）
-    return upgrade_lianxu(player, spell_name, up)
+    return (cfg.base or 1) + bonus_time * (cfg.bonus or 1)
 end
 
 -- ============================================

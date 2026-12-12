@@ -439,12 +439,17 @@ end
 
 Public.get_table = Public.get
 
-function Public.clear_corpses(value)
-    if (value or value == false) then
-        this.clear_corpses = value
+-- nil 只读取。false、0 等显式传入的值原样写回。
+local function setting(key)
+    return function(value)
+        if value ~= nil then
+            this[key] = value
+        end
+        return this[key]
     end
-    return this.clear_corpses
 end
+
+Public.clear_corpses = setting('clear_corpses')
 
 function Public.get_wave()
     return this.wave_number
@@ -454,23 +459,13 @@ function Public.get_disable_threat_below_zero()
     return this.disable_threat_below_zero
 end
 
-function Public.set_disable_threat_below_zero(boolean)
-    if (boolean or boolean == false) then
-        this.disable_threat_below_zero = boolean
-    end
-    return this.disable_threat_below_zero
-end
+Public.set_disable_threat_below_zero = setting('disable_threat_below_zero')
 
 function Public.get_alert_boss_wave()
     return this.alert_boss_wave
 end
 
-function Public.alert_boss_wave(boolean)
-    if (boolean or boolean == false) then
-        this.alert_boss_wave = boolean
-    end
-    return this.alert_boss_wave
-end
+Public.alert_boss_wave = setting('alert_boss_wave')
 
 function Public.set_spawn_position(tbl)
     if type(tbl) == 'table' then
@@ -481,61 +476,14 @@ function Public.set_spawn_position(tbl)
     return this.spawn_position
 end
 
-function Public.remove_entities(boolean)
-    if (boolean or boolean == false) then
-        this.remove_entities = boolean
-    end
-    return this.remove_entities
-end
-
-function Public.increase_health_per_wave(boolean)
-    if (boolean or boolean == false) then
-        this.increase_health_per_wave = boolean
-    end
-    return this.increase_health_per_wave
-end
-
-function Public.enable_threat_log(boolean)
-    if (boolean or boolean == false) then
-        this.enable_threat_log = boolean
-    end
-    return this.enable_threat_log
-end
-
-function Public.check_collapse_position(boolean)
-    if (boolean or boolean == false) then
-        this.check_collapse_position = boolean
-    end
-    return this.check_collapse_position
-end
-
-function Public.increase_boss_health_per_wave(boolean)
-    if (boolean or boolean == false) then
-        this.increase_boss_health_per_wave = boolean
-    end
-    return this.increase_boss_health_per_wave
-end
-
-function Public.resolve_pathing(boolean)
-    if (boolean or boolean == false) then
-        this.resolve_pathing = boolean
-    end
-    return this.resolve_pathing
-end
-
-function Public.fill_tiles_so_biter_can_path(boolean)
-    if (boolean or boolean == false) then
-        this.fill_tiles_so_biter_can_path = boolean
-    end
-    return this.fill_tiles_so_biter_can_path
-end
-
-function Public.increase_damage_per_wave(boolean)
-    if (boolean or boolean == false) then
-        this.increase_damage_per_wave = boolean
-    end
-    return this.increase_damage_per_wave
-end
+Public.remove_entities = setting('remove_entities')
+Public.increase_health_per_wave = setting('increase_health_per_wave')
+Public.enable_threat_log = setting('enable_threat_log')
+Public.check_collapse_position = setting('check_collapse_position')
+Public.increase_boss_health_per_wave = setting('increase_boss_health_per_wave')
+Public.resolve_pathing = setting('resolve_pathing')
+Public.fill_tiles_so_biter_can_path = setting('fill_tiles_so_biter_can_path')
+Public.increase_damage_per_wave = setting('increase_damage_per_wave')
 
 function Public.set_biter_health_boost(number)
     if number and type(number) == 'number' then

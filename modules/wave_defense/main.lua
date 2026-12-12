@@ -2,10 +2,8 @@
 --   世界10 联军波/超时对账），AI 命令失败经 on_ai_command_completed 走联军/敌军两套 regroup 重试。
 -- 加载位置：require 'modules.wave_defense.main'＝amap/main.lua（波次防线上电）。本文件 Public 为空表：
 --   全部逻辑由 30-tick 内部循环驱动，运行态经 WD table（modules.wave_defense.table）读写（闸1 动态白名单键）。
--- 危险面：Token.register 3 发（delayed_squad_token 错峰小队 / cleanup_mission_task 组员清理 / kill_forces 联军到期）
---   与事件注册 2 处（on_nth_tick(30, on_tick)、on_ai_command_completed）一发不可动；set_next_wave 威胁乘法链
---   为判例敏感区（c554180/dd5870e），数值一发不动；9 处 find_entities_filtered 全部已限域
---   （position+radius 10/20/30 或走廊分段 area，含 type/name/force 过滤）。
+-- Token.register 三处与 30 tick、AI 命令事件的注册次序关联存量档。set_next_wave 威胁乘法链保持原运算次序。
+-- 清场及走廊查询分别按半径和分段矩形限域。
 local Event = require 'utils.event'
 local BiterHealthBooster = require 'maps.amap.biter_class'
 local enemy_arty = require 'maps.amap.enemy_arty'
@@ -85,53 +83,21 @@ local function find_initial_spot(surface, position)
     end
 end
 
-local function is_closer(pos1, pos2, pos)
-    return ((pos1.x - pos.x) ^ 2 + (pos1.y - pos.y) ^ 2) < ((pos2.x - pos.x) ^ 2 + (pos2.y - pos.y) ^ 2)
-end
-
-
 local function is_position_near(pos, old_pos)
     return pos.x == old_pos.x and pos.y == old_pos.y
 end
 
-local function remove_trees(entity)
-    if not valid(entity) then
-        return
-    end
-    local surface = entity.surface
-    local radius = 10
-    local pos = entity.position
-    local trees = surface.find_entities_filtered {
-        position = pos,
-        radius = radius,
-        type = 'tree'
+local function remove_obstacles(entity, kind)
+    if not valid(entity) then return end
+    local obstacles = entity.surface.find_entities_filtered {
+        position = entity.position,
+        radius = 10,
+        type = kind
     }
-    if #trees > 0 then
-        for i, tree in pairs(trees) do
-            if tree and tree.valid then
-                tree.destroy()
-            end
-        end
-    end
-end
-
-local function remove_rocks(entity)
-    if not valid(entity) then
-        return
-    end
-    local surface = entity.surface
-    local radius = 10
-    local pos = entity.position
-    local rocks = surface.find_entities_filtered {
-        position = pos,
-        radius = radius,
-        type = 'simple-entity'
-    }
-    if #rocks > 0 then
-        for i, rock in pairs(rocks) do
-            if rock and rock.valid then
-                rock.destroy()
-            end
+    if #obstacles == 0 then return end
+    for _, obstacle in pairs(obstacles) do
+        if obstacle and obstacle.valid then
+            obstacle.destroy()
         end
     end
 end
@@ -176,6 +142,13 @@ local function fill_tiles(entity, size)
 
 end
 
+local function clear_spawn_area(surface, position)
+    local site = {surface = surface, position = position, valid = true}
+    remove_obstacles(site, 'tree')
+    remove_obstacles(site, 'simple-entity')
+    fill_tiles(site)
+end
+
 local function get_spawn_pos()
     local surface_index = WD.get('surface_index')
     local surface = game.surfaces[surface_index]
@@ -198,21 +171,7 @@ local function get_spawn_pos()
             c = c + 1
             valid_position = WD.get('spawn_position')
 
-            remove_trees({
-                surface = surface,
-                position = valid_position,
-                valid = true
-            })
-            remove_rocks({
-                surface = surface,
-                position = valid_position,
-                valid = true
-            })
-            fill_tiles({
-                surface = surface,
-                position = valid_position,
-                valid = true
-            })
+            clear_spawn_area(surface, valid_position)
             WD.set('spot', 'nil')
             if c == 5 then
                 return
@@ -570,36 +529,14 @@ local function get_corridor_obstacles(surface, start_x, start_y, dir_x, dir_y, t
     return found
 end
 
---- 生成虫子单位组的主要攻击命令序列
--- 该函数生成一个复合命令，包含路径清理、区域攻击和直接攻击三个阶段
--- @param group 单位组对象，包含位置和表面信息
--- @return commands 命令数组，将作为复合命令的子命令执行
-local function get_main_command(group)
-    local unit_group_command_step_length = WD.get('unit_group_command_step_length')
+-- 主攻和重组按不同窗口限量。两者都先清障，再攻击区域，只有主攻追加实体目标。
+local function corridor_commands(group, group_position, target_position, step_length, search_interval, limit)
     local commands = {}
-
-    local group_position = {
-        x = group.position.x,
-        y = group.position.y
-    }
-
-    local step_length = unit_group_command_step_length
-    local target = WD.get('target')
-
-    if not valid(target) then
-        return
-    end
-
-    local target_position = target.position
     local dx = target_position.x - group_position.x
     local dy = target_position.y - group_position.y
     local distance_to_target = math_floor(math_sqrt(dx * dx + dy * dy))
 
     if distance_to_target >= 1 then
-        -- 走廊采样：原实现对每 3 步采样点逐一 radius 查询（远距离时数百次调用，单次构建
-        -- 即产生 10ms+ 尖峰）。改为分段查询（段长 12 步），查询次数从数百降到十余次，
-        -- 清障覆盖仍为全程；每 search_interval 步窗口内最多 30 个目标与原 limit=30 一致。
-        local search_interval = 3
         local search_radius = step_length * 1.5
         local dir_x = dx / distance_to_target
         local dir_y = dy / distance_to_target
@@ -619,7 +556,7 @@ local function get_main_command(group)
                     window_count = 0
                 end
                 window_count = window_count + 1
-                if window_count <= 30 then
+                if window_count <= limit then
                     commands[#commands + 1] = {
                         type = defines.command.attack,
                         target = o.entity,
@@ -640,6 +577,16 @@ local function get_main_command(group)
         distraction = defines.distraction.by_anything
     }
 
+    return commands
+end
+
+local function get_main_command(group)
+    local step_length = WD.get('unit_group_command_step_length')
+    local start = {x = group.position.x, y = group.position.y}
+    local target = WD.get('target')
+    if not valid(target) then return end
+
+    local commands = corridor_commands(group, start, target.position, step_length, 3, 30)
     commands[#commands + 1] = {
         type = defines.command.attack,
         target = target,
@@ -765,9 +712,7 @@ local function spawn_one_group(surface, position, group_size, max_threat)
     -- 生怪前清场：清树、清石头、填水（与 MFv3 对齐）
     local remove_entities = WD.get('remove_entities')
     if remove_entities then
-        remove_trees({ surface = surface, position = position, valid = true })
-        remove_rocks({ surface = surface, position = position, valid = true })
-        fill_tiles({ surface = surface, position = position, valid = true })
+        clear_spawn_area(surface, position)
     end
 
     local unit_group = surface.create_unit_group({
@@ -975,186 +920,68 @@ local cleanup_mission_task = Token.register(function(data)
         game.print('队伍不存在或已被销毁')
     end
 end)
--- 【新增】尝试重组并重启命令
-local function attempt_regroup_and_restart(surface, search_position, target_position, retry_count)
-    if retry_count > 5 then
-        -- 如果重试超过5次，说明这个地方地形太恶心，彻底放弃，销毁附近的单位以防堆积
-        local units = surface.find_entities_filtered({
-            position = search_position,
-            radius = 20,
-            type = "unit",
-            force = "player"
-        })
-        for _, unit in pairs(units) do
-            if unit.valid then unit.die() end
-        end
-        return
-    end
 
-    -- 搜索附近的空闲联军单位（没有队伍的，或者队伍已经失效的）
-    local nearby_units = surface.find_entities_filtered({
-        position = search_position,
-        radius = 30, -- 搜索半径
-        type = "unit",
-        force = "player"
-    })
-
-    local candidates = {}
-    for _, unit in pairs(nearby_units) do
-        if unit.valid then
-            -- 只有当单位没有组，或者它所在的组已经没有任何命令时（认为是失效组），才吸纳进来
-            if not unit.unit_group or not unit.unit_group.valid then
-                table.insert(candidates, unit)
-            end
-        end
-    end
-
-    if #candidates == 0 then return end -- 没人了，不用重组
-
-    -- 创建新组
-    local new_group = surface.create_unit_group({
-        position = search_position,
-        force = "player"
-    })
-
-    -- 将散兵加入新组
-    for _, unit in pairs(candidates) do
-        new_group.add_member(unit)
-    end
-
-    -- 重新下达攻击指令
-    new_group.set_command({
+local function allied_attack(group, target_position)
+    group.set_command({
         type = defines.command.attack_area,
         destination = target_position,
         radius = 16,
         distraction = defines.distraction.by_enemy
     })
-
-    -- 【关键】更新全局注册表
-    local this = WPT.get()
-    if not this.allied_missions then this.allied_missions = {} end
-    
-    -- 记录新组的信息，继承之前的重试次数+1
-    this.allied_missions[new_group.unique_id] = {
-        target_pos = target_position,
-        retry_count = retry_count + 1,
-        active = true
-    }
 end
 
-local function attempt_enemy_regroup_and_restart(surface, search_position, target_position, retry_count)
-    if retry_count > 5 then
-        local units = surface.find_entities_filtered({
-            position = search_position,
-            radius = 20,
-            type = "unit",
-            force = "enemy"
-        })
-        for _, unit in pairs(units) do
+local function attempt_regroup_and_restart(surface, search_position, target_position, retry_count, force)
+    local abandon = retry_count > 5
+    local nearby = surface.find_entities_filtered({
+        position = search_position,
+        radius = abandon and 20 or 30,
+        type = 'unit',
+        force = force
+    })
+    if abandon then
+        for _, unit in pairs(nearby) do
             if unit.valid then unit.die() end
         end
         return
     end
 
-    local nearby_units = surface.find_entities_filtered({
-        position = search_position,
-        radius = 30,
-        type = "unit",
-        force = "enemy"
-    })
-
     local candidates = {}
-    for _, unit in pairs(nearby_units) do
-        if unit.valid then
-            if not unit.unit_group or not unit.unit_group.valid then
-                table.insert(candidates, unit)
-            end
+    for _, unit in pairs(nearby) do
+        if unit.valid and (not unit.unit_group or not unit.unit_group.valid) then
+            candidates[#candidates + 1] = unit
         end
     end
-
     if #candidates == 0 then return end
 
-    local new_group = surface.create_unit_group({
-        position = search_position,
-        force = "enemy"
-    })
-
+    local group = surface.create_unit_group({position = search_position, force = force})
     for _, unit in pairs(candidates) do
-        new_group.add_member(unit)
+        group.add_member(unit)
     end
 
-    local commands = {}
-    local group_position = {
-        x = new_group.position.x,
-        y = new_group.position.y
-    }
-    
-    local unit_group_command_step_length = WD.get('unit_group_command_step_length')
-    local step_length = unit_group_command_step_length
-    local target_position_vec = target_position
-    local dx = target_position_vec.x - group_position.x
-    local dy = target_position_vec.y - group_position.y
-    local distance_to_target = math_floor(math_sqrt(dx * dx + dy * dy))
-
-    if distance_to_target >= 1 then
-        -- 与 get_main_command 相同的走廊分段查询优化：每 6 步窗口最多 10 个目标（原 limit=10），
-        -- 查询次数从 O(步数) 降到 O(段数)，清障覆盖保持全程。
-        local search_interval = 6
-        local search_radius = step_length * 1.5
-        local dir_x = dx / distance_to_target
-        local dir_y = dy / distance_to_target
-        local obstacles =
-            get_corridor_obstacles(new_group.surface, group_position.x, group_position.y, dir_x, dir_y,
-                distance_to_target, step_length * 12, search_radius)
-
-        local window_len = step_length * search_interval
-        local window_idx = -1
-        local window_count = 0
-        for i = 1, #obstacles do
-            local o = obstacles[i]
-            if o.entity.valid then
-                local w = math_floor(o.dist / window_len)
-                if w ~= window_idx then
-                    window_idx = w
-                    window_count = 0
-                end
-                window_count = window_count + 1
-                if window_count <= 10 then
-                    commands[#commands + 1] = {
-                        type = defines.command.attack,
-                        target = o.entity,
-                        distraction = defines.distraction.by_anything
-                    }
-                end
-            end
-        end
+    local mission_key
+    if force == 'player' then
+        allied_attack(group, target_position)
+        mission_key = 'allied_missions'
+    else
+        local start = {x = group.position.x, y = group.position.y}
+        local step_length = WD.get('unit_group_command_step_length')
+        group.set_command({
+            type = defines.command.compound,
+            structure_type = defines.compound_command.return_last,
+            commands = corridor_commands(group, start, target_position, step_length, 6, 10)
+        })
+        mission_key = 'enemy_missions'
     end
-
-    commands[#commands + 1] = {
-        type = defines.command.attack_area,
-        destination = {
-            x = target_position_vec.x,
-            y = target_position_vec.y
-        },
-        radius = 8,
-        distraction = defines.distraction.by_anything
-    }
-
-    new_group.set_command({
-        type = defines.command.compound,
-        structure_type = defines.compound_command.return_last,
-        commands = commands
-    })
 
     local this = WPT.get()
-    if not this.enemy_missions then this.enemy_missions = {} end
-    
-    this.enemy_missions[new_group.unique_id] = {
+    if not this[mission_key] then this[mission_key] = {} end
+    this[mission_key][group.unique_id] = {
         target_pos = target_position,
         retry_count = retry_count + 1,
         active = true
     }
 end
+
 local kill_forces = Token.register(function(data)
     for _, v in pairs(data) do
         if v and v.valid then
@@ -1162,197 +989,110 @@ local kill_forces = Token.register(function(data)
         end
     end
 end)
--- 世界10特殊功能：为玩家生产虫子攻击敌方机器人平台
-local function spawn_player_biters_against_enemy_roboport()
-    -- 检查是否为世界10
-  
-    local this = WPT.get()
-    if this.world_number ~= 10 then
-        return
-    end
-    
-    -- 检查玩家是否有火箭发射井
- 
-    if not this.silo or not this.silo.valid then
-        return
-    end
-    
-    -- 检查敌方堡垒是否有机器人平台
 
-    local arty_data = enemy_arty.get()
-    local has_enemy_roboport = false
-    local roboport_position = nil
-    
-    for _, baolei in pairs(arty_data.arty) do
-        if baolei.roboport and baolei.roboport.valid then
-            has_enemy_roboport = true
-            roboport_position = baolei.roboport.position
-            break
+local function distribute_allied_gold(values)
+    local online_players = {}
+    for _, player in pairs(game.connected_players) do
+        if player.afk_time < 36000 then
+            online_players[#online_players + 1] = player
         end
     end
-    
-    -- 如果敌方有机器人平台，则为玩家生产虫子攻击敌方机器人平台附近区域
-    if has_enemy_roboport and roboport_position then
-        local surface = game.surfaces['nauvis']
-        
-        -- 查找火箭发射井位置
-        local rocket_silo_position = this.silo.position
-        local group={}
-        -- 如果找到火箭发射井，则在其附近生成虫子
-        if rocket_silo_position then
-            local wave_number = WD.get('wave_number')
-            local values= 50+1*wave_number+this.science*2+this.protectors_value*10
-            -- 使用wave_defense_generate_unit_table函数生成虫子表
-            
-            local unit_table = BiterRolls.wave_defense_generate_unit_table(64, 0.6, 0.4, values)
-            
-            -- 检测是否启用了品质mod
-            local has_quality_mod = script.active_mods['quality'] ~= nil
-            
-            -- 创建玩家虫子组
-            local unit_group = surface.create_unit_group({
-                position = rocket_silo_position,
-                force = 'player'
-            })
-            
-            -- biter_rolls 生成的虫子表已抽离 demolisher，联军无需再对其特殊处理
-            -- 同时限制「单次召唤」放进去的五足虫（pentapod）不超过 5 只（不查场上存量、不跨次累计）
-            local MAX_PENTAPODS_PER_SUMMON = 5
-            local pentapod_count = 0
+    if #online_players == 0 then return end
 
-            local allied_unit_table = {}
-            for _, unit_info in ipairs(unit_table) do
-                local unit_name = unit_info.unit_name
-                if string.find(unit_name, 'pentapod', 1, true) then
-                    if pentapod_count < MAX_PENTAPODS_PER_SUMMON then
-                        pentapod_count = pentapod_count + 1
-                        allied_unit_table[#allied_unit_table + 1] = unit_info
-                    end
-                else
-                    allied_unit_table[#allied_unit_table + 1] = unit_info
-                end
-            end
+    local gold_per_player = math.floor(values / #online_players)
+    for _, player in pairs(online_players) do
+        if player.character and player.character.valid then
+            player.insert({name = "coin", count = gold_per_player})
+        end
+    end
+    game.print("联军：如今胜利在即，军粮有余，每名将领获得" .. gold_per_player .. " 金币")
+end
 
-            -- 根据生成的虫子表创建虫子并加入组
-            for _, unit_info in ipairs(allied_unit_table) do
-                local unit_name = unit_info.unit_name
-                local quality_name = unit_info.quality_name
-                
-                local random_offset = {
-                        x = rocket_silo_position.x ,
-                        y = rocket_silo_position.y 
-                    }
-                    
-                    -- 在火箭发射井附近随机位置生成虫子
-                     local valid_position = surface.find_non_colliding_position(
-                        unit_name,
-                        random_offset,
-                        10,
-                        1
-                    )
-                    if valid_position then
-                        local unit
-                        if has_quality_mod and quality_name then
-                            -- 创建带品质的虫子
-                            unit = surface.create_entity({
-                                name = unit_name,
-                                position = valid_position,
-                                force = 'player',
-                                quality = quality_name
-                            })
-                        else
-                            -- 创建普通虫子
-                            unit = surface.create_entity({
-                                name = unit_name,
-                                position = valid_position,
-                                force = 'player'
-                            })
-                        end
-                        
-                        if unit and unit.valid then
-                            -- 将虫子加入组
-                         group[#group + 1] = unit  
+local function add_ally(surface, position, group, units, info, has_quality)
+    local origin = {x = position.x, y = position.y}
+    local spot = surface.find_non_colliding_position(info.unit_name, origin, 10, 1)
+    if not spot then return end
+
+    local params = {name = info.unit_name, position = spot, force = 'player'}
+    if has_quality and info.quality_name then
+        params.quality = info.quality_name
+    end
+    local unit = surface.create_entity(params)
+    if not unit or not unit.valid then return end
+    units[#units + 1] = unit
     unit.ai_settings.allow_try_return_to_spawner = false
-                            unit_group.add_member(unit)
-                                rendering.draw_text {
+    group.add_member(unit)
+    rendering.draw_text {
         text = {'amap.wave_defense_ally_label'},
         surface = unit.surface,
         target = unit,
         target_offset = {0, -2.6},
-        color = {
-            r =  0.6 + 0.25,
-            g = 0.6 + 0.25,
-            b = 0.6 + 0.25,
-            a = 1
-        },
+        color = {r = 0.6 + 0.25, g = 0.6 + 0.25, b = 0.6 + 0.25, a = 1},
         scale = 1.05,
         font = 'default-large-semibold',
         alignment = 'center',
         scale_with_zoom = false
     }
-                       
-                    end
-                end
-            end
-            
-            -- 为虫子组设置攻击命令
-            if unit_group.valid then
-                -- 1. 确保AI设置正确，防止寻路失败直接自杀（这步依然很重要）
-                for _, member in pairs(unit_group.members) do
-                    member.ai_settings.allow_destroy_when_commands_fail = false
-                    member.ai_settings.allow_try_return_to_spawner = false
-                end
+end
 
-                -- 2. 下达命令
-                unit_group.set_command({
-                    type = defines.command.attack_area,
-                    destination = roboport_position, 
-                    radius = 16,                     
-                    distraction = defines.distraction.by_enemy 
-                })
-               
-               -- 【修改】不再使用 Task.set_timeout，改为注册到任务表
-               local this = WPT.get()
-              
-               
-               -- 注册这个组的任务信息
-               this.allied_missions[unit_group.unique_id] = {
-                   target_pos = roboport_position, -- 记录目标
-                   retry_count = 0,                -- 初始重试次数
-                   active = true
-               }
-                Task.set_timeout_in_ticks(60 * 60*2, kill_forces, group)
-            end
-            
-        end
-    else
-        -- 如果敌方没有机器人平台但我方有火箭发射井，则将values转化为金币并平均分给在线玩家
-        if this.silo and this.silo.valid then
-            local wave_number = WD.get('wave_number')
-            local values= 50+1*wave_number+this.science*2+this.protectors_value*8
-            
-            -- 获取在线玩家
-            local online_players = {}
-            for _, player in pairs(game.connected_players) do
-                if player.afk_time < 36000 then -- 非挂机玩家
-                    table.insert(online_players, player)
-                end
-            end
-            
-            -- 如果有在线玩家，则分配金币
-            if #online_players > 0 then
-                local gold_per_player = math.floor(values / #online_players)
-                for _, player in pairs(online_players) do
-                    -- 增加玩家金币
-                    if player.character and player.character.valid then
-                player.insert({name = "coin", count = gold_per_player})
-                    end
-                
-                end
-                game.print("联军：如今胜利在即，军粮有余，每名将领获得" .. gold_per_player .. " 金币")
-            end
+-- 世界 10：有敌方机器人平台时出动联军，否则分配金币。
+local function spawn_player_biters_against_enemy_roboport()
+    local this = WPT.get()
+    if this.world_number ~= 10 or not this.silo or not this.silo.valid then return end
+
+    local target
+    for _, fortress in pairs(enemy_arty.get().arty) do
+        if fortress.roboport and fortress.roboport.valid then
+            target = fortress.roboport.position
+            break
         end
     end
+
+    if not target then
+        if this.silo and this.silo.valid then
+            local values = 50 + 1 * WD.get('wave_number') + this.science * 2 + this.protectors_value * 8
+            distribute_allied_gold(values)
+        end
+        return
+    end
+
+    local surface = game.surfaces['nauvis']
+    local position = this.silo.position
+    if not position then return end
+
+    local values = 50 + 1 * WD.get('wave_number') + this.science * 2 + this.protectors_value * 10
+    local roster = BiterRolls.wave_defense_generate_unit_table(64, 0.6, 0.4, values)
+    local has_quality = script.active_mods['quality'] ~= nil
+    local group = surface.create_unit_group({position = position, force = 'player'})
+
+    -- 只计这次抽到的前五只五足虫，找不到落点也占名额。
+    local selected = {}
+    local pentapods = 0
+    for _, info in ipairs(roster) do
+        local pentapod = string.find(info.unit_name, 'pentapod', 1, true)
+        if pentapod then pentapods = pentapods + 1 end
+        if not pentapod or pentapods <= 5 then
+            selected[#selected + 1] = info
+        end
+    end
+
+    local units = {}
+    for _, info in ipairs(selected) do
+        add_ally(surface, position, group, units, info, has_quality)
+    end
+
+    if not group.valid then return end
+    for _, member in pairs(group.members) do
+        member.ai_settings.allow_destroy_when_commands_fail = false
+        member.ai_settings.allow_try_return_to_spawner = false
+    end
+    allied_attack(group, target)
+    WPT.get().allied_missions[group.unique_id] = {
+        target_pos = target,
+        retry_count = 0,
+        active = true
+    }
+    Task.set_timeout_in_ticks(60 * 60 * 2, kill_forces, units)
 end
 
 local function check_group_positions()
@@ -1397,8 +1137,8 @@ local function check_group_positions()
                 budget = budget - 1
                 command_to_main_target(group, true)
                 fill_tiles(group, 30)
-                remove_rocks(group)
-                remove_trees(group)
+                remove_obstacles(group, 'simple-entity')
+                remove_obstacles(group, 'tree')
                 if group.valid and ugp.index >= 4 then
                     unit_group_pos.positions[id] = nil
                     reform_group(group)
@@ -1410,6 +1150,16 @@ local function check_group_positions()
         end
 
         ::skip::
+    end
+end
+
+local function clean_missions(missions)
+    if not missions then return end
+    local current_time = game.tick
+    for id in pairs(missions) do
+        if current_time - id > 36000 then
+            missions[id] = nil
+        end
     end
 end
 
@@ -1462,22 +1212,8 @@ local function on_tick()
     -- 每5分钟清理一次无效的任务记录
     if tick % 18000 == 0 then
         local this = WPT.get()
-        if this.allied_missions then
-            local current_time = game.tick
-            for id, mission in pairs(this.allied_missions) do
-                if current_time - id > 36000 then
-                    this.allied_missions[id] = nil
-                end
-            end
-        end
-        if this.enemy_missions then
-            local current_time = game.tick
-            for id, mission in pairs(this.enemy_missions) do
-                if current_time - id > 36000 then
-                    this.enemy_missions[id] = nil
-                end
-            end
-        end
+        clean_missions(this.allied_missions)
+        clean_missions(this.enemy_missions)
     end
 end
 
@@ -1517,7 +1253,7 @@ local function on_ai_command_completed(event)
         this.allied_missions[unit_number] = nil
 
         if result == defines.behavior_result.fail or result == defines.behavior_result.fail_destroy then
-            attempt_regroup_and_restart(group.surface, search_pos, mission.target_pos, mission.retry_count)
+            attempt_regroup_and_restart(group.surface, search_pos, mission.target_pos, mission.retry_count, 'player')
         end
     end
     
@@ -1525,7 +1261,7 @@ local function on_ai_command_completed(event)
         this.enemy_missions[unit_number] = nil
 
         if result == defines.behavior_result.fail or result == defines.behavior_result.fail_destroy then
-            attempt_enemy_regroup_and_restart(group.surface, search_pos, enemy_mission.target_pos, enemy_mission.retry_count)
+            attempt_regroup_and_restart(group.surface, search_pos, enemy_mission.target_pos, enemy_mission.retry_count, 'enemy')
         end
     end
 end
