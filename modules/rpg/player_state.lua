@@ -1,5 +1,6 @@
 -- 玩家生命、法力与角色属性的唯一更新处。周期恢复和直接调用共用同一套显示与上限规则。
 local RPG = require 'modules.rpg.table'
+local Panel = require 'modules.rpg.panel'
 local Gui = require 'utils.gui'
 local Color = require 'utils.color_presets'
 local Modifiers = require 'player_modifiers'
@@ -69,6 +70,7 @@ local function update_panel_mana(player, rpg_t)
     if data.mana and data.mana.valid then
       data.mana.caption = rpg_t.mana
     end
+    return data
   end
 end
 
@@ -82,6 +84,7 @@ local function update_spell_mana(player, rpg_t)
   if spells.maxmana then
     spells.maxmana.caption = math.floor(rpg_t.mana_max)
   end
+  return frame
 end
 
 local function sync_mana(player, state, extra)
@@ -89,8 +92,16 @@ local function sync_mana(player, state, extra)
   if state.mana >= state.mana_max then
     state.mana = state.mana_max
   end
-  update_panel_mana(player, state)
-  update_spell_mana(player, state)
+  local main = update_panel_mana(player, state)
+  local dock = update_spell_mana(player, state)
+  if main or dock then
+    local fish = player.get_item_count('raw-fish')
+    if main then
+      Panel.resources(main.resources, state, fish)
+      Panel.slot_status(main.slot_costs, state)
+    end
+    if dock then Panel.resources(dock.resources, state, fish) end
+  end
 
   if state.mana < 1 or not extra.enable_health_and_mana_bars then return end
   if not state.show_bars then
@@ -111,6 +122,13 @@ local function sync_health(player, state, extra)
   local frame = player.gui.screen[main_frame_name]
   if frame then
     local data = Gui.get_data(frame)
+    if data and data.exp_bar then
+      local goal = RPG.experience_levels[state.level+1] or RPG.experience_levels[#RPG.experience_levels]
+      data.exp_bar.value = RPG.exp_progress_ratio(state.xp,goal)
+      data.exp_gui.caption = floor(state.xp)
+      data.exp_goal.caption = '/ '..goal
+      data.level.caption = {'',{'rpg_gui.level_name'},'   ',state.level}
+    end
     if data and data.health and data.health.valid then
       data.health.caption = round(player.character.health * 10) / 10
     end

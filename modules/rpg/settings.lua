@@ -8,6 +8,7 @@
 -- 角色修正值与血蓝状态由 player_state.lua 更新，控件保存事件见 gui.lua。
 
 local Public = require 'modules.rpg.table'
+local Panel = require 'modules.rpg.panel'
 local Pool = require 'modules.rpg.spell_pool'
 local Gui = require 'utils.gui'
 local P = require 'player_modifiers'
@@ -33,6 +34,10 @@ end
 
 local function refresh_indicator(spell_table, rpg_t)
     local indicator = spell_table.indicator
+    if indicator.type == 'label' then
+        indicator.caption = {rpg_t.auto_cast_enabled and 'rpg_gui.spell_cast_toggle_badge_on' or 'rpg_gui.spell_cast_toggle_badge_off'}
+        return
+    end
     indicator.sprite = 'virtual-signal/signal-' .. (rpg_t.auto_cast_enabled and 'blue' or 'red')
 end
 
@@ -59,15 +64,26 @@ local function refresh_slots(spell_table, rpg_t, spell_index, spells, names)
         local index = rpg_t[key]
         local button = spell_table[spell_buttons[n]]
         button.tooltip = names[index] or '---'
-        button.sprite = spells[index].sprite
+        button.sprite = spells[index] and spells[index].sprite or nil
+        local title = spell_table['slot'..n]
+        if title then
+            title.caption = button.tooltip
+            title.tooltip = button.tooltip
+        end
     end
     for n, key in ipairs(slot_keys) do
         local button = spell_table[spell_buttons[n]]
         local selected = rpg_t[key] == rpg_t.dropdown_select_index
-        button.enabled = not selected
+        button.enabled = spells[rpg_t[key]] ~= nil and not selected
         button.number = selected and 1 or nil
     end
-    spell_table['mana-cost'].caption = spells[rpg_t.dropdown_select_index].mana_cost
+    local active = spells[rpg_t.dropdown_select_index]
+    local frame = spell_table.parent
+    if frame.active_name then
+        frame.active_name.caption = active and {'rpg_gui.spell_zone_active',active.name,active.mana_cost} or {'rpg_gui.spell_zone_unset'}
+        Panel.set_cost(frame.resources,active)
+    end
+    spell_table['mana-cost'].caption = active and active.mana_cost or '—'
     spell_table['mana'].caption = math.floor(rpg_t.mana)
     spell_table['maxmana'].caption = math.floor(rpg_t.mana_max)
     refresh_indicator(spell_table, rpg_t)
@@ -79,53 +95,62 @@ function Public.update_spell_gui(player, spell_index)
     local frame = player.gui.screen[spell_gui_frame_name]
     if not frame then return end
     refresh_slots(frame.spell_table, rpg_t, spell_index, shortcut_spells(pool, rpg_t))
+    if frame.resources then Panel.resources(frame.resources,rpg_t,player.get_item_count('raw-fish')) end
 end
 
 function Public.spell_gui_settings(player)
     local rpg_t = Public.get_value_from_player(player.index)
-    local pool = Pool.read(Public)
-    local main_frame = player.gui.screen[spell_gui_frame_name]
-    if not main_frame or not main_frame.valid then
-        local spells, names = shortcut_spells(pool, rpg_t)
-        main_frame =
-            player.gui.screen.add(
-            {
-                type = 'frame',
-                name = spell_gui_frame_name,
-                caption = ({'rpg_settings.spell_name'}),
-                direction = 'vertical'
-            }
-        )
-        main_frame.auto_center = true
-        local table = main_frame.add({type = 'table', column_count = 4, name = 'spell_table'})
-        table.add(
-            {
-                type = 'sprite-button',
-                sprite = 'item/raw-fish',
-                name = enable_spawning_frame_name,
-                tooltip = ({'rpg_settings.toggle_cast_spell_label'})
-            }
-        )
-        for n, key in ipairs(slot_keys) do
-            local index = rpg_t[key]
-            table.add({
-                type = 'sprite-button', sprite = spells[index].sprite,
-                name = spell_buttons[n], tooltip = names[index] or '---'
-            })
-        end
-
-        table.add({type = 'sprite-button', name = 'indicator', enabled = false})
-        local b1 = table.add({type = 'sprite-button', name = 'mana-cost', tooltip = {'rpg_settings.mana_cost'}, caption = 0})
-        local b2 = table.add({type = 'sprite-button', name = 'mana', tooltip = {'rpg_settings.mana'}, caption = 0})
-        local b3 = table.add({type = 'sprite-button', name = 'maxmana', tooltip = {'rpg_settings.mana_max'}, caption = 0})
-        b1.style.font_color = {r = 0.98, g = 0.98, b = 0.98}
-        b2.style.font_color = {r = 0.98, g = 0.98, b = 0.98}
-        b3.style.font_color = {r = 0.98, g = 0.98, b = 0.98}
-        refresh_slots(table, rpg_t, nil, spells, names)
-    else
-        main_frame.destroy()
+    local frame = player.gui.screen[spell_gui_frame_name]
+    if frame then frame.destroy() return end
+    local spells, names = shortcut_spells(Pool.read(Public), rpg_t)
+    local scale, screen = player.display_scale, player.display_resolution
+    local width, height = 340, 202
+    frame = Panel.frame(player,spell_gui_frame_name,width,height,{
+        x=math.max(0,screen.width-math.ceil((width+14)*scale)),
+        y=math.max(0,screen.height-math.ceil((height+120)*scale))
+    })
+    Panel.separate(player,player.gui.screen[Public.main_frame_name],frame)
+    Panel.title(frame,{'rpg_settings.spell_name'},278,'rpg_close_spell_strip')
+    -- Keep spell_table and its children addressable by the existing sync hooks.
+    local grid = frame.add{type='table',column_count=4,name='spell_table'}
+    grid.style.left_margin = 12
+    grid.style.horizontal_spacing = 4
+    grid.style.vertical_spacing = 2
+    local toggle = grid.add{type='sprite-button',sprite='item/raw-fish',name=enable_spawning_frame_name,
+        tooltip={'rpg_settings.toggle_cast_spell_label'}}
+    toggle.style.size = {76,42}
+    for n in ipairs(slot_keys) do
+        local b = grid.add{type='sprite-button',name=spell_buttons[n]}
+        b.style.size = {76,42}
     end
+    for i=0,3 do
+        local title = Panel.label(grid,'',76,false,nil,'slot'..i)
+        title.style.font = 'default-small'
+        title.style.horizontal_align = 'center'
+    end
+    grid.slot0.caption = {'rpg_gui.ui_switch'}
+    for _,key in ipairs({'auto','cost','mana','maximum'}) do
+        local title = Panel.label(grid,{'rpg_gui.ui_'..key..'_label'},76)
+        title.style.horizontal_align = 'center'
+        title.style.font = 'default-small'
+    end
+    for _,key in ipairs({'indicator','mana-cost','mana','maxmana'}) do
+        local number = Panel.label(grid,'',76,true,nil,key)
+        number.style.horizontal_align = 'center'
+    end
+    local active = Panel.label(frame,'',314,true,nil,'active_name')
+    active.style.left_margin = 12
+    local info = Panel.resource_line(frame,spells[rpg_t.dropdown_select_index])
+    info.style.left_margin = 12
+    refresh_slots(grid,rpg_t,nil,spells,names)
+    Panel.resources(info,rpg_t,player.get_item_count('raw-fish'))
 end
+
+Gui.on_click('rpg_close_spell_strip', function(event)
+    local frame = event.player.gui.screen[spell_gui_frame_name]
+    if frame then frame.destroy() end
+end)
+
 
 function Public.spell_info_gui(player)
     local pool = Pool.read(Public)

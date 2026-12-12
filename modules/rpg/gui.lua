@@ -3,7 +3,7 @@
 -- 加载位置：经 rpg/core.lua 聚合（Public.gui）；元素名复用 rpg/table.lua 加载期 uid 名，
 --   本文件另发 12 个自己的 uid 名（panel_spell*/alloc_*，:35-49）——会话内自洽，改名＝面板失聪。
 -- 机制：
---   * 顶栏按钮折叠常驻（register_always_visible_top_element），有未分配点数时 update_char_button 变红提示。
+--   * 顶栏按钮折叠常驻（register_always_visible_top_element），有未分配点数时 update_char_button 亮白提示。
 --   * 加点走 apply_allocation（只花 points_left 上限内的请求）→ update_player_stats 刷角色数值。
 -- 危险面：
 --   * Gui.on_click handler 全部模块加载期注册（utils.gui 契约：运行期注册 desync）。
@@ -22,6 +22,8 @@ local classes = Public.classes
 local State = require 'modules.rpg.player_state'
 
 --RPG Settings
+local Panel = require 'modules.rpg.panel'
+local WPT = require 'maps.amap.table'
 local experience_levels = Public.experience_levels
 
 --RPG Frames
@@ -78,7 +80,7 @@ function Public.draw_gui_char_button(player)
         return
     end
     local b = Gui.add_top_element(player, {type = 'sprite-button', name = draw_main_frame_name, caption = '[RPG]', tooltip = 'RPG'})
-    -- 默认浅灰白字；有未分配技能点时 update_char_button 变红提示
+    -- 默认浅灰白字；有未分配技能点时 update_char_button 亮白提示
     b.style.font_color = {165, 165, 165}
     -- 左右留 4px 空隙
     b.style.left_padding = 4
@@ -93,7 +95,7 @@ function Public.update_char_button(player)
     local button = Gui.get_button_flow(player)[draw_main_frame_name]
     if rpg_t.points_left > 0 then
         -- 有未分配技能点：红色提示
-        button.style.font_color = {245, 0, 0}
+        button.style.font_color = {255, 255, 255}
         button.tooltip = 'RPG'
     else
         -- 默认浅灰白字
@@ -118,58 +120,6 @@ local function get_class(player)
     end
     return classes[high_attribute_name]
 end
-
-local function add_gui_description(element, value, width, tooltip, min_height, max_height)
-    local e = element.add({type = 'label', caption = value})
-    e.tooltip = tooltip or ''
-    e.style.single_line = false
-    e.style.maximal_width = width
-    e.style.minimal_width = width
-    e.style.maximal_height = max_height or 40
-    e.style.minimal_height = min_height or 38
-    e.style.font = 'default-bold'
-    e.style.font_color = {175, 175, 200}
-    e.style.horizontal_align = 'right'
-    e.style.vertical_align = 'center'
-    return e
-end
-
-local function add_gui_stat(element, value, width, tooltip, name, color)
-    local e = element.add({type = 'sprite-button', name = name or nil, caption = value})
-    e.tooltip = tooltip or ''
-    e.style.maximal_width = width
-    e.style.minimal_width = width
-    e.style.maximal_height = 38
-    e.style.minimal_height = 38
-    e.style.font = 'default-bold'
-    e.style.horizontal_align = 'center'
-    e.style.vertical_align = 'center'
-    e.style.font_color = color or {222, 222, 222}
-    return e
-end
-
-local function add_elem_stat(element, value, width, height, font, tooltip, name, color)
-    local e = element.add({type = 'sprite-button', name = name or nil, caption = value})
-    e.tooltip = tooltip or ''
-    e.style.maximal_width = width
-    e.style.minimal_width = width
-    e.style.maximal_height = height
-    e.style.minimal_height = height
-    e.style.font = font or 'default-bold'
-    e.style.horizontal_align = 'center'
-    e.style.vertical_align = 'center'
-    e.style.font_color = color or {222, 222, 222}
-    return e
-end
-
-local function add_separator(element, width)
-    local e = element.add({type = 'line'})
-    e.style.maximal_width = width
-    e.style.minimal_width = width
-    e.style.minimal_height = 12
-    return e
-end
-
 
 -- 最终伤害区间
 local function final_damage_range(strength, g_final)
@@ -230,7 +180,7 @@ end
 local function add_group_title(flow, locale_key)
     local e = flow.add({type = 'label', caption = Public.group_title_caption(locale_key)})
     e.style.font = 'default-bold'
-    e.style.font_color = {175, 175, 200}
+    e.style.font_color = {255, 255, 255}
     e.style.minimal_height = 22
     return e
 end
@@ -245,12 +195,12 @@ end
 local function add_gui_row_label(table, caption, tooltip, width)
     local e = table.add({type = 'label', caption = caption})
     e.tooltip = tooltip or ''
-    e.style.minimal_width = width or 80
-    e.style.maximal_width = width or 80
+    e.style.minimal_width = width or 96
+    e.style.maximal_width = width or 96
     e.style.minimal_height = 26
     e.style.font = 'default-bold'
-    e.style.font_color = {175, 175, 200}
-    e.style.horizontal_align = 'right'
+    e.style.font_color = {190, 190, 190}
+    e.style.horizontal_align = 'left'
     e.style.vertical_align = 'center'
     return e
 end
@@ -258,12 +208,12 @@ end
 local function add_gui_row_value(table, caption, tooltip, width)
     local e = table.add({type = 'label', caption = caption})
     e.tooltip = tooltip or ''
-    e.style.minimal_width = width or 74
-    e.style.maximal_width = width or 74
+    e.style.minimal_width = width or 104
+    e.style.maximal_width = width or 104
     e.style.minimal_height = 26
     e.style.font = 'default-bold'
-    e.style.font_color = {222, 222, 222}
-    e.style.horizontal_align = 'center'
+    e.style.font_color = {245, 245, 245}
+    e.style.horizontal_align = 'right'
     e.style.vertical_align = 'center'
     return e
 end
@@ -277,7 +227,7 @@ local function add_vital_row(table, label, label_tip, cur_caption, cur_tip, has_
     cur.style.maximal_width = 64
     cur.style.minimal_height = 26
     cur.style.font = 'default-bold'
-    cur.style.font_color = {222, 222, 222}
+    cur.style.font_color = {245, 245, 245}
     cur.style.horizontal_align = 'right'
     cur.style.vertical_align = 'center'
     local slash = table.add({type = 'label', caption = has_value and '/' or ''})
@@ -285,7 +235,7 @@ local function add_vital_row(table, label, label_tip, cur_caption, cur_tip, has_
     slash.style.maximal_width = 16
     slash.style.minimal_height = 26
     slash.style.font = 'default'
-    slash.style.font_color = {120, 120, 135}
+    slash.style.font_color = {155, 155, 155}
     slash.style.horizontal_align = 'center'
     slash.style.vertical_align = 'center'
     local max_e = table.add({type = 'label', caption = max_caption})
@@ -294,7 +244,7 @@ local function add_vital_row(table, label, label_tip, cur_caption, cur_tip, has_
     max_e.style.maximal_width = 64
     max_e.style.minimal_height = 26
     max_e.style.font = 'default-bold'
-    max_e.style.font_color = {168, 165, 160}
+    max_e.style.font_color = {195, 195, 195}
     max_e.style.horizontal_align = 'left'
     max_e.style.vertical_align = 'center'
     return cur, max_e
@@ -307,30 +257,6 @@ local function add_stat_row(table, label, label_tooltip, value)
 end
 
 -- 属性分配 ✚ 增点钮
-local function add_gui_increase_stat(element, attribute, player)
-    local rpg_t = Public.get_value_from_player(player.index)
-    local sprite = 'virtual-signal/signal-red'
-    if rpg_t.points_left <= 0 then
-        sprite = 'virtual-signal/signal-black'
-    end
-    local e =
-        element.add(
-        {type = 'sprite-button', name = alloc_button_names[attribute], caption = '✚', sprite = sprite}
-    )
-    e.style.maximal_height = 38
-    e.style.minimal_height = 38
-    e.style.maximal_width = 38
-    e.style.minimal_width = 38
-    e.style.font = 'default-large-semibold'
-    e.style.font_color = {0, 0, 0}
-    e.style.horizontal_align = 'center'
-    e.style.vertical_align = 'center'
-    e.style.padding = 0
-    e.style.margin = 0
-    e.tooltip = ({'rpg_gui.allocate_info', tostring(Public.points_per_level)})
-    return e
-end
-
 local function remove_settings_frame(settings_frame)
     Gui.remove_data_recursively(settings_frame)
     settings_frame.destroy()
@@ -350,155 +276,60 @@ end
 -- @param player 玩家对象
 -- @param location 可选的位置参数，用于指定窗口位置
 local function draw_main_frame(player, location)
-    -- 检查玩家是否有角色实体，如果没有则返回
-    if not player.character then
-        return
-    end
-
-    -- 创建主框架窗口
-    local main_frame =
-        player.gui.screen.add(
-        {
-            type = 'frame',
-            name = main_frame_name,
-            caption = 'RPG',
-            direction = 'vertical'
-        }
-    )
-    -- 设置窗口位置，如果提供了位置参数则使用，否则使用默认位置
-    if location then
-        main_frame.location = location
-    else
-        main_frame.location = {x = 1, y = 80}
-    end
-
-    -- 初始化数据表，用于存储GUI元素的引用
-    local data = {}
-    -- 获取RPG全局配置数据
+    if not player.character then return end
     local rpg_extra = Public.get('rpg_extra')
-    -- 获取当前玩家的RPG数据
     local rpg_t = Public.get_value_from_player(player.index)
-
-    -- 创建内部框架，用于容纳主要内容
-    local inside_frame =
-        main_frame.add {
-        type = 'frame',
-        style = 'deep_frame_in_shallow_frame'
+    local scale, screen = player.display_scale, player.display_resolution
+    local width = math.min(914, floor(screen.width/scale)-16)
+    local height = math.min(556, floor(screen.height/scale)-24)
+    location = location or {
+        x=floor((screen.width-width*scale)/2), y=floor((screen.height-height*scale)/2)
     }
-    -- 设置内部框架样式：无边框内边距，最大高度800
-    local inside_frame_style = inside_frame.style
-    inside_frame_style.padding = 0
-    inside_frame_style.maximal_height = 800
+    local main_frame = Panel.frame(player,main_frame_name,width,height,location)
+    Panel.separate(player,main_frame,player.gui.screen[spell_gui_frame_name])
+    local data = {}
+    Gui.set_data(main_frame,data)
+    local bar = Panel.title(main_frame,{'rpg_gui.ui_title'},width-262)
+    Panel.button(bar,settings_button_name,{'rpg_gui.settings_name'},88,{'rpg_gui.settings_frame'})
+    Panel.button(bar,transfer_button_name,{'rpg_gui.transfer_name'},88,{'rpg_gui.transfer_frame'})
+    Panel.button(bar,draw_main_frame_name,'×',30)
 
-    -- 创建滚动面板，用于显示超出范围的内容
-    local scroll_pane =
-        inside_frame.add {
-        type = 'scroll-pane',
-        vertical_scroll_policy = 'auto',
-        horizontal_scroll_policy = 'never'
-    }
-    -- 设置滚动面板样式
-    local scroll_style = scroll_pane.style
-    scroll_style.vertically_squashable = true
-    scroll_style.bottom_padding = 2
-    scroll_style.left_padding = 2
-    scroll_style.right_padding = 2
-    scroll_style.top_padding = 2
-
-    local head_left = scroll_pane.add({type = 'flow', direction = 'vertical'})
-
-    -- A1 玩家名
-    local player_name = head_left.add({type = 'label', caption = player.name})
-    player_name.tooltip = ({'rpg_gui.player_name', player.name})
-    player_name.style.font = 'default-large-bold'
-    player_name.style.font_color = player.chat_color
-    player_name.style.minimal_height = 24
-
-    local class_caption = get_class(player)
-    local id_row = head_left.add({type = 'flow', direction = 'horizontal'})
-    local rank = id_row.add({type = 'label', caption = class_caption})
-    rank.tooltip = ({'rpg_gui.class_info', class_caption})
-    rank.style.font = 'default-bold'
-    rank.style.font_color = {255, 184, 77}
-    rank.style.minimal_width = 110
-    rank.style.maximal_width = 110
-    rank.style.vertical_align = 'center'
-    local level_tooltip
-    if rpg_extra.level_limit_enabled then
-        level_tooltip = ({'rpg_gui.level_limit', Public.level_limit_exceeded(player, true)})
+    local scroll = main_frame.add{type='scroll-pane',style='naked_scroll_pane',
+        horizontal_scroll_policy='auto',vertical_scroll_policy='auto'}
+    scroll.style.size = {width-8,height-48}
+    scroll.style.padding = {0,10,4,14}
+    local body = scroll.add{type='flow',direction='vertical'}
+    body.style.vertical_spacing = 6
+    local function divider()
+        body.add{type='line'}.style.width = 878
     end
-    local level_label = id_row.add({type = 'label', caption = ({'rpg_gui.level_name'})})
-    level_label.tooltip = level_tooltip or ''
-    level_label.style.font = 'default'
-    level_label.style.font_color = {168, 165, 160}
-    level_label.style.vertical_align = 'center'
-    local level_value = id_row.add({type = 'label', caption = rpg_t.level})
-    level_value.tooltip = level_tooltip or ''
-    level_value.style.font = 'default-bold'
-    level_value.style.font_color = {255, 230, 179}
-    level_value.style.vertical_align = 'center'
+    divider()
+    local header = body.add{type='flow',direction='horizontal'}
+    header.style.horizontal_spacing = 22
+    local identity = header.add{type='flow',direction='vertical'}
+    identity.style.width = 308
+    local name = Panel.label(identity,player.name,304,true,{'rpg_gui.player_name',player.name})
+    name.style.font = 'default-large-bold'
+    local rank = get_class(player)
+    local job = WPT.get('zhiye')[player.name]
+    local roles = {['法师']='fashi',['战士']='zhanshi',['建造者']='builder'}
+    local role = roles[job] and {'tianfu.zhiye_'..roles[job]} or job or '—'
+    Panel.label(identity,{'rpg_gui.ui_role',role,rank},304,false,{'rpg_gui.class_info',rank})
+    local exp_next = experience_levels[rpg_t.level+1] or experience_levels[#experience_levels]
+    local xp = header.add{type='flow',direction='vertical'}
+    xp.style.width = 254
+    local level_tip = rpg_extra.level_limit_enabled and {'rpg_gui.level_limit',Public.level_limit_exceeded(player,true)} or ''
+    data.level = Panel.label(xp,{'',{'rpg_gui.level_name'},'   ',rpg_t.level},nil,true,level_tip)
+    local row = xp.add{type='flow',direction='horizontal'}
+    data.exp_gui = Panel.label(row,floor(rpg_t.xp),nil,true,{'rpg_gui.gain_info_tooltip'})
+    data.exp_goal = Panel.label(row,'/ '..exp_next,nil,false,{'rpg_gui.exp_progress_tooltip',floor(rpg_t.xp),exp_next})
+    local exp = xp.add{type='progressbar',value=exp_progress_ratio(rpg_t.xp,exp_next)}
+    exp.style.width = 240
+    exp.style.color = {0.85,0.85,0.85}
+    data.exp_bar = exp
+    local status_table = header.add{type='table',column_count=4}
+    status_table.style.vertical_spacing = 0
 
-    -- A3 经验进度条 + "当前 / 下一级"
-    local exp_next = experience_levels[rpg_t.level + 1] or experience_levels[#experience_levels]
-    local xp_table = head_left.add({type = 'table', column_count = 3})
-    xp_table.style.cell_padding = 1
-    local exp_bar = xp_table.add({type = 'progressbar', value = exp_progress_ratio(rpg_t.xp, exp_next)})
-    exp_bar.tooltip = ({'rpg_gui.exp_progress_tooltip', floor(rpg_t.xp), exp_next})
-    exp_bar.style.minimal_width = 276
-    exp_bar.style.maximal_width = 276
-    local exp_gui = xp_table.add({type = 'label', caption = floor(rpg_t.xp)})
-    exp_gui.tooltip = ({'rpg_gui.gain_info_tooltip'})
-    exp_gui.style.font = 'default-small'
-    exp_gui.style.font_color = {150, 150, 160}
-    exp_gui.style.minimal_width = 64
-    exp_gui.style.maximal_width = 64
-    exp_gui.style.horizontal_align = 'right'
-    exp_gui.style.vertical_align = 'center'
-    local exp_next_gui = xp_table.add({type = 'label', caption = '/ ' .. exp_next})
-    exp_next_gui.tooltip = ({'rpg_gui.exp_progress_tooltip', floor(rpg_t.xp), exp_next})
-    exp_next_gui.style.font = 'default-small'
-    exp_next_gui.style.font_color = {120, 120, 135}
-    exp_next_gui.style.minimal_width = 64
-    exp_next_gui.style.maximal_width = 64
-    data.exp_gui = exp_gui
-
-    -- A4 设置/转移入口（两颗等宽 150×30；「转移」文案见 locale transfer_name）
-    local id_btn_table = head_left.add({type = 'table', column_count = 2})
-    id_btn_table.style.cell_padding = 1
-    add_elem_stat(id_btn_table, ({'rpg_gui.settings_name'}), 150, 30, nil, ({'rpg_gui.settings_frame'}), settings_button_name)
-    add_elem_stat(id_btn_table, ({'rpg_gui.transfer_name'}), 150, 30, nil, ({'rpg_gui.transfer_frame'}), transfer_button_name)
-
-    add_separator(scroll_pane, 410)
-    local alloc_title_flow = scroll_pane.add({type = 'flow', direction = 'horizontal'})
-    add_group_title(alloc_title_flow, 'alloc_group_title')
-    local alloc_table = scroll_pane.add({type = 'table', column_count = 4})
-    alloc_table.style.cell_padding = 1
-    local alloc_w1 = 85
-    local alloc_w2 = 63
-    for _, attribute in ipairs({'strength', 'magicka', 'dexterity', 'vitality'}) do
-        local label_key = attribute == 'magicka' and 'magic_name' or (attribute .. '_name')
-        local tip_key = attribute == 'magicka' and 'magic_tooltip' or (attribute .. '_tooltip')
-        add_gui_description(alloc_table, ({'rpg_gui.' .. label_key}), alloc_w1, ({'rpg_gui.' .. tip_key}))
-        add_gui_stat(alloc_table, rpg_t[attribute], alloc_w2, ({'rpg_gui.' .. tip_key}))
-        add_gui_increase_stat(alloc_table, attribute, player)
-        -- 第四列：描述可见 + 收益率进悬停
-        local rate = alloc_table.add({type = 'label', caption = Public.alloc_desc_caption(attribute)})
-        rate.tooltip = {'', Public.alloc_rate_caption(attribute), '\n', Public.alloc_rate_tooltip(attribute)}
-        rate.style.font = 'default-small'
-        rate.style.font_color = {222, 222, 222}
-        rate.style.single_line = false
-        rate.style.maximal_width = 220
-        rate.style.left_padding = 8
-        rate.style.vertical_align = 'center'
-    end
-    add_gui_description(alloc_table, ({'rpg_gui.points_to_dist'}), alloc_w1, {'rpg_gui.alloc_rate_per_level'})
-    add_gui_stat(alloc_table, rpg_t.points_left, alloc_w2, {'rpg_gui.alloc_rate_per_level'}, nil, {200, 0, 0})
-
-    add_separator(scroll_pane, 410)
-    local status_table = scroll_pane.add({type = 'table', column_count = 4})
-    status_table.style.cell_padding = 1
-
-    -- B1 生命
     local health_gui =
         add_vital_row(
         status_table,
@@ -559,134 +390,89 @@ local function draw_main_frame(player, location)
         data.mana_max = mana_max_gui
     end
 
-    if rpg_extra.enable_mana then
-        -- names 为第二返回值（enabled 过滤名单），与设置面板下拉框/施法链同索引基准
-        local spells, spell_names = Public.rebuild_spells()
-        local active_idx = rpg_t.dropdown_select_index
-
-        local spell_title_row = scroll_pane.add({type = 'table', column_count = 3})
-        spell_title_row.style.cell_padding = 0
-        local title_cell = spell_title_row.add({type = 'flow', direction = 'horizontal'})
-        add_group_title(title_cell, 'spell_zone_title')
-        local cast_on = rpg_t.auto_cast_enabled == true
-        local cast_btn =
-            spell_title_row.add(
-            {
-                type = 'button',
-                name = panel_cast_toggle_name,
-                caption = cast_on and {'rpg_gui.spell_cast_btn_on'} or {'rpg_gui.spell_cast_btn_off'},
-                tooltip = cast_on and {'rpg_gui.spell_cast_toggle_tooltip_on'} or {'rpg_gui.spell_cast_toggle_tooltip_off'}
-            }
-        )
-        cast_btn.style.minimal_width = 112
-        cast_btn.style.maximal_width = 124
-        cast_btn.style.minimal_height = 30
-        cast_btn.style.maximal_height = 32
-        cast_btn.style.font = 'default-bold'
-        cast_btn.style.font_color = cast_on and {168, 227, 154} or {235, 232, 225}
-        local spell_panel_btn =
-            spell_title_row.add(
-            {
-                type = 'button',
-                name = panel_spell_gui_button_name,
-                caption = {'rpg_gui.spell_panel_btn'},
-                tooltip = {'rpg_gui.spell_panel_btn_tooltip'}
-            }
-        )
-        spell_panel_btn.style.minimal_width = 84
-        spell_panel_btn.style.maximal_width = 96
-        spell_panel_btn.style.minimal_height = 30
-        spell_panel_btn.style.maximal_height = 32
-        spell_panel_btn.style.font = 'default-bold'
-
-        local spell_row = scroll_pane.add({type = 'table', column_count = 3})
-        spell_row.style.cell_padding = 2
-
-        for n = 1, 3 do
-            local idx = Public.panel_spell_target_index(rpg_t, n)
-            local spell = Public.resolve_spell_slot(spells, idx)
-            local slot_flow = spell_row.add({type = 'flow', direction = 'vertical'})
-            local spell_btn
-            if spell then
-                spell_btn =
-                    slot_flow.add(
-                    {
-                        type = 'sprite-button',
-                        name = panel_spell_button_names[n],
-                        sprite = spell.sprite,
-                        tooltip = {'rpg_gui.spell_zone_tooltip', spell.name, spell.mana_cost}
-                    }
-                )
-            else
-                -- 空槽/被禁用槽：灰「＋」占位，配置入口 = 本槽下方下拉框
-                spell_btn =
-                    slot_flow.add(
-                    {
-                        type = 'sprite-button',
-                        name = panel_spell_button_names[n],
-                        caption = '＋',
-                        tooltip = {'rpg_gui.spell_zone_unset_tooltip'}
-                    }
-                )
-                spell_btn.style.font = 'default-bold'
-                spell_btn.style.font_color = {120, 120, 135}
-            end
-            spell_btn.style.minimal_width = 40
-            spell_btn.style.maximal_width = 40
-            spell_btn.style.minimal_height = 40
-            spell_btn.style.maximal_height = 40
-
-            -- 当前施法 ▼ 角标
-            local badge = slot_flow.add({type = 'label', caption = (spell and idx == active_idx) and '▼' or ''})
-            badge.style.font = 'default-bold'
-            badge.style.font_color = {120, 200, 120}
-            badge.style.minimal_width = 40
-            badge.style.maximal_width = 40
-            badge.style.minimal_height = 12
-            badge.style.horizontal_align = 'center'
-
-            local slot_dropdown =
-                slot_flow.add(
-                {
-                    type = 'drop-down',
-                    name = panel_spell_dropdown_names[n],
-                    items = spell_names,
-                    selected_index = idx,
-                    tooltip = {'rpg_gui.spell_zone_slot_tooltip'}
-                }
-            )
-            slot_dropdown.style.minimal_width = 120
-            slot_dropdown.style.maximal_width = 120
-        end
-
-        -- 当前法术状态行
-        local active_spell = Public.resolve_spell_slot(spells, active_idx)
-        local status_caption
-        if active_spell then
-            status_caption = {'rpg_gui.spell_zone_active', active_spell.name, active_spell.mana_cost}
-        else
-            status_caption = {'rpg_gui.spell_zone_unset'}
-        end
-        if not rpg_t.auto_cast_enabled then
-            status_caption = {'', status_caption, ' ', {'rpg_gui.spell_zone_cast_off'}}
-        end
-        local spell_status = scroll_pane.add({type = 'label', caption = status_caption})
-        spell_status.style.font = 'default-small'
-        spell_status.style.font_color = {150, 150, 160}
-        spell_status.style.minimal_height = 20
+    divider()
+    local middle = body.add{type='flow',direction='horizontal'}
+    middle.style.horizontal_spacing = 24
+    local alloc = middle.add{type='flow',direction='vertical'}
+    alloc.style.width = 414
+    local heading = alloc.add{type='flow',direction='horizontal'}
+    heading.style.vertical_align = 'center'
+    heading.style.height = 32
+    add_group_title(heading, 'alloc_group_title').style.width = 250
+    Panel.label(heading,{'rpg_gui.ui_points',rpg_t.points_left},154,true,{'rpg_gui.alloc_rate_per_level'})
+    local grid = alloc.add{type='table',column_count=4}
+    grid.style.horizontal_spacing = 8
+    grid.style.vertical_spacing = 4
+    for _,key in ipairs({'strength','magicka','dexterity','vitality'}) do
+        local prefix = key=='magicka' and 'magic' or key
+        local tip = Public.alloc_desc_caption(key)
+        Panel.label(grid,{'rpg_gui.'..prefix..'_name'},76,true,tip)
+        Panel.label(grid,rpg_t[key],46,true,tip).style.horizontal_align = 'right'
+        local text = Panel.label(grid,{'rpg_gui.ui_'..key},222,false,{'',tip,'\n',Public.alloc_rate_tooltip(key)})
+        text.style.single_line = false
+        text.style.font = 'default'
+        text.style.height = 36
+        text.style.font_color = {205,205,205}
+        local add = Panel.button(grid,alloc_button_names[key],'+',38,{'rpg_gui.allocate_info',tostring(Public.points_per_level)})
+        add.style.font = 'default-large-bold'
+        add.style.height = 36
+        if rpg_t.points_left <= 0 then add.style.font_color = {125,125,125} end
     end
+    Panel.label(alloc,{'rpg_gui.ui_keys',Public.points_per_level},410,false).style.font = 'default-small'
 
-    --!C 区：能力真相
-    add_separator(scroll_pane, 410)
-    local ability_table = scroll_pane.add({type = 'table', column_count = 2})
-    local left_column = ability_table.add({type = 'flow', direction = 'vertical'})
-    local right_column = ability_table.add({type = 'flow', direction = 'vertical'})
+    if rpg_extra.enable_mana then
+        local spells,names = Public.rebuild_spells()
+        local active = Public.resolve_spell_slot(spells,rpg_t.dropdown_select_index)
+        local panel = middle.add{type='flow',direction='vertical'}
+        local controls = panel.add{type='flow',direction='horizontal'}
+        controls.style.vertical_align = 'center'
+        controls.style.height = 32
+        add_group_title(controls,'spell_zone_title').style.width = 163
+        local on = rpg_t.auto_cast_enabled
+        Panel.button(controls,panel_cast_toggle_name,{'rpg_gui.spell_cast_btn_'..(on and 'on' or 'off')},144,
+            {'rpg_gui.spell_cast_toggle_tooltip_'..(on and 'on' or 'off')})
+        Panel.button(controls,panel_spell_gui_button_name,{'rpg_gui.spell_panel_btn'},118,{'rpg_gui.spell_panel_btn_tooltip'})
+        local slots = panel.add{type='flow',direction='horizontal'}
+        slots.style.horizontal_spacing = 8
+        data.slot_costs = {}
+        for n=1,3 do
+            local idx = Public.panel_spell_target_index(rpg_t,n)
+            local spell = Public.resolve_spell_slot(spells,idx)
+            local current = spell and idx==rpg_t.dropdown_select_index
+            local col = slots.add{type='flow',direction='vertical'}
+            col.style.horizontal_align = 'center'
+            col.style.vertical_spacing = 2
+            local b = col.add{type='sprite-button',name=panel_spell_button_names[n],
+                sprite=spell and spell.sprite,caption=not spell and '+' or nil,
+                tooltip=spell and {'rpg_gui.spell_zone_tooltip',spell.name,spell.mana_cost} or {'rpg_gui.spell_zone_unset_tooltip'}}
+            b.style.size = {140,48}
+            local badge = Panel.label(col,{'rpg_gui.spell_zone_unset'},140,current)
+            if spell then
+                table.insert(data.slot_costs,{label=badge,selected=current,cost=spell.mana_cost,level=spell.level})
+            end
+            badge.style.horizontal_align = 'center'
+            badge.style.font = current and 'default-bold' or 'default-small'
+            local menu = col.add{type='drop-down',name=panel_spell_dropdown_names[n],items=names,
+                selected_index=spell and idx or 0,tooltip={'rpg_gui.spell_zone_slot_tooltip'}}
+            menu.style.width = 140
+        end
+        Panel.slot_status(data.slot_costs,rpg_t)
+        local status = active and {'rpg_gui.spell_zone_active',active.name,active.mana_cost} or {'rpg_gui.spell_zone_unset'}
+        Panel.label(panel,status,432,true,status)
+        data.resources = Panel.resource_line(panel,active)
+        Panel.resources(data.resources,rpg_t,player.get_item_count('raw-fish'))
+    end
+    divider()
+    local stats = body.add{type='flow',direction='horizontal'}
+    stats.style.horizontal_spacing = 10
+    local function group(key)
+        local col = stats.add{type='flow',direction='vertical'}
+        col.style.width = 210
+        add_group_title(col,key)
+        return add_stat_table(col)
+    end
+    local combat_table = group('stat_group_combat')
 
-    -- 组一：战斗
-    add_group_title(left_column, 'stat_group_combat')
-    local combat_table = add_stat_table(left_column)
-
-    -- C1 近战伤害
     add_stat_row(
         combat_table,
         ({'rpg_gui.melee_name'}),
@@ -727,10 +513,7 @@ local function draw_main_frame(player, location)
     )
 
     -- 组二：生产
-    add_group_title(left_column, 'stat_group_production')
-    local production_table = add_stat_table(left_column)
-
-    -- C6 采矿速度
+    local production_table = group('stat_group_production')
     add_stat_row(
         production_table,
         ({'rpg_gui.mining_name'}),
@@ -755,10 +538,7 @@ local function draw_main_frame(player, location)
     )
 
     -- 组三：行动
-    add_group_title(right_column, 'stat_group_body')
-    local body_table = add_stat_table(right_column)
-
-    -- C9 移动速度
+    local body_table = group('stat_group_body')
     add_stat_row(
         body_table,
         ({'rpg_gui.running_speed'}),
@@ -784,29 +564,15 @@ local function draw_main_frame(player, location)
         '+ ' .. reach_val
     )
 
-    -- C12 生命上限
-    add_stat_row(
-        body_table,
-        ({'rpg_gui.health_bonus_name'}),
-        ({'rpg_gui.health_bonus_tooltip'}),
-        '+ ' .. round(player.force.character_health_bonus + player.character_health_bonus)
-    )
-
-    -- C13 生命回复
-    add_stat_row(
-        body_table,
-        ({'rpg_gui.health_regen_name'}),
-        ({'rpg_gui.health_regen_tooltip'}),
-        strformat('%.1f', Public.get_heal_modifier(player))
-    )
-
-    -- 组四：法力（enable_mana 条件组）
+    local survival = group('ui_survival')
+    add_stat_row(survival,{'rpg_gui.health_bonus_name'},{'rpg_gui.health_bonus_tooltip'},
+        '+ '..round(player.force.character_health_bonus+player.character_health_bonus))
+    add_stat_row(survival,{'rpg_gui.health_regen_name'},{'rpg_gui.health_regen_tooltip'},
+        strformat('%.1f',Public.get_heal_modifier(player)))
     if rpg_extra.enable_mana then
-        add_group_title(right_column, 'stat_group_mana')
-        local mana_group_table = add_stat_table(right_column)
         local mana_regen_value = floor(Public.get_mana_modifier(player) * 10) / 10
         add_stat_row(
-            mana_group_table,
+            survival,
             ({'rpg_gui.mana_bonus'}),
             ({'rpg_gui.mana_regen_bonus', mana_regen_value}),
             '+ ' .. mana_regen_value
@@ -815,11 +581,7 @@ local function draw_main_frame(player, location)
 
     -- 更新角色按钮状态
     Public.update_char_button(player)
-    -- 保存主框架引用到数据表中
     data.frame = main_frame
-
-    -- 将数据表与GUI框架关联，便于后续访问和更新
-    Gui.set_data(main_frame, data)
 end
 
 function Public.draw_level_text(player)
@@ -1074,6 +836,7 @@ Gui.on_click(
                 rpg_t.auto_cast_enabled = false
             end
             Public.update_spell_gui_indicator(player)
+            Public.refresh_panel(player)
         end
     end
 )
@@ -1116,6 +879,7 @@ local function spell_click(slot)
         end
         if frame and frame.valid then
             Public.update_spell_gui(player, slot)
+            Public.refresh_panel(player)
         end
     end
 end
@@ -1134,6 +898,7 @@ local function panel_spell_click(event, n)
         return
     end
     rpg_t.dropdown_select_index = Public.panel_spell_target_index(rpg_t, n)
+    if player.gui.screen[spell_gui_frame_name] then Public.update_spell_gui(player) end
     Public.refresh_panel(player)
 end
 
@@ -1159,6 +924,7 @@ for n = 1, 3 do
                 return
             end
             Public.panel_spell_dropdown_write(rpg_t, n, event.element.selected_index)
+            if player.gui.screen[spell_gui_frame_name] then Public.update_spell_gui(player) end
             Public.refresh_panel(player)
         end
     )
@@ -1185,6 +951,7 @@ Gui.on_click(
             player.print({'rpg_settings.auto_cast_disabled_label'}, Color.warning)
             player.play_sound({path = 'utility/cannot_build', volume_modifier = 0.75})
         end
+        Public.update_spell_gui_indicator(player)
         Public.refresh_panel(player)
     end
 )
