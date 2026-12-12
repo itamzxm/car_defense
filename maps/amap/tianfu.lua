@@ -604,29 +604,33 @@ local function on_tick()
 
     if current_tick % 3 ~= 0 then return end
 
-    -- 保留全量名单顺序。若在线玩家都排在前面，找到轮转目标就停。
+    local online = game.connected_players
+    local n = #online
     local cursor = this.batch_player_index
-    local first, selected, checked
-    local count = 0
-    local players = game.players
-    for _, player in pairs(players) do
-        if player.valid and player.connected and player.force.name == 'player' then
-            count = count + 1
-            if count == cursor then
-                selected = player
-                break
-            end
-            first = first or player
-        elseif not checked then
-            checked = true
-            local online = game.connected_players
-            if count == #online then break end
-            if #players - #online > #online then
-                local complete = Runtime.completed_count(online, this.choise_skill)
-                if complete then
-                    count = complete
-                    first = nil
-                    break
+    if cursor > n then cursor = 1 end
+
+    local selected, count
+    if n <= 1 then
+        selected = online[1]
+        count = selected and selected.valid and selected.force.name == 'player' and 1 or 0
+    else
+        local players = game.players
+        -- 均匀分布时，找到第 cursor 人约需读 #players * cursor / n 条。
+        -- 估计超过两遍在线名单才值得试计数，分布估错也不影响选人顺序。
+        if #players * cursor > 2 * n * n then
+            count = Runtime.completed_count(online, this.choise_skill)
+        end
+        if not count then
+            count = 0
+            for _, player in pairs(players) do
+                if player.valid and player.connected and player.force.name == 'player' then
+                    count = count + 1
+                    if count == cursor then
+                        selected = player
+                        break
+                    end
+                    -- 副本等阵营不计入人数。实际人数不足时回到首位合格玩家。
+                    selected = selected or player
                 end
             end
         end
@@ -636,16 +640,15 @@ local function on_tick()
         this.batch_player_index = 1
         return
     end
-    if cursor > count then
-        this.batch_player_index = 1
-        selected = first
-    end
-    if selected and not this.choise_skill[selected.name] then
-        -- 先置位，避免构建失败后反复重建。
+    if cursor > count then cursor = 1 end
+    if selected and cursor > 0 and not this.choise_skill[selected.name] then
+        -- 回调能重入或抛错，先写游标并置位，正常返回后从最新位置继续。
+        this.batch_player_index = cursor
         this.choise_skill[selected.name] = true
         choise_skill(selected)
+        cursor = this.batch_player_index
     end
-    this.batch_player_index = this.batch_player_index + 1
+    this.batch_player_index = cursor + 1
 end
 
 -- 每 600 tick 以全量名单顺序取快照，共用本轮的世界间隔和只读表引用。

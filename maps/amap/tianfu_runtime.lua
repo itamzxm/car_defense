@@ -106,7 +106,7 @@ function Runtime.execute(pending, tick, effects)
     end
 end
 
--- 遇到离线或副本记录时才考虑走在线名单。已处理完时只需要人数，无须按它的顺序选择玩家。
+-- 全员已选时只需人数。还有人待选就返回 nil，让调用者按原名单顺序定位。
 function Runtime.completed_count(online, chosen)
     local count = 0
     for _, player in pairs(online) do
