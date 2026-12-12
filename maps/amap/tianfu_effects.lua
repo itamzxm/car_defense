@@ -228,4 +228,9 @@ function Effects.water_charges(state, index)
     return charges
 end
 
+-- 仅用于回蓝有硬上限的技能。命中后结算时可显式传入施法前的上限。
+function Effects.restore_mana(stats, amount, limit)
+    stats.mana = math.min(stats.mana + amount, limit or stats.mana_max)
+end
+
 return Effects

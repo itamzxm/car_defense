@@ -597,35 +597,15 @@ end
 
 -- 血翼蝙蝠
 function Public.xybg(player, q_idx)
-    local this = TPT.get()
-    local number = player.character.get_item_count('raw-fish')
-    if number > 1 then
-        player.remove_item({
-            name = 'raw-fish',
-            count = 1
-        })
-    else
-        return false
-    end
-
-    if not this.xybg_count[player.name] then
-        this.xybg_count[player.name] = 0
-    end
-    this.xybg_count[player.name] = this.xybg_count[player.name] + 1
-
-    local k = (math.floor(this.xybg_count[player.name] / 100) + 5) * COEFF_LOW[q_idx or 1]
-
-    local rpg_t = rpgtable.get('rpg_t')
-    if k >= 20 then
-        k = 20
-    end
-
-    rpg_t[player.index].mana = rpg_t[player.index].mana + k
-    if rpg_t[player.index].mana > rpg_t[player.index].mana_max then
-        rpg_t[player.index].mana = rpg_t[player.index].mana_max
-    end
-    player.character.health = player.character.health + k * 5
-    new_print(player, { 'tianfu.xybg_over', 5 * k, k })
+    local counts = TPT.get().xybg_count
+    if player.character.get_item_count('raw-fish') <= 1 then return false end
+    player.remove_item({name = 'raw-fish', count = 1})
+    local name = player.name
+    counts[name] = (counts[name] or 0) + 1
+    local amount = math.min((math.floor(counts[name] / 100) + 5) * COEFF_LOW[q_idx or 1], 20)
+    Effects.restore_mana(rpgtable.get('rpg_t')[player.index], amount)
+    player.character.health = player.character.health + amount * 5
+    new_print(player, {'tianfu.xybg_over', 5 * amount, amount})
 end
 
 -- 愈合术
@@ -2330,18 +2310,11 @@ end
 
 --- 噬魔者天赋：杀死虫子的时候有20%的概率，恢复1点法力值
 function Public.shimozhe(player, q_idx)
-    -- 20%概率触发
     if math.random(1, 100) <= 20 then
-    local rpg_t = rpgtable.get('rpg_t')
-    local player_index = player.index
-        local shimozhe_gain = small_count(q_idx or 1)
-        rpg_t[player_index].mana = rpg_t[player_index].mana + shimozhe_gain
-        if rpg_t[player_index].mana > rpg_t[player_index].mana_max then
-            rpg_t[player_index].mana = rpg_t[player_index].mana_max
-        end
-        new_print(player, { 'tianfu.shimozhe_over', shimozhe_gain })
+        local gain = small_count(q_idx or 1)
+        Effects.restore_mana(rpgtable.get('rpg_t')[player.index], gain)
+        new_print(player, {'tianfu.shimozhe_over', gain})
     end
-    
     return true
 end
 

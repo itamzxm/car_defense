@@ -821,21 +821,10 @@ end
 
 -- 触发条件：掉血（max > now）时，回蓝量与正常回蓝单次量相同
 function Public.mlzq(player, q_idx)
-    if not player.character or not player.character.valid then
-        return false
-    end
-    local max = player.character.max_health
-    local now = player.character.health
-    if max == now then
-        return false
-    end
-    local rpg_extra = rpgtable.get('rpg_extra')
-    local rpg_t = rpgtable.get('rpg_t')
-    local mana_per_tick = rpg_extra.mana_per_tick or 1
-    rpg_t[player.index].mana = rpg_t[player.index].mana + mana_per_tick * COEFF_LOW[q_idx or 1]
-    if rpg_t[player.index].mana >= rpg_t[player.index].mana_max then
-        rpg_t[player.index].mana = rpg_t[player.index].mana_max
-    end
+    local character = player.character
+    if not character or not character.valid or character.health == character.max_health then return false end
+    local rate = rpgtable.get('rpg_extra').mana_per_tick or 1
+    Effects.restore_mana(rpgtable.get('rpg_t')[player.index], rate * COEFF_LOW[q_idx or 1])
 end
 
 function Public.bujiwu(player, q_idx)
@@ -856,154 +845,95 @@ function Public.bujiwu(player, q_idx)
 end
 
 function Public.mzqz(player, q_idx)
-    local rpg_t = rpgtable.get('rpg_t')
-    local k = rpg_t[player.index].level
-    if k >= 300 then
-        k = 300
-    end
-    rpg_t[player.index].mana = rpg_t[player.index].mana + 2 * k * COEFF_LOW[q_idx or 1]
-    rpg_t[player.index].xp = rpg_t[player.index].xp + math.floor(0.5 * k * COEFF_LOW[q_idx or 1])
-    if rpg_t[player.index].mana >= rpg_t[player.index].mana_max then
-        rpg_t[player.index].mana = rpg_t[player.index].mana_max
-    end
-
-    new_print(player,{ 'tianfu.mzqz_over', math.floor(2 * k * COEFF_LOW[q_idx or 1]), math.floor(0.5 * k * COEFF_LOW[q_idx or 1]) })
+    local stats = rpgtable.get('rpg_t')[player.index]
+    local level = math.min(stats.level, 300)
+    local coefficient = COEFF_LOW[q_idx or 1]
+    local mana, xp = 2 * level * coefficient, math.floor(0.5 * level * coefficient)
+    Effects.restore_mana(stats, mana)
+    stats.xp = stats.xp + xp
+    new_print(player, {'tianfu.mzqz_over', math.floor(mana), xp})
     return true
 end
 
-function Public.yjjn(player, q_idx)
-    local this = TPT.get()
-    local index = player.index
-    if not this.yjjn_cn[index] then
-        this.yjjn_cn[index] = 0
-        this.yjjn_count[index] = 0
+-- 充能按实际执行次数推进。保留存档的两张索引表，满充后的奖励和升级归各技能。
+local function advance_charge(counts, index, period)
+    local count = (counts[index] or 0) + 1
+    if count < period then
+        counts[index] = count
+        return false
     end
-    this.yjjn_count[index] = this.yjjn_count[index] + 1
-    if this.yjjn_count[index] >= 60 then
-        this.yjjn_count[index] = 0
-        this.yjjn_cn[index] = this.yjjn_cn[index] + 1
-        local times = RPG_spee.spells.upgrade_spell(player, "yjjn", true)
-        if this.yjjn_cn[index] >= times then
-            this.yjjn_cn[index] = times
-        end
-    end
-    if this.yjjn_cn[index] >= 1 then
-        local biters = EntityCache.find_entities_cached(player.physical_surface, {
-            position = player.physical_position,
-            type = goal,
-            radius = 13,
-            force = "enemy",
-            limit = 1
-        })
-        if #biters == 0 then
-            return
-        end
-        this.yjjn_cn[index] = this.yjjn_cn[index] - 1
-        local name = 'distractor-capsule'
-        local position = player.physical_position
-        local target = {
-            x = position.x + math.random(-5, 5),
-            y = position.y + math.random(-5, 5)
-        }
-        local e = player.physical_surface.create_entity({
-            name = name,
-            position = player.physical_position,
-            force = 'player',
-            source = player.character,
-            target = target,
-            speed = 0.8,
-            player = player,
-            last_user = player,
-            quality = QUALITY_NAMES[q_idx or 1]
+    counts[index] = 0
+    return true
+end
 
-        })
-        new_print(player, { 'tianfu.yjjn_over', this.yjjn_cn[index] })
-        return true
+local function charge_targets(player, radius, limit)
+    return EntityCache.find_entities_cached(player.physical_surface, {
+        position = player.physical_position, type = goal, radius = radius, force = 'enemy', limit = limit
+    })
+end
+
+function Public.yjjn(player, q_idx)
+    local state, index = TPT.get(), player.index
+    local charges, counts = state.yjjn_cn, state.yjjn_count
+    if not charges[index] then charges[index], counts[index] = 0, 0 end
+    if advance_charge(counts, index, 60) then
+        charges[index] = charges[index] + 1
+        local limit = RPG_spee.spells.upgrade_spell(player, 'yjjn', true)
+        charges[index] = math.min(charges[index], limit)
     end
+    if charges[index] < 1 or #charge_targets(player, 13, 1) == 0 then return end
+
+    charges[index] = charges[index] - 1
+    local position = player.physical_position
+    local target = {x = position.x + math.random(-5, 5), y = position.y + math.random(-5, 5)}
+    player.physical_surface.create_entity({
+        name = 'distractor-capsule', position = position, force = 'player', source = player.character,
+        target = target, speed = 0.8, player = player, last_user = player, quality = QUALITY_NAMES[q_idx or 1]
+    })
+    new_print(player, {'tianfu.yjjn_over', charges[index]})
+    return true
 end
 
 function Public.leitingwanjun(player, q_idx)
-    local this = TPT.get()
-    local index = player.index
+    local state, index = TPT.get(), player.index
+    local charges, counts = state.leitingwanjun_charges, state.leitingwanjun_magic_bonus
     local rpg_t = rpgtable.get('rpg_t')
-    
-    if not this.leitingwanjun_charges[index] then
-        this.leitingwanjun_charges[index] = 1
-        this.leitingwanjun_magic_bonus[index] = 0
-    end
-    
-    local times = RPG_spee.spells.upgrade_spell(player, "leizhenyu", false)
-    
-    local player_magic = rpg_t[index].magicka or 0
-    local magic_bonus = math.floor(player_magic / 300)
-    local max_charges = 12
-    
-    this.leitingwanjun_magic_bonus[index] = this.leitingwanjun_magic_bonus[index] + 1
-    if this.leitingwanjun_magic_bonus[index] >= 5 then 
-        this.leitingwanjun_magic_bonus[index] = 0
-        if this.leitingwanjun_charges[index] < max_charges then
-            this.leitingwanjun_charges[index] = this.leitingwanjun_charges[index] + 1+magic_bonus
-            local times = RPG_spee.spells.upgrade_spell(player, "leizhenyu", true)
+    if not charges[index] then charges[index], counts[index] = 1, 0 end
+    -- 本次结算用升级前的数值，只有未满时才推进升级。
+    local times = RPG_spee.spells.upgrade_spell(player, 'leizhenyu', false)
+    local magic = rpg_t[index].magicka or 0
+    if advance_charge(counts, index, 5) then
+        if charges[index] < 12 then
+            charges[index] = charges[index] + 1 + math.floor(magic / 300)
+            RPG_spee.spells.upgrade_spell(player, 'leizhenyu', true)
         end
-        if  this.leitingwanjun_charges[index]>max_charges then
-            this.leitingwanjun_charges[index] = max_charges
-        end
+        charges[index] = math.min(charges[index], 12)
     end
-    
-    local damage = math.floor((20+math.floor(player_magic*0.4)+times) * COEFF_REG[q_idx or 1])
-    
-    if this.leitingwanjun_charges[index] <= 0 then
-        return true
-    end
+    if charges[index] <= 0 then return true end
+    local enemies = charge_targets(player, 16, 1)
+    if #enemies == 0 then return true end
+    local target = enemies[1]
+    if not target or not target.valid then return false end
 
-    local nearby_enemies = EntityCache.find_entities_cached(player.physical_surface, {
-        position = player.physical_position,
-        type = goal,
-        force = "enemy",
-        radius = 16,
-        limit = 1
+    local damage = math.floor((20 + math.floor(magic * 0.4) + times) * COEFF_REG[q_idx or 1])
+    local start = target.position
+    player.physical_surface.create_entity({
+        name = 'lightning', position = {x = start.x, y = start.y - 24}, force = 'player',
+        source = player.character, target = target, speed = 1.0, quality = QUALITY_NAMES[q_idx or 1]
     })
-
-    if #nearby_enemies <= 0 then
-        return true
-    end
-
-    local tesla_name = 'lightning'
-    local target_entity = nearby_enemies[1]
-
-    if target_entity and target_entity.valid then
-        player.physical_surface.create_entity({
-            name = tesla_name,
-            position ={x = target_entity.position.x, y = target_entity.position.y - 24},
-            force = 'player',
-            source = player.character,
-            target = target_entity,
-            speed = 1.0,
-            quality = QUALITY_NAMES[q_idx or 1]
-        })
-
-        local radius = 7
-        local position = target_entity.position
-        for _, e in pairs(EntityCache.find_entities_cached(target_entity.surface, {
-            position = position,
-            radius = radius,
-            type = goal,
-            force = 'enemy'
-        })) do
-            if e.valid and e.health and damage > 0 then
-                local distance_from_center = math.sqrt((e.position.x - position.x) ^ 2 + (e.position.y - position.y) ^ 2)
-                local damage_distance_modifier = 1 - distance_from_center / radius
-
-                    deal_damage_with_floating_text(e, player, damage * damage_distance_modifier, 'electric')
-            end
+    local center, radius = target.position, 7
+    for _, enemy in pairs(EntityCache.find_entities_cached(target.surface, {
+        position = center, radius = radius, type = goal, force = 'enemy'
+    })) do
+        if enemy.valid and enemy.health and damage > 0 then
+            local pos = enemy.position
+            local distance = math.sqrt((pos.x - center.x)^2 + (pos.y - center.y)^2)
+            deal_damage_with_floating_text(enemy, player, damage * (1 - distance / radius), 'electric')
         end
-        this.leitingwanjun_charges[index] = this.leitingwanjun_charges[index] - 1
-
-        new_print(player, { 'tianfu.leitingwanjun_over', this.leitingwanjun_charges[index] })
-        return true
     end
-
-    return false
+    charges[index] = charges[index] - 1
+    new_print(player, {'tianfu.leitingwanjun_over', charges[index]})
+    return true
 end
 
 -- 首发直接消耗查询返回的候选表。后续弹射只消耗过滤后的私有表。
@@ -1090,57 +1020,34 @@ local tesla_battery_bounce_token2 = Token.register(tesla_bounce(1, 3, 15))
 local tesla_battery_bounce_token = Token.register(tesla_bounce(2, 4, 30, tesla_battery_bounce_token2))
 
 function Public.tesla_battery(player, q_idx)
-    local this = TPT.get()
-    local index = player.index
-    local rpg_t = rpgtable.get('rpg_t')
-    
-    if not this.tesla_battery_charges[index] then
-        this.tesla_battery_charges[index] = 1
-        this.tesla_battery_charge_counter[index] = 0
-    end
-    
-    local player_agility = rpg_t[index].dexterity or 0
-    local max_charges = 12
-    
-    this.tesla_battery_charge_counter[index] = this.tesla_battery_charge_counter[index] + 1
-    if this.tesla_battery_charge_counter[index] >= 6 then
-        this.tesla_battery_charge_counter[index] = 0
-        if this.tesla_battery_charges[index] < max_charges then
-            this.tesla_battery_charges[index] = this.tesla_battery_charges[index] + 1
-            new_print(player, {'tianfu.tesla_battery_charge', this.tesla_battery_charges[index]})
+    local state, index = TPT.get(), player.index
+    local charges, counts = state.tesla_battery_charges, state.tesla_battery_charge_counter
+    if not charges[index] then charges[index], counts[index] = 1, 0 end
+    if advance_charge(counts, index, 6) then
+        if charges[index] < 12 then
+            charges[index] = charges[index] + 1
+            new_print(player, {'tianfu.tesla_battery_charge', charges[index]})
         end
-
-        if this.tesla_battery_charges[index] >= max_charges then
-            local gold_reward = math.min(math.floor(player_agility * 0.1 * COEFF_REG[q_idx or 1]), 300)
-            if gold_reward > 0 then
-
-                insert_item_to_player(player, 'coin', gold_reward)
-                new_print(player, { 'tianfu.tesla_battery_gold', gold_reward })
+        if charges[index] >= 12 then
+            local dexterity = rpgtable.get('rpg_t')[index].dexterity or 0
+            local gold = math.min(math.floor(dexterity * 0.1 * COEFF_REG[q_idx or 1]), 300)
+            if gold > 0 then
+                insert_item_to_player(player, 'coin', gold)
+                new_print(player, {'tianfu.tesla_battery_gold', gold})
             end
         end
     end
-    if this.tesla_battery_charges[index] <= 0 then
-        return true
-    end
-
-    local nearby_enemies = EntityCache.find_entities_cached(player.physical_surface, {
-        position = player.physical_position,
-        type = goal,
-        force = "enemy",
-        radius = 27
-    })
-
-    if #nearby_enemies <= 0 then
-        return true
-    end
+    if charges[index] <= 0 then return true end
+    local nearby_enemies = charge_targets(player, 27)
+    if #nearby_enemies == 0 then return true end
 
     local num_targets = math.min(#nearby_enemies, math.random(3, 5))
     local selected_targets = draw_tesla_targets(nearby_enemies, num_targets)
 
     for _, target_entity in ipairs(selected_targets) do
         if target_entity and target_entity.valid then
-            this.tesla_battery_charges[index] = this.tesla_battery_charges[index] - 1
-            new_print(player, { 'tianfu.tesla_battery_over', this.tesla_battery_charges[index] })
+            charges[index] = charges[index] - 1
+            new_print(player, { 'tianfu.tesla_battery_over', charges[index] })
             
             local attacked_enemies = {target_entity}
             
@@ -2152,13 +2059,8 @@ function Public.wlfs(player, q_idx)
 end
 
 function Public.xxzb(player, q_idx)
-    local rpg_t = rpgtable.get('rpg_t')
-    local mana_gain = (1 + math.floor(rpg_t[player.index].vitality / 400)) * small_count(q_idx)
-    rpg_t[player.index].mana = rpg_t[player.index].mana + mana_gain
-
-    if rpg_t[player.index].mana >= rpg_t[player.index].mana_max then
-        rpg_t[player.index].mana = rpg_t[player.index].mana_max
-    end
+    local stats = rpgtable.get('rpg_t')[player.index]
+    Effects.restore_mana(stats, (1 + math.floor(stats.vitality / 400)) * small_count(q_idx))
     return true
 end
 
@@ -2456,102 +2358,39 @@ function Public.bpz(player, q_idx)
     return true
 end
 
+local function throw_grenade(player, target, name, quality)
+    player.physical_surface.create_entity({
+        name = name, quality = quality, position = player.physical_position, force = 'player',
+        source = player.character, target = target, speed = 0.8, player = player
+    })
+end
+
 function Public.boom_player(player, q_idx)
-    local this = TPT.get()
-    -- 初始化玩家的充能数据（使用this而不是global，参考yjjn函数模式）
-    --检查冷却时间
-
-    local index = player.index
-    if not this.boom_player_count[index] then
-        this.boom_player_count[index] = 0
-        this.boom_player_charges[index] = 0
+    local state, index = TPT.get(), player.index
+    local charges, counts = state.boom_player_charges, state.boom_player_count
+    if not counts[index] then counts[index], charges[index] = 0, 0 end
+    if advance_charge(counts, index, 10) then
+        local vitality = rpgtable.get('rpg_t')[index].vitality or 0
+        local gain = 1 + math.floor(vitality / 200)
+        charges[index] = math.min(12, charges[index] + gain)
+        if gain > 0 then new_print(player, {'tianfu.boom_player_charge', gain, charges[index]}) end
     end
+    if charges[index] < 1 then return true end
+    local enemies = charge_targets(player, 15)
+    if #enemies == 0 then return true end
 
-    -- 处理充能逻辑：基于函数调用次数计数，参考yjjn函数
-    this.boom_player_count[index] = this.boom_player_count[index] + 1
-
-    if this.boom_player_count[index] >= 10 then
-        this.boom_player_count[index] = 0
-
-        -- 获取玩家属性
-        local rpg_t = rpgtable.get('rpg_t')
-        local vitality = rpg_t[player.index].vitality or 0
-
-        -- 基础充能+活力加成充能
-        local base_charges = 1
-        local vitality_bonus = math.floor(vitality / 200)
-        local total_charges_to_add = base_charges + vitality_bonus
-
-        -- 更新充能
-        this.boom_player_charges[index] = this.boom_player_charges[index] + total_charges_to_add
-
-        -- 计算最大充能数（基础12 + 活力加成的一半）
-        local max_charges = 12
-        if this.boom_player_charges[index] > max_charges then
-            this.boom_player_charges[index] = max_charges
-        end
-
-        if total_charges_to_add > 0 then
-            new_print(player, { 'tianfu.boom_player_charge', total_charges_to_add, this.boom_player_charges[index] })
-        end
+    local strength = rpgtable.get('rpg_t')[index].strength or 0
+    local name = strength > 1000 and 'cluster-grenade' or 'grenade'
+    local first = enemies[math.random(1, #enemies)]
+    local second = first
+    if #enemies > 1 then
+        repeat second = enemies[math.random(1, #enemies)] until second ~= first
     end
-
-    -- 处理技能释放
-    if this.boom_player_charges[index] >= 1 then
-        -- 查找周围的敌人
-        local enemies = EntityCache.find_entities_cached(player.physical_surface, {
-            position = player.physical_position,
-            type = goal,
-            radius = 15,
-            force = "enemy"
-        })
-
-        if #enemies > 0 then
-            -- 获取玩家力量属性
-            local rpg_t = rpgtable.get('rpg_t')
-            local strength = rpg_t[player.index].strength or 0
-            local grenade_type = strength > 1000 and 'cluster-grenade' or 'grenade' -- 红手雷
-
-            -- 选择不同的敌人目标
-            local target1 = enemies[math.random(1, #enemies)]
-            local target2 = target1
-
-            -- 如果有多个敌人，确保第二个目标不同
-            if #enemies > 1 then
-                repeat
-                    target2 = enemies[math.random(1, #enemies)]
-                until target2 ~= target1
-            end
-
-            -- 向第一个目标投弹
-            player.physical_surface.create_entity({
-                name = grenade_type,
-                quality = QUALITY_NAMES[q_idx or 1],
-                position = player.physical_position,
-                force = 'player',
-                source = player.character,
-                target = target1,
-                speed = 0.8,
-                player = player
-            })
-
-            -- 向第二个目标投弹
-            player.physical_surface.create_entity({
-                name = grenade_type,
-                quality = QUALITY_NAMES[q_idx or 1],
-                position = player.physical_position,
-                force = 'player',
-                source = player.character,
-                target = target2,
-                speed = 0.8,
-                player = player
-            })
-
-            -- 消耗充能
-            this.boom_player_charges[index] = this.boom_player_charges[index] - 2
-            new_print(player, { 'tianfu.boom_player_over', this.boom_player_charges[index] })
-        end
-    end
+    local quality = QUALITY_NAMES[q_idx or 1]
+    throw_grenade(player, first, name, quality)
+    throw_grenade(player, second, name, quality)
+    charges[index] = charges[index] - 2
+    new_print(player, {'tianfu.boom_player_over', charges[index]})
     return true
 end
 
@@ -2877,34 +2716,20 @@ end
 
 function Public.falibiqu(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
-    local player_position = player.physical_position
-    local surface = player.physical_surface
-
     local max_mana = rpg_t[player.index].mana_max or 100
     local damage = (10 + max_mana * 0.02) * COEFF_REG[q_idx]
-
-    local nearby_enemies = EntityCache.find_entities_cached(surface, {
-        position = player_position,
-        radius = 4,
-        force = game.forces.enemy,
-        type = goal
+    local enemies = EntityCache.find_entities_cached(player.physical_surface, {
+        position = player.physical_position, radius = 4, force = game.forces.enemy, type = goal
     })
+    if #enemies == 0 then return true end
+    local target = enemies[math.random(1, #enemies)]
+    if not target.valid then return true end
+    deal_damage_with_floating_text(target, player, damage, 'laser')
 
-    if #nearby_enemies > 0 then
-        local target = nearby_enemies[math.random(1, #nearby_enemies)]
-        if target.valid then
-            deal_damage_with_floating_text(target, player, damage, 'laser')
-            local heal_amount = damage
-            local max_health = player.character.max_health
-            local current_health = player.character.health
-            if current_health + heal_amount > max_health then
-                player.character.health = max_health
-            else
-                player.character.health = current_health + heal_amount
-            end
-            rpg_t[player.index].mana = math.min(rpg_t[player.index].mana + heal_amount, max_mana)
-        end
-    end
+    -- 伤害回调可能更换角色或属性记录。按施法时的法力上限给当前记录回蓝。
+    local character = player.character
+    character.health = math.min(character.health + damage, character.max_health)
+    Effects.restore_mana(rpg_t[player.index], damage, max_mana)
     return true
 end
 
@@ -5417,46 +5242,44 @@ Public.chezaiduannpeng = function(player, q_idx)
 end
 
 -- 每 {60,50,40,32,25} 秒：四维中最低两项各-1、最高一项+2（总和守恒；有并列时本次跳过）
+-- 只检查品质冷却。由调用方决定空目标是否也消耗本次机会。
+local function ready_times(state, key, index)
+    local due = state[key]
+    if not due then
+        due = {}
+        state[key] = due
+    end
+    if game.tick >= (due[index] or 0) then return due end
+end
+
+-- 先排两对，再比较两个低值、两个高值及中间两项。无需每次构造属性表再排序。
+local function transfer_attributes(stats)
+    local a, b, c, d = 'strength', 'dexterity', 'magicka', 'vitality'
+    if stats[a] > stats[b] then a, b = b, a end
+    if stats[c] > stats[d] then c, d = d, c end
+    if stats[a] > stats[c] then a, c = c, a end
+    if stats[b] > stats[d] then b, d = d, b end
+    if stats[b] > stats[c] then b, c = c, b end
+    if stats[a] <= 10 or stats[a] == stats[b] or stats[b] == stats[c] or stats[c] == stats[d] then return end
+    stats[a] = stats[a] - 1
+    stats[b] = stats[b] - 1
+    stats[d] = stats[d] + 2
+    return d
+end
+
 Public.qianchuanguihai = function(player, q_idx)
-    local interval = GRADES.qianchuanguihai[q_idx or 1] * 60
-    local this = TPT.get()
-    if not this.qianchuanguihai_next then
-        this.qianchuanguihai_next = {}
+    local index = player.index
+    local due = ready_times(TPT.get(), 'qianchuanguihai_next', index)
+    if not due then return true end
+    due[index] = game.tick + GRADES.qianchuanguihai[q_idx or 1] * 60
+    local highest = transfer_attributes(rpgtable.get('rpg_t')[index])
+    if highest then
+        rpgtable.update_player_stats(player)
+        new_print(player, {'tianfu.qianchuanguihai_over', highest})
     end
-    if game.tick < (this.qianchuanguihai_next[player.index] or 0) then
-        return true
-    end
-    this.qianchuanguihai_next[player.index] = game.tick + interval
-    local rpg_t = rpgtable.get('rpg_t')
-    local stats = rpg_t[player.index]
-    local attrs = {
-        { name = 'strength', value = stats.strength },
-        { name = 'dexterity', value = stats.dexterity },
-        { name = 'magicka', value = stats.magicka },
-        { name = 'vitality', value = stats.vitality },
-    }
-    table.sort(attrs, function(a, b)
-        if a.value == b.value then
-            return a.name < b.name
-        end
-        return a.value < b.value
-    end)
-    -- 四维严格递增才执行（最低两项/最高一项无歧义）
-    if not (attrs[1].value < attrs[2].value and attrs[2].value < attrs[3].value and attrs[3].value < attrs[4].value) then
-        return true
-    end
-    if attrs[1].value <= 10 or attrs[2].value <= 10 then
-        return true
-    end
-    stats[attrs[1].name] = attrs[1].value - 1
-    stats[attrs[2].name] = attrs[2].value - 1
-    stats[attrs[4].name] = attrs[4].value + 2
-    rpgtable.update_player_stats(player)
-    new_print(player, { 'tianfu.qianchuanguihai_over', attrs[4].name })
     return true
 end
 
--- 每分钟资助等级最低玩家 {20,30,50,80,120} 点经验（每点消耗6金币，不足则跳过），自得其中50%
 Public.tianshitouzi = function(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
     local my_level = rpg_t[player.index].level or 0
@@ -5543,80 +5366,75 @@ Public.guzhuyizhi = function(player, q_idx)
     return true
 end
 
--- 每 {30,25,20,15,12} 秒：检测20米内我方墙体缺口（空位且相邻墙≥2段）自动放置石墙；
--- zhuleishu 补墙方向向量：每次施法内容不变（两轮遍历只读、无字段写回），提为模块级只读常量
-    local offsets = { { x = 1, y = 0 }, { x = -1, y = 0 }, { x = 0, y = 1 }, { x = 0, y = -1 } }
-Public.zhuleishu = function(player, q_idx)
-    local interval = GRADES.zhuleishu[q_idx or 1] * 60
-    local this = TPT.get()
-    if not this.zhuleishu_next then
-        this.zhuleishu_next = {}
+-- 数字坐标按列索引，新增墙体立即参与本轮后续判定。方向顺序决定前四个缺口。
+local offsets = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}
+local function mark_wall(columns, x, y)
+    local column = columns[x]
+    if not column then
+        column = {}
+        columns[x] = column
     end
-    if game.tick < (this.zhuleishu_next[player.index] or 0) then
-        return true
-    end
-    this.zhuleishu_next[player.index] = game.tick + interval
-    local surface = player.physical_surface
-    local walls = surface.find_entities_filtered({
-        position = player.physical_position,
-        radius = 20,
-        force = player.force,
-        type = 'wall'
-    })
-    if #walls == 0 then
-        return true
-    end
-    local wall_seen = {}
+    column[y] = true
+end
+
+local function wall_gap(columns, x, y)
+    local center = columns[x]
+    if center and center[y] then return false end
+    -- 当前格沿既有墙探出，至少已有一个邻居。
+    local left, right = columns[x - 1], columns[x + 1]
+    local horizontal = (left and left[y]) or (right and right[y])
+    if left and left[y] and right and right[y] then return true end
+    if not center then return false end
+    if horizontal then return center[y - 1] or center[y + 1] end
+    return center[y - 1] and center[y + 1]
+end
+
+local function fill_gaps(player, surface, walls)
+    local columns = {}
     for _, wall in pairs(walls) do
-        wall_seen[wall.position.x .. ',' .. wall.position.y] = true
+        local pos = wall.position
+        mark_wall(columns, pos.x, pos.y)
     end
-    local brick_count = player.get_item_count('stone-brick')
-    local placed = 0
+    local bricks, placed = player.get_item_count('stone-brick'), 0
     for _, wall in pairs(walls) do
-        if placed >= 4 then
-            break
-        end
-        for _, offset in pairs(offsets) do
-            if placed >= 4 then
-                break
-            end
-            local tile = { x = wall.position.x + offset.x, y = wall.position.y + offset.y }
-            local key = tile.x .. ',' .. tile.y
-            if not wall_seen[key] then
-                -- 缺口判定：该空位周围4格还有≥2段墙（成线缺口，而非墙线末端外扩）
-                local neighbor_walls = 0
-                for _, n in pairs(offsets) do
-                    if wall_seen[(tile.x + n.x) .. ',' .. (tile.y + n.y)] then
-                        neighbor_walls = neighbor_walls + 1
-                    end
-                end
-                if neighbor_walls >= 2 and surface.can_place_entity({ name = 'stone-wall', position = tile, force = player.force }) then
+        local pos = wall.position
+        for _, offset in ipairs(offsets) do
+            local x, y = pos.x + offset[1], pos.y + offset[2]
+            if wall_gap(columns, x, y) then
+                local tile = {x = x, y = y}
+                if surface.can_place_entity({name = 'stone-wall', position = tile, force = player.force}) then
                     surface.create_entity({
-                        name = 'stone-wall',
-                        position = tile,
-                        force = player.force,
-                        create_build_effect_smoke = false
+                        name = 'stone-wall', position = tile, force = player.force, create_build_effect_smoke = false
                     })
-                    wall_seen[key] = true
-                    if brick_count > 0 then
-                        player.remove_item({ name = 'stone-brick', count = 1 })
-                        brick_count = brick_count - 1
+                    mark_wall(columns, x, y)
+                    if bricks > 0 then
+                        player.remove_item({name = 'stone-brick', count = 1})
+                        bricks = bricks - 1
                     end
                     placed = placed + 1
+                    if placed == 4 then return placed end
                 end
             end
         end
     end
-    if placed > 0 then
-        new_print(player, { 'tianfu.zhuleishu_over', placed })
-    end
+    return placed
+end
+
+Public.zhuleishu = function(player, q_idx)
+    local index = player.index
+    local due = ready_times(TPT.get(), 'zhuleishu_next', index)
+    if not due then return true end
+    due[index] = game.tick + GRADES.zhuleishu[q_idx or 1] * 60
+    local surface = player.physical_surface
+    local walls = surface.find_entities_filtered({
+        position = player.physical_position, radius = 20, force = player.force, type = 'wall'
+    })
+    if #walls == 0 then return true end
+    local placed = fill_gaps(player, surface, walls)
+    if placed > 0 then new_print(player, {'tianfu.zhuleishu_over', placed}) end
     return true
 end
 
--- ===================================================================
--- ===================================================================
-
--- 每10秒为24米内生命值最低的召唤物（战斗无人机/炮塔）恢复 8%×LOW 生命
 Public.jixieshi = function(player, q_idx)
     local robots = player.physical_surface.find_entities_filtered({
         position = player.physical_position,
@@ -5677,19 +5495,13 @@ end)
 -- 每 {30,25,20,16,12} 秒：从33米内一具尸体上唤起一具最弱的虫子残骸（小型虫），为你作战15秒；
 -- 它死亡时炸开，对3米内造成等同法力10%的伤害（复用亡者征募亡语登记表）
 Public.qiling = function(player, q_idx)
-    local interval = GRADES.qiling[q_idx or 1] * 60
-    local this = TPT.get()
-    if not this.qiling_next then
-        this.qiling_next = {}
-    end
-    if game.tick < (this.qiling_next[player.index] or 0) then
-        return true
-    end
+    local this, index = TPT.get(), player.index
+    local due = ready_times(this, 'qiling_next', index)
+    if not due then return true end
     local corpses = nearby_corpses(player.physical_surface, player.physical_position)
-    if #corpses == 0 then
-        return true
-    end
-    this.qiling_next[player.index] = game.tick + interval
+    if #corpses == 0 then return true end
+
+    due[index] = game.tick + GRADES.qiling[q_idx or 1] * 60
     local corpse = corpses[math.random(1, #corpses)]
     local corpse_position = corpse.position
     corpse.destroy()
