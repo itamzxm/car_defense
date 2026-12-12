@@ -135,45 +135,35 @@ local T3B_AMMO_SET = {
     ['destroyer-capsule'] = true,
 }
 
-local function insert_item_to_player(player, item_name, count, q_idx)
-    local target_character = functions.talent_item_recipient(player, item_name, count)
-    if not target_character then return false end
-    
-    local insert_opts = {name = item_name, count = count,quality = q_idx or "normal"}
+local function share_ammo(player, item_name, inserted)
+    local main = WPT.get()
+    local enabled = main.tianfu_enabled[player.index]
+    if not enabled or enabled.zhandibuju ~= true then return end
+    local owners = main.skill_owners and main.skill_owners.zhandibuju
+    if not owners then return end
 
-    if not target_character.can_insert(insert_opts) then
-        return false
-    end
-
-    local inserted = target_character.insert(insert_opts)
-
-    if inserted > 0 and T3B_AMMO_SET[item_name] then
-        local main_table = WPT.get()
-        local enabled = main_table.tianfu_enabled[player.index]
-        if enabled and enabled.zhandibuju == true then
-            local this = WPT.get()
-            local owners = this.skill_owners and this.skill_owners['zhandibuju']
-            if owners then
-                local q = ((main_table.skill[player.name] or {}).zhandibuju) or 1
-                local share_count = 1
-                if q > 1 and math.random() <= 0.2 * (q - 1) then
-                    share_count = 2
-                end
-                for player_index, _ in pairs(owners) do
-                    local mate = game.players[player_index]
-                    if mate and mate.valid and mate.connected and mate.force.name == 'player'
-                        and mate.index ~= player.index and mate.surface == player.surface then
-                        local dx = mate.physical_position.x - player.physical_position.x
-                        local dy = mate.physical_position.y - player.physical_position.y
-                        if math.sqrt(dx * dx + dy * dy) <= 20 then
-                            mate.insert({ name = item_name, count = inserted * share_count })
-                        end
-                    end
-                end
+    local q = (main.skill[player.name] or {}).zhandibuju or 1
+    local count = inserted
+    if q > 1 and math.random() <= 0.2 * (q - 1) then count = count * 2 end
+    for index in pairs(owners) do
+        local mate = game.players[index]
+        if mate and mate.valid and mate.connected and mate.force.name == 'player'
+            and mate.index ~= player.index and mate.surface == player.surface then
+            local pos, origin = mate.physical_position, player.physical_position
+            local dx, dy = pos.x - origin.x, pos.y - origin.y
+            if math.sqrt(dx * dx + dy * dy) <= 20 then
+                mate.insert({name = item_name, count = count})
             end
         end
     end
+end
 
+-- 周期库传入品质名。只把实际装入量用于分享。
+local function insert_item_to_player(player, item_name, count, quality)
+    local inserted = Effects.insert_item(functions, player, item_name, count, quality or 'normal')
+    if inserted > 0 and T3B_AMMO_SET[item_name] then
+        share_ammo(player, item_name, inserted)
+    end
     return inserted > 0
 end
 
@@ -3448,21 +3438,11 @@ function Public.shen_fa(player, q_idx)
     })
 
     if #enemies > 0 then
-        -- 变量：最大攻击目标数量
-        local max_targets = 15 -- 最多攻击的虫子数量
-
-        -- 按血量排序敌人，优先选择血量最低的
-        table.sort(enemies, function(a, b)
-            -- 安全检查，确保实体有效且有health属性
-            local health_a = (a and a.valid and a.health) and a.health or 0
-            local health_b = (b and b.valid and b.health) and b.health or 0
-            return health_a < health_b
-        end)
-
-        -- 限制目标数量
+        -- 命中可能触发其他技能，先固定本次的前 15 个对象。
+        Effects.sort_lowest_health(enemies)
         local targets = {}
-        for i = 1, math.min(#enemies, max_targets) do
-            table.insert(targets, enemies[i])
+        for i = 1, math.min(#enemies, 15) do
+            targets[i] = enemies[i]
         end
 
         -- 分配伤害直到杀死虫子，多余伤害传递给下一个目标

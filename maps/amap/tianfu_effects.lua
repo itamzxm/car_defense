@@ -114,6 +114,36 @@ function Effects.splash(cache, goal, deal_damage, chain)
     end
 end
 
+function Effects.insert_item(functions, player, name, count, quality)
+    local recipient = functions.talent_item_recipient(player, name, count)
+    if not recipient then return 0 end
+    local stack = {name = name, count = count, quality = quality}
+    if not recipient.can_insert(stack) then return 0 end
+    return recipient.insert(stack)
+end
+
+local function health(entity)
+    return entity and entity.valid and entity.health or 0
+end
+
+local function lower_health(a, b)
+    return health(a) < health(b)
+end
+
+-- 同血量的次序由引擎排序决定，继续排原表。读数只在本次排序有效。
+function Effects.sort_lowest_health(enemies)
+    if #enemies < 2 then return end
+    if #enemies <= 3 then
+        table.sort(enemies, lower_health)
+        return
+    end
+    local values = {}
+    for i = 1, #enemies do
+        local entity = enemies[i]
+        values[entity] = health(entity)
+    end
+    table.sort(enemies, function(a, b) return values[a] < values[b] end)
+end
 -- 排序原地改变查询结果。沿用 table.sort 的比较和同距次序，不能改成只取前几个。
 -- 排序中没有技能回调。仅在这一次排序内共享原点与距离，少量目标免建索引。
 function Effects.sort_nearest(enemies, player)

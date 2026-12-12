@@ -43,25 +43,9 @@ local lowdowm_1 = Token.register(function(player)
 end)
 -- 辅助函数
 local new_print = functions.print_nearby
--- 表定义
+-- 触发库入参是品质索引，缺省时省略品质字段，不触发分享。
 local function insert_item_to_player(player, item_name, count, q_idx)
-    local target_character = functions.talent_item_recipient(player, item_name, count)
-    if not target_character then return false end
-    
-    if q_idx and QUALITY_NAMES[q_idx] then
-        if not target_character.can_insert({name = item_name, count = count, quality = QUALITY_NAMES[q_idx]}) then
-            return false
-        end
-        local inserted = target_character.insert({name = item_name, count = count, quality = QUALITY_NAMES[q_idx]})
-        return inserted > 0
-    end
-
-    if not target_character.can_insert({name = item_name, count = count}) then
-        return false
-    end
-
-    local inserted = target_character.insert({name = item_name, count = count})
-    return inserted > 0
+    return Effects.insert_item(functions, player, item_name, count, QUALITY_NAMES[q_idx]) > 0
 end
 
 local deal_damage_with_floating_text = Effects.direct(WPT, true)
@@ -1805,45 +1789,27 @@ function Public.shencizhishou(player, event_data, q_idx)
 end
 
 
--- 裁决者天赋：在杀死虫子后，有概率召唤进攻无人机
+-- 风系固定使用击杀所在的地表。裁决者每次生成时重读玩家的地表。
+local function scatter_drones(player, position, count, name, surface, last_user)
+    for i = 1, count do
+        local dx = math.random(-5, 5)
+        local dy = math.random(-5, 5)
+        local target = {x = position.x + dx, y = position.y + dy}
+        local current = surface
+        if not last_user then current = player.physical_surface end
+        current.create_entity({
+            name = name, position = target, force = 'player',
+            source = player.character, target = target, speed = 1, last_user = last_user
+        })
+    end
+end
+
 function Public.caijuezhe(player, entity, q_idx)
-    -- 检查实体有效性
-    -- 获取玩家RPG属性
-   
-    local rpg_t = rpgtable.get('rpg_t')
-    
-    -- 0.5%概率召唤进攻无人机
     if math.random(1, 200) <= 1 then
-        -- 获取玩家位置和表面
-      
         local position = player.physical_position
-        local surface = player.physical_surface
-        
-        -- 召唤进攻无人机
-        local drone_count = small_count(q_idx or 1)
-        
-        for i = 1, drone_count do
-            -- 在玩家周围随机位置生成无人机
-            local offset_x = math.random(-5, 5)
-            local offset_y = math.random(-5, 5)
-            local drone_position = {
-                x = position.x + offset_x,
-                y = position.y + offset_y
-            }
-            
-            local e = player.physical_surface.create_entity({
-                name = 'destroyer-capsule',
-                position = drone_position,
-                force = 'player',
-                source = player.character,
-                target =drone_position,
-                speed = 1
-            })
-            
-        end
-      
-        -- 显示效果信息
-        new_print(player, { 'tianfu.caijuezhe_over', drone_count })
+        local count = small_count(q_idx or 1)
+        scatter_drones(player, position, count, 'destroyer-capsule')
+        new_print(player, {'tianfu.caijuezhe_over', count})
     end
 end
 
@@ -1863,77 +1829,32 @@ function Public.peishentuanyuan(player, entity, q_idx)
 
 end
 
---- 收缴武器天赋：当你的无人机杀死敌方虫子时，有2%的概率获得子弹，霰弹，火箭弹中的一种
--- 300力量解锁红子弹，1200力量解锁贫铀弹，800力量解锁穿甲霰弹，600力量解锁爆裂导弹
-function Public.shoujiao_wuqi(player, entity, q_idx)
-    -- 检查玩家有效性
-    if not player or not player.valid then
-        return false
+-- 收缴武器保留原候选次序。低力量没有第一类，此时只在后两类中抽取。
+local function loot_ammo(strength)
+    local magazine
+    if strength >= 1200 then
+        magazine = 'uranium-rounds-magazine'
+    elseif strength >= 300 then
+        magazine = 'firearm-magazine'
     end
+    local count = magazine and 3 or 2
+    local choice = math.random(1, count)
+    if choice == count then
+        return strength >= 600 and 'explosive-rocket' or 'rocket'
+    end
+    if choice == count - 1 then
+        return strength >= 800 and 'piercing-shotgun-shell' or 'shotgun-shell'
+    end
+    return magazine
+end
 
-    if not player.character or not player.character.valid then
-          return false
-    end 
-    
-    -- 获取玩家RPG属性
-    local rpg_t = rpgtable.get('rpg_t')
-    local player_strength = rpg_t[player.index].strength
-    
-    -- 根据力量确定可获得的物品列表
-    local available_items = {}
-    
-    -- 子弹类（根据力量解锁不同类型）
-    if player_strength >= 1200 then
-        -- 贫铀弹（1200力量解锁）
-        table.insert(available_items, 'uranium-rounds-magazine')
-    elseif player_strength >= 300 then
-        -- 红子弹（300力量解锁）
-        table.insert(available_items, 'firearm-magazine')
-    end
-    
-    -- 霰弹类（根据力量解锁不同类型）
-    if player_strength >= 800 then
-        -- 穿甲霰弹（800力量解锁）
-        table.insert(available_items, 'piercing-shotgun-shell')
-    else
-        -- 基础霰弹
-        table.insert(available_items, 'shotgun-shell')
-    end
-    
-    -- 火箭弹类（根据力量解锁不同类型）
-    if player_strength >= 600 then
-        -- 爆裂导弹（600力量解锁）
-        table.insert(available_items, 'explosive-rocket')
-    else
-        -- 基础火箭弹
-        table.insert(available_items, 'rocket')
-    end
-    
-    -- 检查是否有可获得的物品
-    if #available_items == 0 then
-        return false
-    end
-    
-    -- 随机选择一个物品
-    local selected_item = available_items[math.random(1, #available_items)]
-    
-    -- 随机生成数量（根据物品类型调整）
-    local item_count = 1
-    -- 向玩家添加物品
-    insert_item_to_player(player, selected_item, item_count, q_idx or 1)
-    
-    -- 提示玩家获得物品
-    local item_names = {
-        ['firearm-magazine'] = 'firearm-magazine',
-        ['uranium-rounds-magazine'] = 'uranium-rounds-magazine',
-        ['shotgun-shell'] = 'shotgun-shell',
-        ['piercing-shotgun-shell'] = 'piercing-shotgun-shell',
-        ['rocket'] = 'rocket',
-        ['explosive-rocket'] = 'explosive-rocket'
-    }
-    
-    new_print(player, { 'tianfu.shoujiao_wuqi_over', item_count, { 'item-name.' .. item_names[selected_item] } })
-    
+function Public.shoujiao_wuqi(player, entity, q_idx)
+    if not player or not player.valid then return false end
+    if not player.character or not player.character.valid then return false end
+    local stats = rpgtable.get('rpg_t')
+    local item = loot_ammo(stats[player.index].strength)
+    insert_item_to_player(player, item, 1, q_idx or 1)
+    new_print(player, {'tianfu.shoujiao_wuqi_over', 1, {'item-name.' .. item}})
     return true
 end
 
@@ -2198,314 +2119,170 @@ function Public.dijiaojiaotu(player, event_data, q_idx)
 end
 
 
--- 五行诀天赋：如果魔法是最高属性，击杀虫子有5%概率触发随机元素效果
--- wuxingjue 五行元素名单：每次触发内容不变，提为模块级只读常量
-local elements = {'fire', 'water', 'lightning', 'wind', 'dark'}
+-- 火和水共享圆环方向。保留原有乘法顺序与第一点角度，不缓存地表和位置。
+local ring = {}
+for i = 1, 24 do
+    local angle = (i / 24) * math.pi * 2
+    ring[i] = {x = math.cos(angle), y = math.sin(angle)}
+end
+
+local function draw_ring(surface, position, radius, name, force)
+    for i = 1, #ring do
+        local direction = ring[i]
+        surface.create_entity({
+            name = name,
+            position = {
+                x = position.x + direction.x * radius * 0.7,
+                y = position.y + direction.y * radius * 0.7
+            },
+            force = force
+        })
+    end
+end
+
+local function element_targets(surface, position, radius, limit)
+    return EntityCache.find_entities_cached(surface, {
+        position = position, radius = radius, force = 'enemy', type = goal, limit = limit
+    })
+end
+
+local function fire(player, entity, magicka, quality, rpg_t, index)
+    local position, surface = entity.position, entity.surface
+    local damage = magicka * COEFF_REG[quality]
+    local radius = math.min(4 + math.floor(magicka / 200), 7)
+    local count = 0
+    for _, enemy in pairs(element_targets(surface, position, radius)) do
+        if enemy.valid and enemy.health then
+            deal_damage_with_floating_text(enemy, player, damage, 'fire')
+            count = count + 1
+        end
+    end
+    draw_ring(surface, position, radius, 'fire-flame', 'enemy')
+    local xp = math.floor((10 + math.floor(magicka / 20)) * COEFF_LOW[quality])
+    rpg_t[index].xp = rpg_t[index].xp + xp
+    new_print(player, {'tianfu.wuxingjue_fire', count, xp})
+end
+
+local function heal_allies(surface, position, radius, amount)
+    local allies = surface.find_entities_filtered({
+        position = position,
+        radius = radius,
+        force = 'player',
+        type = {'character', 'combat-robot', 'car', 'tank', 'spider-vehicle', 'unit', 'turret', 'wall', 'spider-unit'}
+    })
+    local count, total = 0, 0
+    for _, ally in pairs(allies) do
+        local current = ally.valid and ally.health
+        if current then
+            local heal = math.min(amount, ally.max_health - current)
+            if heal > 0 then
+                ally.health = current + heal
+                count = count + 1
+                total = total + heal
+                surface.create_entity({name = 'water-splash', position = ally.position})
+            end
+        end
+    end
+    return count, total
+end
+
+local function push_enemies(surface, position, radius, strength)
+    local count = 0
+    for _, enemy in pairs(element_targets(surface, position, radius)) do
+        if enemy.valid and enemy.health then
+            local pos = enemy.position
+            local dx, dy = pos.x - position.x, pos.y - position.y
+            local distance = math.sqrt(dx * dx + dy * dy)
+            if distance > 0 then
+                local shift = strength * (1 - distance / radius)
+                local target = {x = pos.x + dx / distance * shift, y = pos.y + dy / distance * shift}
+                local landing = surface.find_non_colliding_position(enemy.name, target, 2, 0.5)
+                if landing then
+                    enemy.teleport(landing)
+                    count = count + 1
+                end
+            end
+        end
+    end
+    return count
+end
+
+local function water(player, entity, magicka, quality)
+    local position, surface = player.physical_position, player.physical_surface
+    local amount = magicka * 0.2 * COEFF_LOW[quality]
+    local radius = math.min(4 + math.floor(magicka / 150), 8)
+    local count, total = heal_allies(surface, position, radius, amount)
+    local moved = push_enemies(surface, position, radius, 1 + math.floor(magicka / 250))
+    draw_ring(surface, position, radius, 'water-splash')
+    new_print(player, {'tianfu.wuxingjue_water', count, math.floor(total), moved})
+end
+
+local function lightning(player, entity, magicka, quality)
+    local position, surface = entity.position, entity.surface
+    local coins = math.floor((5 + math.floor(magicka / 10)) * COEFF_LOW[quality])
+    local limit = 5 + math.floor(magicka / 300)
+    local damage = magicka * 2 * COEFF_REG[quality]
+    local count = 0
+    for i, enemy in pairs(element_targets(surface, position, 18, limit)) do
+        if enemy.valid and enemy.health then
+            surface.create_entity({
+                name = 'electric-beam', position = position, target = enemy,
+                source = player.character, duration = 15
+            })
+            deal_damage_with_floating_text(enemy, player, damage / i, 'electric')
+            count = count + 1
+        end
+    end
+    insert_item_to_player(player, 'coin', coins)
+    new_print(player, {'tianfu.wuxingjue_lightning', coins, count})
+end
+
+local function wind(player, entity, magicka, quality)
+    local position, surface = entity.position, entity.surface
+    local bonus = 0.03 * COEFF_LOW[quality]
+    local duration = 60 * 3 + 60 * math.floor(magicka / 200)
+    if not player.character_running_speed_modifier then player.character_running_speed_modifier = 0 end
+    player.character_running_speed_modifier = player.character_running_speed_modifier + bonus
+    local count = small_count(quality)
+    scatter_drones(player, position, count, 'distractor-capsule', surface, player)
+    Task.set_timeout_in_ticks(duration, lowdowm_1, player)
+    new_print(player, {'tianfu.wuxingjue_wind', math.floor(bonus * 100) .. '%', count, duration})
+end
+
+local function dark(player, entity, magicka, quality)
+    local position, surface = entity.position, entity.surface
+    local duration = math.floor((10 + math.floor(magicka / 200)) * COEFF_REG[quality])
+    local landing = surface.find_non_colliding_position('behemoth-worm-turret', position, 10, 0.5)
+    local worm = surface.create_entity({
+        name = 'behemoth-worm-turret', position = landing or position, force = 'player'
+    })
+    if not worm or not worm.valid then return end
+    Task.set_timeout_in_ticks(60 * duration, kill_forces, {worm})
+    if player.character and player.character.valid then
+        player.character.destructible = false
+        Task.set_timeout_in_ticks(60, un_wudi, player)
+    end
+    new_print(player, {'tianfu.wuxingjue_dark', duration, math.floor(magicka / 150) + 1})
+end
+
+-- 抽概率在冷却前，消耗冷却在实体检查前。抽到暗元素但创建失败仍算触发。
+local elements = {fire, water, lightning, wind, dark}
 function Public.wuxingjue(player, event_data, q_idx)
-   
-    -- 获取玩家RPG属性
     local rpg_t = rpgtable.get('rpg_t')
     local index = player.index
-    
-    -- 检查魔法是否是最高属性
-    local magicka = rpg_t[index].magicka or 0
-    local strength = rpg_t[index].strength or 0
-    local vitality = rpg_t[index].vitality or 0
-    local dexterity = rpg_t[index].dexterity or 0
-    
-    -- 如果魔法不是最高属性，直接返回
-    if magicka <= math.max(strength, vitality, dexterity) then
+    local stats = rpg_t[index]
+    local magicka = stats.magicka or 0
+    if magicka <= math.max(stats.strength or 0, stats.vitality or 0, stats.dexterity or 0) then
         return false
     end
-    
-    -- 计算概率：5点初始概率 + 每300魔法增加1%概率
-    local probability = math.min(5 + math.floor(magicka / 300),10)
-    if math.random(1, 100) > probability then
-       return false
-    end
-
-     if not check_tick(player, 'wuxingjue') then
-        return false
-    end
-    
-    
-    -- 获取击杀的虫子实体
+    local probability = math.min(5 + math.floor(magicka / 300), 10)
+    if math.random(1, 100) > probability then return false end
+    if not check_tick(player, 'wuxingjue') then return false end
     local entity = event_data and event_data.entity
-    if not entity or not entity.valid then
-        return false
-    end
-    
-    -- 随机选择一种元素效果
-    local selected_element = elements[math.random(1, #elements)]
- 
-    -- 根据选择的元素执行不同效果
-    if selected_element == 'fire' then
-        -- 火效果：提供AOE伤害和经验
-        local position = entity.position
-        local surface = entity.surface
-        
-        -- 计算AOE伤害（基于魔法值，受品质加成）
-        local aoe_damage = magicka * COEFF_REG[q_idx or 1]
-        local aoe_radius = math.min(4 + math.floor(magicka / 200), 7)  -- 限定最大半径为8
-        
-        -- 对周围敌人造成AOE伤害
-        local enemies = EntityCache.find_entities_cached(surface, {
-            position = position,
-            radius = aoe_radius,
-            force = 'enemy',
-            type = goal
-        })
-        
-        local damage_count = 0
-        for _, enemy in pairs(enemies) do
-            if enemy.valid and enemy.health then
-                deal_damage_with_floating_text(enemy, player, aoe_damage, 'fire')
-                damage_count = damage_count + 1
-            end
-        end
-        -- 创建火焰特效
-        for i = 1, 24 do
-            local angle = (i / 24) * math.pi * 2
-            local effect_pos = {
-                x = position.x + math.cos(angle) * aoe_radius * 0.7,
-                y = position.y + math.sin(angle) * aoe_radius * 0.7
-            }
-            surface.create_entity({
-                name = 'fire-flame',
-                position = effect_pos,
-                force = 'enemy'
-            })
-        end
-        -- 给予经验奖励（受品质加成）
-        local exp_bonus = math.floor((10 + math.floor(magicka / 20)) * COEFF_LOW[q_idx or 1])
-        rpg_t[index].xp = rpg_t[index].xp + exp_bonus
-        
-        -- 创建范围火焰特效
-         -- 在目标位置创建大范围火焰效果
+    if not entity or not entity.valid then return false end
 
-        new_print(player, { 'tianfu.wuxingjue_fire', damage_count, exp_bonus })
-        
-    elseif selected_element == 'water' then
-        -- 水效果：范围治疗区域内的友军并击退敌人
-        local position = player.physical_position
-        local surface = player.physical_surface
-        
-        -- 计算治疗量（基于魔法值，受品质加成）
-        local heal_amount = magicka * 0.2 * COEFF_LOW[q_idx or 1]
-        local heal_radius = math.min(4 + math.floor(magicka / 150), 8)  -- 限定最大半径为8
-        
-        -- 查找范围内的友军单位
-        local allies = surface.find_entities_filtered({
-            position = position,
-            radius = heal_radius,
-            force = 'player',
-            type = {'character', 'combat-robot', 'car', 'tank', 'spider-vehicle', 'unit', 'turret','wall','spider-unit'}
-        })
-        
-        local healed_count = 0
-        local total_heal = 0
-        
-        for _, ally in pairs(allies) do
-            if ally.valid and ally.health then
-                local max_health = ally.max_health 
-                local current_health = ally.health
-                local heal_to_apply = math.min(heal_amount, max_health - current_health)
-                
-                if heal_to_apply > 0 then
-                    ally.health = current_health + heal_to_apply
-                    healed_count = healed_count + 1
-                    total_heal = total_heal + heal_to_apply
-                    
-                    -- 创建治疗特效
-                    surface.create_entity({
-                        name = 'water-splash',
-                        position = ally.position
-                    })
-                end
-            end
-        end
-        
-        -- 击退效果
-        local knockback_radius = math.min(4 + math.floor(magicka / 150), 8)  -- 限定最大半径为8
-        local knockback_force = 1 +  math.floor(magicka / 250) -- 基于魔法值的击退力度
-        
-        -- 查找范围内的敌人
-        local enemies = EntityCache.find_entities_cached(surface, {
-            position = position,
-            radius = knockback_radius,
-            force = 'enemy',
-            type = goal
-        })
-        
-        local knocked_back_count = 0
-        for _, enemy in pairs(enemies) do
-            if enemy.valid and enemy.health then
-                -- 计算击退方向
-                local dx = enemy.position.x - position.x
-                local dy = enemy.position.y - position.y
-                local distance = math.sqrt(dx * dx + dy * dy)
-                
-                if distance > 0 then
-                    -- 标准化方向向量
-                    dx = dx / distance
-                    dy = dy / distance
-                    
-                    -- 计算击退距离
-                    local knockback_distance = knockback_force * (1 - distance / knockback_radius)
-                    
-                    -- 执行击退
-                    local new_x = enemy.position.x + dx * knockback_distance
-                    local new_y = enemy.position.y + dy * knockback_distance
-                    
-                    -- 寻找有效位置
-                    local valid_position = surface.find_non_colliding_position(enemy.name, {x = new_x, y = new_y}, 2, 0.5)
-                    if valid_position then
-                        enemy.teleport(valid_position)
-                        knocked_back_count = knocked_back_count + 1
-                    end
-                end
-            end
-        end
-        
-        -- 创建水波纹特效
-        for i = 1, 24 do
-            local angle = (i / 24) * math.pi * 2
-            local effect_pos = {
-                x = position.x + math.cos(angle) * heal_radius * 0.7,
-                y = position.y + math.sin(angle) * heal_radius * 0.7
-            }
-            surface.create_entity({
-                name = 'water-splash',
-                position = effect_pos
-            })
-        end
-        
-        new_print(player, { 'tianfu.wuxingjue_water', healed_count, math.floor(total_heal), knocked_back_count })
-        
-    elseif selected_element == 'lightning' then
-        -- 闪电效果：提供金币和单体伤害
-        local position = entity.position
-        local surface = entity.surface
-        
-        -- 计算金币奖励（基于魔法值，受品质加成）
-        local coin_reward = math.floor((5 + math.floor(magicka / 10)) * COEFF_LOW[q_idx or 1])
-        local limit = 5+ math.floor(magicka / 300)
-        -- 计算闪电伤害（基于魔法值，受品质加成）
-        local lightning_damage = magicka * 2 * COEFF_REG[q_idx or 1]
-        
-        -- 寻找附近的敌人进行闪电链攻击
-        local enemies = EntityCache.find_entities_cached(surface, {
-            position = position,
-            radius = 18,
-            force = 'enemy',
-            type = goal,
-            limit = limit  -- 最多攻击5个目标
-        })
-        
-        local chain_count = 0
-        for i, enemy in pairs(enemies) do
-            if enemy.valid and enemy.health then
-                -- 创建闪电特效
-                surface.create_entity({
-                    name = 'electric-beam',
-                    position = position,
-                    target = enemy,
-                    source = player.character,
-                    duration = 15
-                })
-                
-                -- 造成伤害
-                deal_damage_with_floating_text(enemy, player, lightning_damage / i, 'electric')
-                chain_count = chain_count + 1
-            end
-        end
-        
-        -- 给予金币奖励
-        insert_item_to_player(player, 'coin', coin_reward)
-        
-        new_print(player, { 'tianfu.wuxingjue_lightning', coin_reward, chain_count })
-        
-    elseif selected_element == 'wind' then
-        -- 风效果：提供移速和掩护无人机
-        local position = entity.position
-        local surface = entity.surface
-        
-        -- 计算移速加成（基于魔法值，受品质加成）
-        local speed_bonus = 0.03 * COEFF_LOW[q_idx or 1]
-        local speed_duration = 60*3 + 60*math.floor(magicka / 200)  -- 持续时间（秒）
-        
-        -- 应用移速加成
-        if not player.character_running_speed_modifier then
-            player.character_running_speed_modifier = 0
-        end
-        local original_speed = player.character_running_speed_modifier
-        player.character_running_speed_modifier = original_speed + speed_bonus
-        
-        -- 创建掩护无人机（受品质加成）
-        local drone_count = small_count(q_idx or 1)
-        for i = 1, drone_count do
-            local offset_x = math.random(-5, 5)
-            local offset_y = math.random(-5, 5)
-            local drone_position = {
-                x = position.x + offset_x,
-                y = position.y + offset_y
-            }
-            
-            local drone = surface.create_entity({
-                name = 'distractor-capsule',
-                position = drone_position,
-                force = 'player',
-                source = player.character,
-                target = drone_position,
-                speed = 1,
-                last_user = player
-            })
-        end
-        
-        -- 设置持续时间后恢复移速
-        Task.set_timeout_in_ticks(speed_duration, lowdowm_1, player)  -- 10秒后取消效果
-       
-        
-        new_print(player, { 'tianfu.wuxingjue_wind', math.floor(speed_bonus * 100) .. '%', drone_count, speed_duration })
-        
-    elseif selected_element == 'dark' then
-        -- 暗效果：召唤巨型沙虫并获得1秒无敌
-        local position = entity.position
-        local surface = entity.surface
-        
-        -- 计算沙虫存活时间（基于魔法值，受品质加成）
-        local base_duration = 10  -- 基础10秒
-        local extra_duration = math.floor(magicka / 200)  -- 每100魔法多1秒
-        local total_duration = math.floor((base_duration + extra_duration) * COEFF_REG[q_idx or 1])
-        
-        -- 在击杀点召唤巨型沙虫
-        local worm_position = position
-        local valid_position = surface.find_non_colliding_position('behemoth-worm-turret', worm_position, 10, 0.5)
-        if not valid_position then
-            valid_position = worm_position
-        end
-        
-        local giant_worm = surface.create_entity({
-            name = 'behemoth-worm-turret',
-            position = valid_position,
-            force = 'player'
-        })
-        
-        if giant_worm and giant_worm.valid then
-            
-            -- 设置持续时间后删除沙虫
-            Task.set_timeout_in_ticks(60 * total_duration, kill_forces, {giant_worm})
-            
-            -- 给予玩家1秒无敌
-            if player.character and player.character.valid then
-                player.character.destructible = false
-                Task.set_timeout_in_ticks(60 , un_wudi, player)
-            end
-            
-            new_print(player, { 'tianfu.wuxingjue_dark', total_duration, math.floor(magicka / 150)+1 })
-        end
-    end
-    
+    local apply = elements[math.random(1, #elements)]
+    apply(player, entity, magicka, q_idx or 1, rpg_t, index)
     return true
 end
 
