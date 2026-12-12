@@ -33,6 +33,7 @@
 
 local Instance = require 'maps.amap.instance.instance'
 
+local Puzzle = Instance.puzzle_gui
 local M = Instance.new_module('sudoku', 'item/electronic-circuit')
 M.time_limit_default = 15 * 60 * 60  -- 默认 15 分钟（tick），各难度可覆盖
 
@@ -414,13 +415,7 @@ local function create_main_gui(player, data)
     local md = data.module_data
     local grid_size = md.grid_size
 
-    local frame = screen.add({
-        type = 'frame',
-        name = GUI_SUDOKU_FRAME,
-        caption = {'amap.sudoku_main_caption', grid_size, {'amap.' .. md.difficulty_label_key}},
-        direction = 'vertical'
-    })
-    frame.force_auto_center()
+    local frame = Puzzle.frame(screen, GUI_SUDOKU_FRAME, {'amap.sudoku_main_caption', grid_size, {'amap.' .. md.difficulty_label_key}})
     frame.style.minimal_width = grid_size * 40 + 40
     frame.style.maximal_width = grid_size * 40 + 80
 
@@ -439,10 +434,7 @@ local function create_main_gui(player, data)
         name = GUI_SUDOKU_GRID,
         column_count = grid_size
     })
-    grid_table.style.horizontal_spacing = 2
-    grid_table.style.vertical_spacing = 2
-    grid_table.style.top_padding = 4
-    grid_table.style.bottom_padding = 4
+    Puzzle.grid_spacing(grid_table, 2, 2, 4)
 
     -- 计算冲突（首次创建时也会刷新颜色）
     local conflicts = find_conflicts(md.puzzle, md.user_grid, grid_size, md.box_rows, md.box_cols)
@@ -465,10 +457,7 @@ local function create_main_gui(player, data)
                 tags = {sudoku_cell = true, r = r, c = c},
                 mouse_button_filter = {'left'}
             })
-            btn.style.minimal_width = cell_size
-            btn.style.minimal_height = cell_size
-            btn.style.maximal_width = cell_size
-            btn.style.maximal_height = cell_size
+            Puzzle.cell_size(btn, cell_size, cell_size)
             btn.style.font = is_pre and 'default-bold' or 'default-large'
 
             -- 颜色：冲突=红，预填=黑，玩家填=蓝
@@ -516,10 +505,7 @@ local function create_main_gui(player, data)
             tags = {sudoku_num = true, n = n},
             mouse_button_filter = {'left'}
         })
-        btn.style.minimal_width = num_btn_size
-        btn.style.minimal_height = num_btn_size
-        btn.style.maximal_width = num_btn_size
-        btn.style.maximal_height = num_btn_size
+        Puzzle.cell_size(btn, num_btn_size, num_btn_size)
         btn.style.font = 'default-bold'
     end
 
@@ -546,14 +532,7 @@ local function create_main_gui(player, data)
     clear_btn.style.minimal_width = 80
 
     -- 提示
-    local hint = frame.add({
-        type = 'label',
-        caption = {'amap.sudoku_hint'}
-    })
-    hint.style.font = 'default'
-    hint.style.font_color = {0.7, 0.7, 0.7}
-    hint.style.single_line = false
-    hint.style.maximal_width = grid_size * 40 + 40
+    Puzzle.add_hint(frame, {'amap.sudoku_hint'}, grid_size * 40 + 40)
 end
 
 -- 刷新数独主面板（进度 + 每个格子的 caption/颜色 + 选中指示）
@@ -669,23 +648,7 @@ end
 
 -- 进入副本：隐藏框架金币 label + 创建数独主 GUI + 提示玩法
 function M.on_enter(player, data, difficulty)
-    local force = player.force
-    -- 数独不需要采矿，但保留默认值（不显式设 0，避免覆盖框架其他设置）
-    -- 这里仅清空 mining_speed_modifier 防止扫雷残留（实际框架已切 force）
-    force.manual_mining_speed_modifier = 0
-
-    local top = player.gui.top
-
-    -- 数独无金币概念，隐藏框架的 coins label
-    if top['dungeon_coins'] then
-        top['dungeon_coins'].destroy()
-    end
-
-    -- 创建数独主面板
-    create_main_gui(player, data)
-
-    -- 首次刷新进度显示
-    refresh_main_gui(player, data)
+    Puzzle.enter(player, data, create_main_gui, refresh_main_gui)
 
     -- 提示玩法说明
     local md = data.module_data
@@ -699,10 +662,7 @@ end
 
 -- 退出副本：销毁数独主 GUI
 function M.on_exit(player, data, reason)
-    local screen = player.gui.screen
-    if screen[GUI_SUDOKU_FRAME] then
-        screen[GUI_SUDOKU_FRAME].destroy()
-    end
+    Puzzle.close(player, GUI_SUDOKU_FRAME)
 end
 
 -- 每 60 tick：静态游戏，无需操作
@@ -741,12 +701,7 @@ end
 
 -- GUI 点击事件
 function M.on_gui_click(player, event)
-    local element = event.element
-    if not element or not element.valid then return end
-
-    local data = Instance.get_data(player.index)
-    if not data or not data.active then return end
-    local md = data.module_data
+    local element, data, md = Puzzle.click(player, event)
     if not md then return end
 
     local tags = element.tags or {}

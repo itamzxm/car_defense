@@ -33,6 +33,7 @@
 
 local Instance = require 'maps.amap.instance.instance'
 
+local Puzzle = Instance.puzzle_gui
 local M = Instance.new_module('watersort', 'item/water-barrel')
 M.time_limit_default = 8 * 60 * 60
 
@@ -244,13 +245,7 @@ local function create_main_gui(player, data)
     local md = data.module_data
     local tube_count = #md.tubes
 
-    local frame = screen.add({
-        type = 'frame',
-        name = GUI_FRAME,
-        caption = {'amap.watersort_main_caption', {'amap.' .. md.difficulty_label_key}},
-        direction = 'vertical'
-    })
-    frame.force_auto_center()
+    local frame = Puzzle.frame(screen, GUI_FRAME, {'amap.watersort_main_caption', {'amap.' .. md.difficulty_label_key}})
     frame.style.minimal_width = tube_count * 80 + 60
     frame.style.maximal_width = tube_count * 80 + 100
 
@@ -268,10 +263,7 @@ local function create_main_gui(player, data)
         name = GUI_TUBE_TABLE,
         column_count = tube_count
     })
-    tube_table.style.horizontal_spacing = 12
-    tube_table.style.vertical_spacing = 4
-    tube_table.style.top_padding = 6
-    tube_table.style.bottom_padding = 6
+    Puzzle.grid_spacing(tube_table, 12, 4, 6)
 
     local cell_size = 60
     for t = 1, tube_count do
@@ -292,10 +284,7 @@ local function create_main_gui(player, data)
                 tags = {watersort_tube = true, tube = t},
                 mouse_button_filter = {'left'}
             })
-            btn.style.minimal_width = cell_size
-            btn.style.minimal_height = cell_size
-            btn.style.maximal_width = cell_size
-            btn.style.maximal_height = cell_size
+            Puzzle.cell_size(btn, cell_size, cell_size)
             btn.style.font = 'default-large-bold'
             btn.style.top_padding = 0
             btn.style.bottom_padding = 0
@@ -319,14 +308,7 @@ local function create_main_gui(player, data)
     })
     reset_btn.style.minimal_width = 80
 
-    local hint = frame.add({
-        type = 'label',
-        caption = {'amap.watersort_hint'}
-    })
-    hint.style.font = 'default'
-    hint.style.font_color = {0.7, 0.7, 0.7}
-    hint.style.single_line = false
-    hint.style.maximal_width = tube_count * 80 + 60
+    Puzzle.add_hint(frame, {'amap.watersort_hint'}, tube_count * 80 + 60)
 end
 
 local function refresh_main_gui(player, data)
@@ -395,16 +377,7 @@ function M.on_surface_init(surface, player, data, difficulty)
 end
 
 function M.on_enter(player, data, difficulty)
-    local force = player.force
-    force.manual_mining_speed_modifier = 0
-
-    local top = player.gui.top
-    if top['dungeon_coins'] then
-        top['dungeon_coins'].destroy()
-    end
-
-    create_main_gui(player, data)
-    refresh_main_gui(player, data)
+    Puzzle.enter(player, data, create_main_gui, refresh_main_gui)
 
     local md = data.module_data
     if md then
@@ -414,10 +387,7 @@ function M.on_enter(player, data, difficulty)
 end
 
 function M.on_exit(player, data, reason)
-    local screen = player.gui.screen
-    if screen[GUI_FRAME] then
-        screen[GUI_FRAME].destroy()
-    end
+    Puzzle.close(player, GUI_FRAME)
 end
 
 function M.on_tick(player, data)
@@ -437,12 +407,7 @@ function M.check_victory(player, data)
 end
 
 function M.on_gui_click(player, event)
-    local element = event.element
-    if not element or not element.valid then return end
-
-    local data = Instance.get_data(player.index)
-    if not data or not data.active then return end
-    local md = data.module_data
+    local element, data, md = Puzzle.click(player, event)
     if not md then return end
 
     local tags = element.tags or {}

@@ -38,6 +38,7 @@
 
 local Instance = require 'maps.amap.instance.instance'
 
+local Puzzle = Instance.puzzle_gui
 local M = Instance.new_module('whack_a_mole', 'item/pistol')
 M.time_limit_default = 60 * 60
 
@@ -184,13 +185,7 @@ local function create_main_gui(player, md)
         screen[GUI_WAM_FRAME].destroy()
     end
 
-    local frame = screen.add({
-        type = 'frame',
-        name = GUI_WAM_FRAME,
-        caption = {'amap.wam_title', {'amap.' .. md.difficulty_label_key}},
-        direction = 'vertical'
-    })
-    frame.force_auto_center()
+    local frame = Puzzle.frame(screen, GUI_WAM_FRAME, {'amap.wam_title', {'amap.' .. md.difficulty_label_key}})
     frame.style.minimal_width = md.grid_size * CELL_SIZE + 40
     frame.style.maximal_width = md.grid_size * CELL_SIZE + 80
 
@@ -218,10 +213,7 @@ local function create_main_gui(player, md)
         name = GUI_WAM_BOARD,
         column_count = md.grid_size
     })
-    board.style.horizontal_spacing = 2
-    board.style.vertical_spacing = 2
-    board.style.top_padding = 4
-    board.style.bottom_padding = 4
+    Puzzle.grid_spacing(board, 2, 2, 4)
 
     for r = 1, md.grid_size do
         for c = 1, md.grid_size do
@@ -231,23 +223,13 @@ local function create_main_gui(player, md)
                 caption = '',
                 mouse_button_filter = {'left'}
             })
-            btn.style.minimal_width = CELL_SIZE
-            btn.style.minimal_height = CELL_SIZE
-            btn.style.maximal_width = CELL_SIZE
-            btn.style.maximal_height = CELL_SIZE
+            Puzzle.cell_size(btn, CELL_SIZE, CELL_SIZE)
             btn.style.font_color = EMPTY_COLOR
         end
     end
 
     -- 玩法提示
-    local hint = frame.add({
-        type = 'label',
-        caption = {'amap.wam_hint'}
-    })
-    hint.style.font = 'default'
-    hint.style.font_color = {0.7, 0.7, 0.7}
-    hint.style.single_line = false
-    hint.style.maximal_width = md.grid_size * CELL_SIZE + 40
+    Puzzle.add_hint(frame, {'amap.wam_hint'}, md.grid_size * CELL_SIZE + 40)
 end
 
 --==============================================================================
@@ -301,10 +283,7 @@ function M.on_enter(player, data, difficulty)
 end
 
 function M.on_exit(player, data, reason)
-    local screen = player.gui.screen
-    if screen[GUI_WAM_FRAME] then
-        screen[GUI_WAM_FRAME].destroy()
-    end
+    Puzzle.close(player, GUI_WAM_FRAME)
 end
 
 -- 每 5 tick：冒鼠调度 + 停留超时消失（漏打计数）

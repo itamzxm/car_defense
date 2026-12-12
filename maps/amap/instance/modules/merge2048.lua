@@ -32,6 +32,7 @@ local Instance = require 'maps.amap.instance.instance'
 local Token = require 'utils.token'
 local Task = require 'utils.task'
 
+local Puzzle = Instance.puzzle_gui
 local M = Instance.new_module('merge2048', 'item/electronic-circuit')
 
 -- 三档统一时间：20 分钟（tick）
@@ -226,30 +227,17 @@ local function create_main_gui(player, data)
     if screen[GUI_FRAME] then screen[GUI_FRAME].destroy() end
     local md = data.module_data
 
-    local frame = screen.add({
-        type = 'frame',
-        name = GUI_FRAME,
-        caption = {'amap.merge2048_main_caption', {'amap.' .. md.difficulty_label_key}},
-        direction = 'vertical'
-    })
-    frame.force_auto_center()
+    local frame = Puzzle.frame(screen, GUI_FRAME, {'amap.merge2048_main_caption', {'amap.' .. md.difficulty_label_key}})
     frame.style.minimal_width = SIZE * 100 + 60
 
-    local status = frame.add({type = 'label', name = GUI_STATUS, caption = ''})
-    status.style.font = 'heading-2'
-    status.style.font_color = {1, 0.84, 0}
-    status.style.top_padding = 4
-    status.style.bottom_padding = 4
+    Puzzle.add_status(frame, GUI_STATUS)
 
     local grid_table = frame.add({
         type = 'table',
         name = GUI_GRID,
         column_count = SIZE
     })
-    grid_table.style.horizontal_spacing = 6
-    grid_table.style.vertical_spacing = 6
-    grid_table.style.top_padding = 6
-    grid_table.style.bottom_padding = 6
+    Puzzle.grid_spacing(grid_table, 6, 6, 6)
 
     local cell_size = 72
     for r = 1, SIZE do
@@ -263,10 +251,7 @@ local function create_main_gui(player, data)
                 name = CELL_PREFIX .. r .. '_' .. c,
                 direction = 'vertical'
             })
-            cell.style.minimal_width = cell_size
-            cell.style.minimal_height = cell_size
-            cell.style.maximal_width = cell_size
-            cell.style.maximal_height = cell_size
+            Puzzle.cell_size(cell, cell_size, cell_size)
             -- frame 默认即为深色底（来自 graphical_set，非 background_color）。
             -- background_color 在本版本仅 textbox/graph 样式可设，frame 不设此属性会抛错；
             -- 故用 pcall 探试：设得上=纯黑，设不上=保持默认深色（仍满足黑底亮字高对比），绝不因样式差异崩 GUI。
@@ -321,11 +306,7 @@ local function create_main_gui(player, data)
     right.style.minimal_width = 90; right.style.minimal_height = 48; right.style.font = 'heading-1'
     dir_btn(DIR_PREFIX .. 'down', '↓', 'down')
 
-    local hint = frame.add({type = 'label', caption = {'amap.merge2048_hint'}})
-    hint.style.font = 'default'
-    hint.style.font_color = {0.7, 0.7, 0.7}
-    hint.style.single_line = false
-    hint.style.maximal_width = SIZE * 100 + 40
+    Puzzle.add_hint(frame, {'amap.merge2048_hint'}, SIZE * 100 + 40)
 end
 
 local function refresh_gui(player, data)
@@ -390,16 +371,7 @@ end
 
 -- 进入副本：隐藏框架金币 label + 创建 2048 主 GUI + 提示玩法
 function M.on_enter(player, data, difficulty)
-    player.force.manual_mining_speed_modifier = 0
-
-    local top = player.gui.top
-    -- 本玩法无金币概念，隐藏框架的 coins label
-    if top['dungeon_coins'] then
-        top['dungeon_coins'].destroy()
-    end
-
-    create_main_gui(player, data)
-    refresh_gui(player, data)
+    Puzzle.enter(player, data, create_main_gui, refresh_gui)
 
     local md = data.module_data
     if md then
@@ -409,10 +381,7 @@ end
 
 -- 退出副本：销毁 2048 主 GUI
 function M.on_exit(player, data, reason)
-    local screen = player.gui.screen
-    if screen[GUI_FRAME] then
-        screen[GUI_FRAME].destroy()
-    end
+    Puzzle.close(player, GUI_FRAME)
 end
 
 -- 每 60 tick：静态游戏，无需操作
@@ -421,12 +390,7 @@ function M.on_tick(player, data)
 end
 
 -- 通关检测：终局由 on_gui_click 经延迟退出设置 md.result，这里返回它作兜底
-function M.check_victory(player, data)
-    local md = data.module_data
-    if not md then return nil end
-    if md.result then return md.result end
-    return nil
-end
+M.check_victory = Puzzle.check_result
 
 -- 延迟退出（避免在 GUI 事件 handler 内直接销毁 surface/character）
 local function delayed_exit(params)
@@ -438,12 +402,7 @@ local delayed_exit_token = Token.register(delayed_exit)
 
 -- GUI 点击事件
 function M.on_gui_click(player, event)
-    local element = event.element
-    if not element or not element.valid then return end
-
-    local data = Instance.get_data(player.index)
-    if not data or not data.active then return end
-    local md = data.module_data
+    local element, data, md = Puzzle.click(player, event)
     if not md then return end
 
     local tags = element.tags or {}

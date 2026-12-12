@@ -557,6 +557,82 @@ function Public.resolve_survival_kill(player, event)
     return md, entity
 end
 
+-- 益智副本的窗口生命周期和棋盘样式。各玩法独有的计时、选中状态与奖励仍由玩法处理。
+local Puzzle = {}
+Public.puzzle_gui = Puzzle
+
+function Puzzle.enter(player, data, create, refresh)
+    player.force.manual_mining_speed_modifier = 0
+    local top = player.gui.top
+    if top['dungeon_coins'] then
+        top['dungeon_coins'].destroy()
+    end
+    create(player, data)
+    refresh(player, data)
+end
+
+function Puzzle.close(player, name)
+    local screen = player.gui.screen
+    if screen[name] then screen[name].destroy() end
+end
+
+function Puzzle.click(player, event)
+    local element = event.element
+    if not element or not element.valid then return end
+    local data = Public.get_data(player.index)
+    if not data or not data.active then return end
+    local md = data.module_data
+    if not md then return end
+    return element, data, md
+end
+
+function Puzzle.check_result(player, data)
+    local md = data.module_data
+    if md and md.result then return md.result end
+    return nil
+end
+
+function Puzzle.frame(screen, name, caption)
+    local frame = screen.add({
+        type = 'frame',
+        name = name,
+        caption = caption,
+        direction = 'vertical'
+    })
+    frame.force_auto_center()
+    return frame
+end
+
+function Puzzle.add_status(frame, name)
+    local status = frame.add({type = 'label', name = name, caption = ''})
+    status.style.font = 'heading-2'
+    status.style.font_color = {1, 0.84, 0}
+    status.style.top_padding = 4
+    status.style.bottom_padding = 4
+end
+
+function Puzzle.add_hint(frame, caption, max_width)
+    local hint = frame.add({type = 'label', caption = caption})
+    hint.style.font = 'default'
+    hint.style.font_color = {0.7, 0.7, 0.7}
+    hint.style.single_line = false
+    hint.style.maximal_width = max_width
+end
+
+function Puzzle.grid_spacing(grid, horizontal, vertical, padding)
+    grid.style.horizontal_spacing = horizontal
+    grid.style.vertical_spacing = vertical
+    grid.style.top_padding = padding
+    grid.style.bottom_padding = padding
+end
+
+function Puzzle.cell_size(cell, width, height)
+    cell.style.minimal_width = width
+    cell.style.minimal_height = height
+    cell.style.maximal_width = width
+    cell.style.maximal_height = height
+end
+
 --==============================================================================
 -- GUI - 顶栏按钮
 --==============================================================================

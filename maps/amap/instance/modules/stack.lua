@@ -37,6 +37,7 @@ local Instance = require 'maps.amap.instance.instance'
 local Token = require 'utils.token'
 local Task = require 'utils.task'
 
+local Puzzle = Instance.puzzle_gui
 local M = Instance.new_module('stack', 'item/stone-brick')
 M.time_limit_default = 8 * 60 * 60
 
@@ -109,21 +110,11 @@ local function create_main_gui(player, data)
     if screen[GUI_FRAME] then screen[GUI_FRAME].destroy() end
     local md = data.module_data
 
-    local frame = screen.add({
-        type = 'frame',
-        name = GUI_FRAME,
-        caption = {'amap.stack_main_caption', {'amap.' .. md.difficulty_label_key}},
-        direction = 'vertical'
-    })
-    frame.force_auto_center()
+    local frame = Puzzle.frame(screen, GUI_FRAME, {'amap.stack_main_caption', {'amap.' .. md.difficulty_label_key}})
     frame.style.minimal_width = TOWER_MAX_WIDTH * CELL_SIZE + 40
 
     -- 状态
-    local status = frame.add({type = 'label', name = GUI_STATUS, caption = ''})
-    status.style.font = 'heading-2'
-    status.style.font_color = {1, 0.84, 0}
-    status.style.top_padding = 4
-    status.style.bottom_padding = 4
+    Puzzle.add_status(frame, GUI_STATUS)
 
     -- 塔视图（每层一行；行 1 在底部，行 N 在顶部，GUI 从上往下显示要倒序）
     local tower = frame.add({
@@ -131,10 +122,7 @@ local function create_main_gui(player, data)
         name = GUI_TOWER,
         column_count = 1
     })
-    tower.style.horizontal_spacing = 0
-    tower.style.vertical_spacing = 1
-    tower.style.top_padding = 4
-    tower.style.bottom_padding = 4
+    Puzzle.grid_spacing(tower, 0, 1, 4)
 
     -- 落下按钮
     local drop_btn = frame.add({
@@ -151,11 +139,7 @@ local function create_main_gui(player, data)
     drop_btn.style.top_padding = 4
 
     -- 提示
-    local hint = frame.add({type = 'label', caption = {'amap.stack_hint'}})
-    hint.style.font = 'default'
-    hint.style.font_color = {0.7, 0.7, 0.7}
-    hint.style.single_line = false
-    hint.style.maximal_width = TOWER_MAX_WIDTH * CELL_SIZE + 40
+    Puzzle.add_hint(frame, {'amap.stack_hint'}, TOWER_MAX_WIDTH * CELL_SIZE + 40)
 end
 
 -- 刷新塔视图：从顶层（移动块）到底座逐行显示
@@ -183,10 +167,7 @@ local function refresh_gui(player, data)
         name = GUI_TOWER,
         column_count = 1
     })
-    tower.style.horizontal_spacing = 0
-    tower.style.vertical_spacing = 1
-    tower.style.top_padding = 4
-    tower.style.bottom_padding = 4
+    Puzzle.grid_spacing(tower, 0, 1, 4)
 
     -- 从顶到底显示：先移动块（若在），再已落下的层（倒序）
     -- 每层用一个 table(column_count=TOWER_MAX_WIDTH) 表现
@@ -205,10 +186,7 @@ local function refresh_gui(player, data)
                 caption = '',
                 mouse_button_filter = {'left'}
             })
-            btn.style.minimal_width = CELL_SIZE
-            btn.style.minimal_height = CELL_SIZE
-            btn.style.maximal_width = CELL_SIZE
-            btn.style.maximal_height = CELL_SIZE
+            Puzzle.cell_size(btn, CELL_SIZE, CELL_SIZE)
             btn.style.top_padding = 0
             btn.style.bottom_padding = 0
             btn.style.left_padding = 0
@@ -237,10 +215,7 @@ local function refresh_gui(player, data)
                 caption = '',
                 mouse_button_filter = {'left'}
             })
-            btn.style.minimal_width = CELL_SIZE
-            btn.style.minimal_height = CELL_SIZE
-            btn.style.maximal_width = CELL_SIZE
-            btn.style.maximal_height = CELL_SIZE
+            Puzzle.cell_size(btn, CELL_SIZE, CELL_SIZE)
             btn.style.top_padding = 0
             btn.style.bottom_padding = 0
             btn.style.left_padding = 0
@@ -296,15 +271,7 @@ function M.on_surface_init(surface, player, data, difficulty)
 end
 
 function M.on_enter(player, data, difficulty)
-    player.force.manual_mining_speed_modifier = 0
-
-    local top = player.gui.top
-    if top['dungeon_coins'] then
-        top['dungeon_coins'].destroy()
-    end
-
-    create_main_gui(player, data)
-    refresh_gui(player, data)
+    Puzzle.enter(player, data, create_main_gui, refresh_gui)
 
     local md = data.module_data
     if md then
@@ -313,10 +280,7 @@ function M.on_enter(player, data, difficulty)
 end
 
 function M.on_exit(player, data, reason)
-    local screen = player.gui.screen
-    if screen[GUI_FRAME] then
-        screen[GUI_FRAME].destroy()
-    end
+    Puzzle.close(player, GUI_FRAME)
     local md = data.module_data
     if md then
         md.moving_active = false
@@ -351,20 +315,10 @@ function M.on_fast_tick(player, data)
     refresh_gui(player, data)
 end
 
-function M.check_victory(player, data)
-    local md = data.module_data
-    if not md then return nil end
-    if md.result then return md.result end
-    return nil
-end
+M.check_victory = Puzzle.check_result
 
 function M.on_gui_click(player, event)
-    local element = event.element
-    if not element or not element.valid then return end
-
-    local data = Instance.get_data(player.index)
-    if not data or not data.active then return end
-    local md = data.module_data
+    local element, data, md = Puzzle.click(player, event)
     if not md then return end
     if md.result then return end
 

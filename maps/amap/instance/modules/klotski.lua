@@ -35,6 +35,7 @@
 
 local Instance = require 'maps.amap.instance.instance'
 
+local Puzzle = Instance.puzzle_gui
 local M = Instance.new_module('klotski', 'item/steel-plate')
 M.time_limit_default = 15 * 60 * 60
 
@@ -276,13 +277,7 @@ local function create_main_gui(player, data)
     local rows = md.rows
     local cols = md.cols
 
-    local frame = screen.add({
-        type = 'frame',
-        name = GUI_KL_FRAME,
-        caption = {'amap.klotski_main_caption', {'amap.' .. md.difficulty_label_key}, md.puzzle_id},
-        direction = 'vertical'
-    })
-    frame.force_auto_center()
+    local frame = Puzzle.frame(screen, GUI_KL_FRAME, {'amap.klotski_main_caption', {'amap.' .. md.difficulty_label_key}, md.puzzle_id})
     frame.style.minimal_width = cols * CELL_SIZE + 40
     frame.style.maximal_width = cols * CELL_SIZE + 80
 
@@ -309,10 +304,7 @@ local function create_main_gui(player, data)
         name = GUI_KL_BOARD,
         column_count = cols
     })
-    board.style.horizontal_spacing = 2
-    board.style.vertical_spacing = 2
-    board.style.top_padding = 4
-    board.style.bottom_padding = 4
+    Puzzle.grid_spacing(board, 2, 2, 4)
 
     for r = 1, rows do
         for c = 1, cols do
@@ -323,10 +315,7 @@ local function create_main_gui(player, data)
                 tags = {klotski_cell = true, r = r, c = c},
                 mouse_button_filter = {'left'}
             })
-            btn.style.minimal_width = CELL_SIZE
-            btn.style.minimal_height = CELL_SIZE
-            btn.style.maximal_width = CELL_SIZE
-            btn.style.maximal_height = CELL_SIZE
+            Puzzle.cell_size(btn, CELL_SIZE, CELL_SIZE)
         end
     end
 
@@ -345,14 +334,7 @@ local function create_main_gui(player, data)
     reset_btn.style.minimal_width = 120
 
     -- 提示
-    local hint = frame.add({
-        type = 'label',
-        caption = {'amap.klotski_hint'}
-    })
-    hint.style.font = 'default'
-    hint.style.font_color = {0.7, 0.7, 0.7}
-    hint.style.single_line = false
-    hint.style.maximal_width = cols * CELL_SIZE + 40
+    Puzzle.add_hint(frame, {'amap.klotski_hint'}, cols * CELL_SIZE + 40)
 end
 
 -- 刷新棋盘显示（步数 + 选中提示 + 每个 cell 的 caption/颜色 + 可达目标高亮）
@@ -481,14 +463,7 @@ function M.on_surface_init(surface, player, data, difficulty)
 end
 
 function M.on_enter(player, data, difficulty)
-    local force = player.force
-    force.manual_mining_speed_modifier = 0
-
-    local top = player.gui.top
-    if top['dungeon_coins'] then top['dungeon_coins'].destroy() end
-
-    create_main_gui(player, data)
-    refresh_main_gui(player, data)
+    Puzzle.enter(player, data, create_main_gui, refresh_main_gui)
 
     local md = data.module_data
     if md then
@@ -500,10 +475,7 @@ function M.on_enter(player, data, difficulty)
 end
 
 function M.on_exit(player, data, reason)
-    local screen = player.gui.screen
-    if screen[GUI_KL_FRAME] then
-        screen[GUI_KL_FRAME].destroy()
-    end
+    Puzzle.close(player, GUI_KL_FRAME)
 end
 
 function M.on_tick(player, data)
@@ -532,12 +504,7 @@ function M.check_victory(player, data)
 end
 
 function M.on_gui_click(player, event)
-    local element = event.element
-    if not element or not element.valid then return end
-
-    local data = Instance.get_data(player.index)
-    if not data or not data.active then return end
-    local md = data.module_data
+    local element, data, md = Puzzle.click(player, event)
     if not md then return end
 
     local tags = element.tags or {}

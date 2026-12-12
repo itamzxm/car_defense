@@ -34,6 +34,7 @@
 
 local Instance = require 'maps.amap.instance.instance'
 
+local Puzzle = Instance.puzzle_gui
 local M = Instance.new_module('strands', 'item/blueprint')
 M.time_limit_default = 10 * 60 * 60  -- 10 分钟（tick）
 
@@ -254,13 +255,7 @@ local function create_main_gui(player, data)
     local md = data.module_data
     local size = md.grid_size
 
-    local frame = screen.add({
-        type = 'frame',
-        name = GUI_STRANDS_FRAME,
-        caption = { 'amap.strands_main_caption', md.theme },
-        direction = 'vertical'
-    })
-    frame.force_auto_center()
+    local frame = Puzzle.frame(screen, GUI_STRANDS_FRAME, { 'amap.strands_main_caption', md.theme })
     frame.style.minimal_width = size * 42 + 40
 
     -- 状态栏：主题 · 已找 X/Y
@@ -278,10 +273,7 @@ local function create_main_gui(player, data)
         name = GUI_STRANDS_GRID,
         column_count = size
     })
-    grid_table.style.horizontal_spacing = 2
-    grid_table.style.vertical_spacing = 2
-    grid_table.style.top_padding = 4
-    grid_table.style.bottom_padding = 4
+    Puzzle.grid_spacing(grid_table, 2, 2, 4)
 
     local cell_size = size >= 7 and 38 or (size >= 6 and 42 or 48)
     for r = 1, size do
@@ -293,10 +285,7 @@ local function create_main_gui(player, data)
                 tags = { strands_cell = true, r = r, c = c },
                 mouse_button_filter = { 'left' }
             })
-            btn.style.minimal_width = cell_size
-            btn.style.minimal_height = cell_size
-            btn.style.maximal_width = cell_size
-            btn.style.maximal_height = cell_size
+            Puzzle.cell_size(btn, cell_size, cell_size)
             btn.style.font = 'default-large'
         end
     end
@@ -346,14 +335,7 @@ local function create_main_gui(player, data)
     found_lbl.style.maximal_width = size * 42 + 40
 
     -- 玩法说明
-    local hint = frame.add({
-        type = 'label',
-        caption = { 'amap.strands_hint_tip', md.theme }
-    })
-    hint.style.font = 'default'
-    hint.style.font_color = {0.7, 0.7, 0.7}
-    hint.style.single_line = false
-    hint.style.maximal_width = size * 42 + 40
+    Puzzle.add_hint(frame, { 'amap.strands_hint_tip', md.theme }, size * 42 + 40)
 end
 
 local function refresh_main_gui(player, data)
@@ -462,16 +444,7 @@ function M.on_surface_init(surface, player, data, difficulty)
 end
 
 function M.on_enter(player, data, difficulty)
-    local force = player.force
-    force.manual_mining_speed_modifier = 0
-
-    local top = player.gui.top
-    if top['dungeon_coins'] then
-        top['dungeon_coins'].destroy()
-    end
-
-    create_main_gui(player, data)
-    refresh_main_gui(player, data)
+    Puzzle.enter(player, data, create_main_gui, refresh_main_gui)
 
     local md = data.module_data
     if md then
@@ -480,10 +453,7 @@ function M.on_enter(player, data, difficulty)
 end
 
 function M.on_exit(player, data, reason)
-    local screen = player.gui.screen
-    if screen[GUI_STRANDS_FRAME] then
-        screen[GUI_STRANDS_FRAME].destroy()
-    end
+    Puzzle.close(player, GUI_STRANDS_FRAME)
 end
 
 function M.on_tick(player, data)
@@ -510,12 +480,7 @@ function M.check_victory(player, data)
 end
 
 function M.on_gui_click(player, event)
-    local element = event.element
-    if not element or not element.valid then return end
-
-    local data = Instance.get_data(player.index)
-    if not data or not data.active then return end
-    local md = data.module_data
+    local element, data, md = Puzzle.click(player, event)
     if not md then return end
 
     local tags = element.tags or {}
