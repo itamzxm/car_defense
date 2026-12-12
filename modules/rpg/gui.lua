@@ -7,8 +7,7 @@
 --   * 加点走 apply_allocation（只花 points_left 上限内的请求）→ update_player_stats 刷角色数值。
 -- 危险面：
 --   * Gui.on_click handler 全部模块加载期注册（utils.gui 契约：运行期注册 desync）。
---   * math.round 来自 utils.utils.lua 全局补丁；update_player_stats 是属性→角色数值唯一回写口
---     （实现在 functions.lua），两处口径必须一致。
+--   * 属性修正和法力上限由 player_state.lua 统一维护。
 
 local ComfyGui = require 'comfy_panel.main'
 local Session = require 'utils.datastore.session_data'
@@ -20,8 +19,7 @@ local Color = require 'utils.color_presets'
 local Public = require 'modules.rpg.table'
 local classes = Public.classes
 
---Tianfu Modules
-local TPT = require 'maps.amap.tianfu_table'
+local State = require 'modules.rpg.player_state'
 
 --RPG Settings
 local experience_levels = Public.experience_levels
@@ -870,48 +868,7 @@ function Public.draw_level_text(player)
     }
 end
 
-function Public.update_player_stats(player)
-    if player.force.name ~= 'player' then
-        return
-    end
-    local rpg_extra = Public.get('rpg_extra')
-    local rpg_t = Public.get_value_from_player(player.index)
-    local strength = rpg_t.strength - 10
-    P.update_single_modifier(player, 'character_inventory_slots_bonus', 'rpg', round(strength * 0.2, 3))
-    P.update_single_modifier(player, 'character_mining_speed_modifier', 'rpg', round(strength * 0.007, 3)+2)
-    P.update_single_modifier(player, 'character_maximum_following_robot_count_bonus', 'rpg', round(strength /35, 3))
-
-    local magic = rpg_t.magicka - 10
-    local v = magic * 0.22
-
-    P.update_single_modifier(player, 'character_reach_distance_bonus', 'rpg', math.min(60, round(v * 0.12, 3)))
-    P.update_single_modifier(player, 'character_build_distance_bonus', 'rpg', math.min(60, round(v * 0.12, 3)))
-
-    if v >=25 then v = 25 end
-    P.update_single_modifier(player, 'character_item_drop_distance_bonus', 'rpg', math.min(60, round(v * 0.05, 3)))
-  
-    P.update_single_modifier(player, 'character_loot_pickup_distance_bonus', 'rpg', math.min(20, round(v * 0.12, 3)))
-    P.update_single_modifier(player, 'character_item_pickup_distance_bonus', 'rpg', math.min(20, round(v * 0.12, 3)))
-    P.update_single_modifier(player, 'character_resource_reach_distance_bonus', 'rpg', math.min(20, round(v * 0.05, 3)))
-   
-    -- 计算基础最大法力值（限制在1500以内）
-    local base_mana_max = math.min(round((magic) * 2, 3), 1500)
-    
-    -- 获取封印卷轴提供的额外法力值
-    local this = TPT.get()
-    local extra_mana_from_fengyinjuanzhou = this.fengyinjuanzhou_extra_mana[player.index] or 0
-    
-    -- 计算总最大法力值（基础法力值 + 额外法力值，可以超过1500）
-    local total_mana_max = base_mana_max + extra_mana_from_fengyinjuanzhou
-
-    rpg_t.mana_max = total_mana_max
-
-    local dexterity = rpg_t.dexterity - 10
-    P.update_single_modifier(player, 'character_running_speed_modifier', 'rpg', math.min(3, round(dexterity * 0.0010, 3))) 
-    P.update_single_modifier(player, 'character_crafting_speed_modifier', 'rpg', round(dexterity * 0.015, 3)+rpg_t.crafting_speed)
-    P.update_single_modifier(player, 'character_health_bonus', 'rpg', round((rpg_t.vitality - 10) * 6, 3))
-    P.update_player_modifiers(player)
-end
+Public.update_player_stats = State.update_player_stats
 
 function Public.toggle(player, recreate)
     local screen = player.gui.screen

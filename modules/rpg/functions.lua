@@ -1,22 +1,9 @@
--- RPG 数值引擎：经验/升级/属性派生（伤害、治疗、回蓝、一拳概率）/蓝血条绘制/全局经验池分发/属性重置。
--- 加载位置：经 rpg/core.lua 聚合（Public.functions）；Public.gain_xp 是全场景加经验的统一入口
---   （tianfu 系、rock、mining、wave_defense、enemy_arty 等都调它）。
--- 机制：
---   * gain_xp：个人经验＋按 personal_tax_rate 抽税入 global_pool；distribute_pool 按门槛把池子分给玩家
---     （池相关两发延迟 token 见下方 :286 / :989 两处）。
---   * level_up：升级发点数、刷血/蓝上限、播升级特效（visuals_delay＝1800 tick 的飘字节流）。
---   * update_health/update_mana：把 rpg_t 属性换算成角色上限并经 player_modifiers 回写。
--- 危险面：
---   * Token.register 发×4（lowdowm_1 :110 / desync :135 / 池相关 :286 / 分发相关 :989，全部加载期）：
---     token 序敏感，删/移＝其后 func_token 全体移位，只许尾部追加。
---   * 文件头 require 'modules.rpg.transfer'（副作用加载）：转移界面的 Gui handler 在那一刻注册——
---     本件必须在加载期被 require，否则转移按钮无 handler。
---   * rpg_reset_all_players 清全服玩家属性，仅限重置流程调用。
+-- 经验、升级和属性重置。生命、法力与修正值由 player_state.lua 维护。
+-- 保留四处 Token 登记和加载期 transfer 的按钮订阅。rpg_reset_all_players 只在重置流程调用。
 
 local Public = require 'modules.rpg.table'
 local Task = require 'utils.task'
 local Gui = require 'utils.gui'
-local Color = require 'utils.color_presets'
 local Token = require 'utils.token'
 local Alert = require 'utils.alert'
 local WPT = require 'maps.amap.table'
@@ -26,6 +13,7 @@ local EntityCache = require 'maps.amap.entity_cache'
 
 -- 属性点/天赋转移系统（独立模块，挂载 Public.create_transfer_gui / execute_transfer）
 require 'modules.rpg.transfer'
+local State = require 'modules.rpg.player_state'
 
 local level_up_floating_text_color = {0, 205, 0}
 local visuals_delay = Public.visuals_delay
@@ -33,13 +21,10 @@ local xp_floating_text_color = Public.xp_floating_text_color
 local experience_levels = Public.experience_levels
 local points_per_level = Public.points_per_level
 local settings_level = Public.gui_settings_levels
-local floor = math.floor
-
 local round = math.round
 
 --RPG Frames
 local main_frame_name = Public.main_frame_name
-local spell_gui_frame_name = Public.spell_gui_frame_name
 
 
 local car_name={
@@ -84,34 +69,6 @@ if fake_shooter and fake_shooter.valid then
 end
 end
 )
-
-local function create_bar(player, size, tint, offset_y)
-  return rendering.draw_sprite{
-    sprite = 'virtual-signal/signal-white',
-    tint = tint,
-    x_scale = size * 8,
-    y_scale = size - 0.2,
-    render_layer = 'light-effect',
-    target = {entity = player.character, offset = {0, offset_y}},
-    surface = player.physical_surface
-  }
-end
-
-local function set_bar(min, max, id, mana)
-  if not id or not id.valid then
-    return
-  end
-  local m = 0
-  if max > 0 then
-    m = min / max
-  end
-  if min >= max then min = max end
-  local x_scale = id.y_scale * 8
-  id.x_scale = x_scale * m
-  if not mana then
-    id.color = {math.floor(255 - 255 * m), math.floor(200 * m), 0}
-  end
-end
 
 local function level_up(player)
   local rpg_t = Public.get_value_from_player(player.index)
@@ -238,184 +195,10 @@ function Public.validate_player(player)
   return true
 end
 
--- 扣蓝前更新主面板，扣蓝后更新快捷栏。回蓝在加值前更新两处。
-local function update_panel_mana(player, rpg_t)
-  local frame = player.gui.screen[main_frame_name]
-  if frame then
-    local data = Gui.get_data(frame)
-    if data.mana and data.mana.valid then
-      data.mana.caption = rpg_t.mana
-    end
-  end
-end
-
-local function update_spell_mana(player, rpg_t)
-  local frame = player.gui.screen[spell_gui_frame_name]
-  local spells = frame and frame.spell_table
-  if not spells then return end
-  if spells.mana then
-    spells.mana.caption = math.floor(rpg_t.mana)
-  end
-  if spells.maxmana then
-    spells.maxmana.caption = math.floor(rpg_t.mana_max)
-  end
-end
-
-function Public.remove_mana(player, mana_to_remove)
-  local rpg_extra = Public.get('rpg_extra')
-  local rpg_t = Public.get_value_from_player(player.index)
-  if not rpg_extra.enable_mana then
-    return
-  end
-
-  if not mana_to_remove then
-    return
-  end
-
-  mana_to_remove = floor(mana_to_remove)
-
-  if not rpg_t then
-    return
-  end
-
-  if rpg_t.debug_mode then
-    rpg_t.mana = 9999
-    return
-  end
-
-  update_panel_mana(player, rpg_t)
-
-  rpg_t.mana = rpg_t.mana - mana_to_remove
-
-  if rpg_t.mana < 0 then
-    rpg_t.mana = 0
-    return
-  end
-
-  update_spell_mana(player, rpg_t)
-end
-
-function Public.update_mana(player)
-  local rpg_extra = Public.get('rpg_extra')
-  local rpg_t = Public.get_value_from_player(player.index)
-  if not rpg_extra.enable_mana then
-    return
-  end
-
-  if not rpg_t then
-    return
-  end
-
-  if rpg_t.mana>= rpg_t.mana_max then 
-    rpg_t.mana = rpg_t.mana_max
-  end
-
-  update_panel_mana(player, rpg_t)
-  update_spell_mana(player, rpg_t)
-
-  if rpg_t.mana < 1 then
-    return
-  end
-  if rpg_extra.enable_health_and_mana_bars then
-    if rpg_t.show_bars then
-      if player.character and player.character.valid then
-        if not rpg_t.mana_bar or not rpg_t.mana_bar.valid then
-          rpg_t.mana_bar = create_bar(player, 0.5, Color.blue, -2)
-        end
-        set_bar(rpg_t.mana, rpg_t.mana_max, rpg_t.mana_bar, true)
-      end
-    else
-      if rpg_t.mana_bar and rpg_t.mana_bar.valid then
-          rpg_t.mana_bar.destroy()
-        end
-    end
-  end
-end
-
-function Public.reward_mana(player, mana_to_add)
-  local rpg_extra = Public.get('rpg_extra')
-  local rpg_t = Public.get_value_from_player(player.index)
-  if not rpg_extra.enable_mana then
-    return
-  end
-
-  if not mana_to_add then
-    return
-  end
-
-  mana_to_add = floor(mana_to_add)
-
-  if not rpg_t then
-    return
-  end
-
-  update_panel_mana(player, rpg_t)
-  update_spell_mana(player, rpg_t)
-
-  if rpg_t.mana_max < 1 then
-    return
-  end
-
-  if rpg_t.mana >= rpg_t.mana_max then
-    rpg_t.mana = rpg_t.mana_max
-    return
-  end
-
-  rpg_t.mana = rpg_t.mana + mana_to_add
-end
-
-function Public.update_health(player)
-  local rpg_extra = Public.get('rpg_extra')
-  local rpg_t = Public.get_value_from_player(player.index)
-
-  if not player or not player.valid then
-    return
-  end
-
-  if not player.character or not player.character.valid then
-    return
-  end
-
-  if not rpg_t then
-    return
-  end
-
-  if player.gui.screen[main_frame_name] then
-    local f = player.gui.screen[main_frame_name]
-    local data = Gui.get_data(f)
-    if data and data.health and data.health.valid then
-      data.health.caption = (round(player.character.health * 10) / 10)
-    end
-    local shield_gui = player.character.get_inventory(defines.inventory.character_armor)
-    if not shield_gui.is_empty() then
-      if shield_gui[1].grid then
-        local shield = math.floor(shield_gui[1].grid.shield)
-        local shield_max = math.floor(shield_gui[1].grid.max_shield)
-        if data and data.shield and data.shield.valid then
-          data.shield.caption = shield
-        end
-        if data and data.shield_max and data.shield_max.valid then
-          data.shield_max.caption = shield_max
-        end
-      end
-    end
-  end
-
-  if rpg_extra.enable_health_and_mana_bars then
-    if rpg_t.show_bars and player.character then
-      -- Factorio 2.0中max_health已从prototype移至entity
-      local max_life = math.floor( player.character.max_health)
-      if not rpg_t.health_bar or not rpg_t.health_bar.valid then
-        rpg_t.health_bar = create_bar(player, 0.5, Color.green, -2.5)
-      end
-      set_bar(player.character.health, max_life, rpg_t.health_bar)
-    else
-      if rpg_t.health_bar and rpg_t.health_bar.valid then
-        rpg_t.health_bar.destroy()
-      end
-    end
-  end
-end
+Public.remove_mana = State.remove_mana
+Public.update_mana = State.update_mana
+Public.reward_mana = State.reward_mana
+Public.update_health = State.update_health
 
 function Public.level_limit_exceeded(player, value)
   local rpg_extra = Public.get('rpg_extra')
@@ -502,10 +285,7 @@ function Public.get_final_damage(player, entity, original_damage_amount)
   return damage
 end
 
-function Public.get_heal_modifier(player)
-  local rpg_t = Public.get_value_from_player(player.index)
-  return (rpg_t.vitality - 10) * 0.06
-end
+Public.get_heal_modifier = State.get_heal_modifier
 
 function Public.get_heal_modifier_from_using_fish(player)
   local rpg_extra = Public.get('rpg_extra')
@@ -538,22 +318,7 @@ function Public.get_heal_modifier_from_using_fish(player)
 end
 end
 
-function Public.get_mana_modifier(player)
-  local rpg_t = Public.get_value_from_player(player.index)
-  local modifier
-  if rpg_t.level <= 40 then
-    modifier = (rpg_t.magicka - 10) * 0.02000
-  elseif rpg_t.level <= 80 then
-    modifier = (rpg_t.magicka - 10) * 0.01800
-  elseif rpg_t.level <= 120 then
-    modifier = (rpg_t.magicka - 10) * 0.01400
-  elseif rpg_t.level <= 160 then
-    modifier = (rpg_t.magicka - 10) * 0.01200
-  else
-    modifier = (rpg_t.magicka - 10) * 0.01000
-  end
-  return math.min(modifier, 30)
-end
+Public.get_mana_modifier = State.get_mana_modifier
 
 function Public.get_life_on_hit(player)
   local rpg_t = Public.get_value_from_player(player.index)

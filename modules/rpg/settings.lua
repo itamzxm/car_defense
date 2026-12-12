@@ -5,10 +5,10 @@
 --   * 面板输入控件打包进 data 表经 Gui.set_data 挂在保存按钮上，保存时一次性回写 rpg_t/rpg_extra；
 --     各开关的可见性受 rpg_extra 总开关与 gui_settings_levels 等级门槛双控。
 --   * update_spell_gui 维持法术栏三快捷位的 sprite/tooltip/选中态与蓝量显示。
--- 危险面：保存回写直接改玩家属性并经 player_modifiers 刷新角色数值——换算口径必须与 functions.lua 的
---   update_player_stats 对表，两处不一致即"面板数值与实际不符"。
+-- 角色修正值与血蓝状态由 player_state.lua 更新，控件保存事件见 gui.lua。
 
 local Public = require 'modules.rpg.table'
+local Pool = require 'modules.rpg.spell_pool'
 local Gui = require 'utils.gui'
 local P = require 'player_modifiers'
 require 'utils.datastore.session_data'
@@ -31,24 +31,27 @@ local function dropdown(frame, items, index)
     return frame.add({type = 'drop-down', items = items, selected_index = index})
 end
 
-function Public.update_spell_gui_indicator(player)
-    local rpg_t = Public.get_value_from_player(player.index)
-    local main_frame = player.gui.screen[spell_gui_frame_name]
-    if not main_frame then
-        return
-    end
-    local indicator = main_frame['spell_table']['indicator']
+local function refresh_indicator(spell_table, rpg_t)
+    local indicator = spell_table.indicator
     indicator.sprite = 'virtual-signal/signal-' .. (rpg_t.auto_cast_enabled and 'blue' or 'red')
 end
 
-function Public.update_spell_gui(player, spell_index)
+function Public.update_spell_gui_indicator(player)
     local rpg_t = Public.get_value_from_player(player.index)
-    local spells, names = Public.rebuild_spells()
     local main_frame = player.gui.screen[spell_gui_frame_name]
-    if not main_frame then
-        return
+    if main_frame then refresh_indicator(main_frame.spell_table, rpg_t) end
+end
+
+-- 快捷栏只读取覆盖三格和当前法术的前缀。旧档中有缺名条目时仍按原名称数组索引。
+local function shortcut_spells(pool, state)
+    local last = tonumber(state.dropdown_select_index) or 0
+    for _, key in ipairs(slot_keys) do
+        last = math.max(last, tonumber(state[key]) or 0)
     end
-    local spell_table = main_frame['spell_table']
+    return Pool.list(pool, true, last)
+end
+
+local function refresh_slots(spell_table, rpg_t, spell_index, spells, names)
     if slot_keys[spell_index] then
         rpg_t.dropdown_select_index = rpg_t[slot_keys[spell_index]]
     end
@@ -67,15 +70,23 @@ function Public.update_spell_gui(player, spell_index)
     spell_table['mana-cost'].caption = spells[rpg_t.dropdown_select_index].mana_cost
     spell_table['mana'].caption = math.floor(rpg_t.mana)
     spell_table['maxmana'].caption = math.floor(rpg_t.mana_max)
+    refresh_indicator(spell_table, rpg_t)
+end
 
-    Public.update_spell_gui_indicator(player)
+function Public.update_spell_gui(player, spell_index)
+    local rpg_t = Public.get_value_from_player(player.index)
+    local pool = Pool.read(Public)
+    local frame = player.gui.screen[spell_gui_frame_name]
+    if not frame then return end
+    refresh_slots(frame.spell_table, rpg_t, spell_index, shortcut_spells(pool, rpg_t))
 end
 
 function Public.spell_gui_settings(player)
     local rpg_t = Public.get_value_from_player(player.index)
-    local spells, names = Public.rebuild_spells()
+    local pool = Pool.read(Public)
     local main_frame = player.gui.screen[spell_gui_frame_name]
     if not main_frame or not main_frame.valid then
+        local spells, names = shortcut_spells(pool, rpg_t)
         main_frame =
             player.gui.screen.add(
             {
@@ -110,17 +121,17 @@ function Public.spell_gui_settings(player)
         b1.style.font_color = {r = 0.98, g = 0.98, b = 0.98}
         b2.style.font_color = {r = 0.98, g = 0.98, b = 0.98}
         b3.style.font_color = {r = 0.98, g = 0.98, b = 0.98}
-        Public.update_spell_gui(player, nil)
+        refresh_slots(table, rpg_t, nil, spells, names)
     else
         main_frame.destroy()
     end
 end
 
 function Public.spell_info_gui(player)
-    local rpg_t = Public.get_value_from_player(player.index)
-    local spells, names = Public.rebuild_spells()
+    local pool = Pool.read(Public)
     local main_frame = player.gui.screen[spell_info_frame_name]
     if not main_frame or not main_frame.valid then
+        local spells = Pool.list(pool, false)
         main_frame =
             Gui.add_main_frame_with_toolbar(
             player,
