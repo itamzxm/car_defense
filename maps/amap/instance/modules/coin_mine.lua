@@ -26,6 +26,7 @@
 local Token = require 'utils.token'
 local Task = require 'utils.task'
 local Instance = require 'maps.amap.instance.instance'
+local WPT = require 'maps.amap.table'
 
 local M = Instance.new_module('coin_mine', 'item/coin')
 M.time_limit_default = 30 * 60 * 60  -- 30 分钟（tick）
@@ -116,25 +117,50 @@ local ore_prices = {
 -- Token 注册（不足回滚用）
 --==============================================================================
 
--- 玩家币不足时，恢复被挖的石墙
-local function restore_stone_wall(params)
+-- 玩家编号和地表名会复用。只操作该局创建的角色，不以远程视图所在的地表为准。
+local function active_mine(player, surface)
+    if not surface or not surface.valid or player.physical_surface ~= surface then return end
+    local dungeons = WPT.get().dungeons
+    local data = dungeons and dungeons[player.index]
+    if not data or not data.active or data.instance_type ~= M.type or data.surface_name ~= surface.name then return end
+    local character = data.new_character
+    if character and character.valid and character == player.character then return data end
+end
+
+local function defer_rollback(token, data, surface, params)
+    params.player_index = data.player_index
+    params.character = data.new_character
+    params.start_tick = data.start_tick
+    params.surface = surface
+    Task.set_timeout_in_ticks(2, token, params)
+end
+
+local function rollback_player(params)
+    -- 旧档已排队的任务只有玩家编号和坐标或物品名，无法确认原局。
+    if not params.player_index or not params.surface or not params.start_tick then return end
+    if not params.character or not params.character.valid then return end
     local player = game.players[params.player_index]
     if not player or not player.valid then return end
+    local data = active_mine(player, params.surface)
+    if data and data.new_character == params.character and data.start_tick == params.start_tick then
+        return player
+    end
+end
 
-    player.remove_item({name = "stone-wall", count = 1})
-    player.surface.create_entity({
-        name = "stone-wall",
-        position = params.position,
-        force = player.force
-    })
+local function restore_stone_wall(params)
+    local player = rollback_player(params)
+    if not player then return end
+
+    local wall = {name = "stone-wall", position = params.position, force = player.force}
+    if not params.surface.can_place_entity(wall) then return end
+    wall.quality = params.quality
+    params.surface.create_entity(wall)
 end
 local restore_stone_wall_token = Token.register(restore_stone_wall)
 
--- 玩家币不足时，移除已挖出的矿物（防止白嫖）
 local function remove_mined_item(params)
-    local player = game.players[params.player_index]
-    if not player or not player.valid then return end
-
+    local player = rollback_player(params)
+    if not player then return end
     player.remove_item({name = params.item_name, count = 1})
 end
 local remove_mined_item_token = Token.register(remove_mined_item)
@@ -629,118 +655,80 @@ function M.on_gui_click(player, event)
     end
 end
 
--- 玩家建造实体：建石墙给币（与原 dungeon.lua on_built_entity 一致）
+-- 建墙只奖励本局玩家，机器人和手动建造按同一位置计价。
 function M.on_built_entity(player, event)
     local entity = event.entity
-    if not entity or not entity.valid then return end
+    if not entity or not entity.valid or entity.name ~= "stone-wall" then return end
+    if not active_mine(player, entity.surface) then return end
+    if is_position_on_resource(entity.surface, entity.position) then return end
 
-    if entity.name == "stone-wall" then
-        if is_position_on_resource(entity.surface, entity.position) then
-            return
-        end
-
-        local price = get_stone_wall_price(entity.position)
-        player.insert({name = "coin", count = price})
-        player.create_local_flying_text{
-            text = "+" .. price,
-            position = entity.position,
-            color = {g = 1},
-            time_to_live = 150
-        }
-    end
+    local price = get_stone_wall_price(entity.position)
+    player.insert({name = "coin", count = price})
+    player.create_local_flying_text{
+        text = "+" .. price,
+        position = entity.position,
+        color = {g = 1},
+        time_to_live = 150
+    }
 end
 
--- 机器人建造实体：仅处理石墙给币
-function M.on_robot_built_entity(player, event)
-    local entity = event.entity
-    if not entity or not entity.valid then return end
+M.on_robot_built_entity = M.on_built_entity
 
-    if entity.name == "stone-wall" then
-        if is_position_on_resource(entity.surface, entity.position) then
-            return
-        end
-
-        local price = get_stone_wall_price(entity.position)
-        player.insert({name = "coin", count = price})
-        player.create_local_flying_text{
-            text = "+" .. price,
-            position = entity.position,
-            color = {g = 1},
-            time_to_live = 150
-        }
-    end
+local function pay_wall_cost(player, position)
+    local cost = get_stone_wall_price(position)
+    if player.get_item_count("coin") < cost then return false end
+    player.remove_item({name = "coin", count = cost})
+    player.create_local_flying_text{
+        text = "-" .. cost,
+        position = position,
+        color = {r = 1},
+        time_to_live = 150
+    }
+    return true
 end
 
--- 玩家挖实体：挖石墙扣币（不足回滚）
+-- 玩家挖墙的产物尚未入包，只从这次事件的临时库存收回一面同品质墙。
 function M.on_player_mined_entity(player, event)
     local entity = event.entity
-    if not entity or not entity.valid then return end
-
-    if entity.name == "stone-wall" then
-        local current_coins = player.get_item_count("coin")
-        local cost = get_stone_wall_price(entity.position)
-
-        if current_coins >= cost then
-            player.remove_item({name = "coin", count = cost})
-            player.create_local_flying_text{
-                text = "-" .. cost,
-                position = entity.position,
-                color = {r = 1},
-                time_to_live = 150
-            }
-        else
-            Task.set_timeout_in_ticks(2, restore_stone_wall_token, {
-                player_index = player.index,
-                position = entity.position
-            })
-        end
+    if not entity or not entity.valid or entity.name ~= "stone-wall" then return end
+    local data = active_mine(player, entity.surface)
+    if not data then return end
+    local buffer = event.buffer
+    if not buffer or not buffer.valid then return end
+    local wall = {name = "stone-wall", quality = entity.quality.name}
+    if buffer.get_item_count(wall) == 0 or pay_wall_cost(player, entity.position) then return end
+    wall.count = 1
+    if buffer.remove(wall) == 1 then
+        defer_rollback(restore_stone_wall_token, data, entity.surface, {
+            position = entity.position, quality = wall.quality
+        })
     end
 end
 
--- 玩家挖资源：挖煤/铁/铜扣 5 币（不足回滚）
+-- 玩家每次挖矿都计价，矿脉尚未挖空时也会触发预挖。
 function M.on_pre_player_mined_item(player, event)
     local entity = event.entity
     if not entity or not entity.valid then return end
-
     local price = ore_prices[entity.name]
-    if price then
-        local current_coins = player.get_item_count("coin")
+    if not price then return end
+    local data = active_mine(player, entity.surface)
+    if not data then return end
 
-        if current_coins >= price then
-            player.remove_item({name = "coin", count = price})
-        else
-            Task.set_timeout_in_ticks(2, remove_mined_item_token, {
-                player_index = player.index,
-                item_name = entity.name
-            })
-        end
+    if player.get_item_count("coin") >= price then
+        player.remove_item({name = "coin", count = price})
+    else
+        defer_rollback(remove_mined_item_token, data, entity.surface, {item_name = entity.name})
     end
 end
 
--- 机器人预挖：仅处理石墙扣币（不足回滚）
+-- 机器人预挖时墙还在原地。余额不足直接撤销拆除，保留原墙和品质。
 function M.on_robot_pre_mined(player, event)
     local entity = event.entity
-    if not entity or not entity.valid then return end
-
-    if entity.name == "stone-wall" then
-        local current_coins = player.get_item_count("coin")
-        local cost = get_stone_wall_price(entity.position)
-
-        if current_coins >= cost then
-            player.remove_item({name = "coin", count = cost})
-            player.create_local_flying_text{
-                text = "-" .. cost,
-                position = entity.position,
-                color = {r = 1},
-                time_to_live = 150
-            }
-        else
-            player.remove_item({name = "stone-wall", count = 1})
-            Task.set_timeout_in_ticks(2, restore_stone_wall_token, {
-                player_index = player.index,
-                position = entity.position
-            })
-        end
+    if not entity or not entity.valid or entity.name ~= "stone-wall" then return end
+    local robot = event.robot
+    if not robot or not robot.valid or not active_mine(player, entity.surface) then return end
+    if not pay_wall_cost(player, entity.position) then
+        entity.cancel_deconstruction(robot.force)
     end
 end
 
