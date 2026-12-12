@@ -83,74 +83,66 @@ local enemy_turret = {
     }
 }
 
--- 堡垒分批创建任务队列管理器
+-- 模块内只保留执行函数。施工记录、队列和批次参数一起保存在原有的全局表中。
 local construction_queue = arty_count.construction_queue
+local batch_handlers = {}
 
--- 初始化任务队列
 function Public.init_construction_queue()
-    construction_queue.tasks = {}
-    construction_queue.current_index = 1
-    construction_queue.active_constructions = {}
+    construction_queue = {tasks = {}, current_index = 1, last = 0, active_constructions = {}}
+    arty_count.construction_queue = construction_queue
 end
 
--- 添加分批任务到队列
-function Public.add_batch_task(task_data)
-    if not construction_queue.tasks then
-        construction_queue.tasks = {}
-        construction_queue.current_index = 1
-        construction_queue.active_constructions = {}
-    end
-    construction_queue.tasks[#construction_queue.tasks + 1] = task_data
+function Public.add_batch_task(task)
+    assert(batch_handlers[task.type] and not task.func, "施工队列只接受已登记的数据任务")
+    local q = construction_queue
+    local last = (q.last or #q.tasks) + 1
+    task.owner = q.active_constructions[task.baolei_id]
+    q.tasks[last] = task
+    q.last = last
 end
 
--- 获取下一个待执行的任务
-function Public.get_next_task()
-    if construction_queue.current_index <= #construction_queue.tasks then
-        local task = construction_queue.tasks[construction_queue.current_index]
-        construction_queue.current_index = construction_queue.current_index + 1
-        
-        -- 更新对应建设任务的当前索引
-        if task.baolei_id and construction_queue.active_constructions[task.baolei_id] then
-            construction_queue.active_constructions[task.baolei_id].current_index = construction_queue.current_index
-        end
-        
-        return task
-    end
-    return nil
+local function enqueue(id, kind, data)
+    Public.add_batch_task({baolei_id = id, type = kind, data = data})
 end
 
--- 检查是否还有待执行的任务
 function Public.has_pending_tasks()
-    return construction_queue.tasks and construction_queue.current_index <= #construction_queue.tasks
+    local q = construction_queue
+    -- 旧档中的空队列没有 last。新队列出队即删，不能对带空洞的表取长度。
+    return q.tasks and q.current_index <= (q.last or #q.tasks)
 end
 
+function Public.get_next_task()
+    if not Public.has_pending_tasks() then return end
+    local q = construction_queue
+    local index = q.current_index
+    local task = q.tasks[index]
+    q.tasks[index] = nil
+    q.current_index = index + 1
+    if index == q.last then
+        q.tasks, q.current_index, q.last = {}, 1, 0
+    end
+    if task.owner then task.owner.current_index = index + 1 end
+    return task
+end
 
--- 执行单个分批任务
 function Public.execute_batch_task(task)
-    task.func(unpack(task.params))
-    task.func = nil
-    task.params = nil
+    local active = construction_queue.active_constructions
+    local owner = task.owner
+    -- 编号可复用。取消后留在队列中的任务消耗原有时间片，但没有施工权限。
+    if not owner or active[task.baolei_id] ~= owner then return end
+    if not owner.surface.valid then
+        active[task.baolei_id] = nil
+        return
+    end
+    batch_handlers[task.type](owner, task.data)
 end
-
 -- 启动新的堡垒分批创建
 function Public.start_baolei_construction(position, wave_number, surface, robot_number, fix_number, out_wall, something, baolei_id, cleanup_terrain, skip_count)
-    if cleanup_terrain == nil then
-        cleanup_terrain = true
-    end
-    if skip_count == nil then
-        skip_count = false
-    end
-    if not construction_queue.tasks then
-        construction_queue.tasks = {}
-        construction_queue.current_index = 1
-        construction_queue.active_constructions = {}
-    end
-    
-    local construction_id = baolei_id
-    local start_index = #construction_queue.tasks + 1
-    
-    construction_queue.active_constructions[construction_id] = {
-        position = position,
+    if not construction_queue.tasks then Public.init_construction_queue() end
+    local q = construction_queue
+    local start_index = (q.last or #q.tasks) + 1
+    local construction = {
+        position = {x = position.x, y = position.y},
         wave_number = wave_number,
         surface = surface,
         robot_number = robot_number,
@@ -158,46 +150,26 @@ function Public.start_baolei_construction(position, wave_number, surface, robot_
         out_wall = out_wall,
         something = something,
         baolei_id = baolei_id,
-        skip_count = skip_count,
+        skip_count = skip_count or false,
         current_stage = 1,
         all_thing = {},
-        roboport = nil,
         task_start_index = start_index,
-        task_end_index = start_index - 1,  -- 还没有添加任务
-        current_index = start_index  -- 初始化当前索引
+        task_end_index = start_index - 1,
+        current_index = start_index
     }
-    
-    -- 清理附近旧奖励箱
+    q.active_constructions[baolei_id] = construction
+
     Public.cleanup_nearby_reward_chests(position, surface)
-    
-    -- 创建清理任务
-    if cleanup_terrain then
+    if cleanup_terrain ~= false then
         Public.create_cleanup_tasks(position, surface, baolei_id)
-    end
-    
-    -- 创建地形设置任务
-    if cleanup_terrain then
         Public.create_terrain_tasks(position, surface, baolei_id)
     end
-    
-    -- 创建核心建筑任务
     Public.create_core_building_tasks(position, surface, robot_number, fix_number, something, baolei_id)
-    
-    -- 创建炮台任务
     Public.create_turret_tasks(position, surface, wave_number, baolei_id)
-    
-    -- 创建内层墙壁任务
     Public.create_inner_wall_tasks(position, surface, baolei_id)
-    
-    -- 创建外层墙壁任务（如果需要）
-    if out_wall then
-        Public.create_outer_wall_tasks(position, surface, baolei_id)
-    end
-    
-    -- 更新任务结束索引
-    construction_queue.active_constructions[construction_id].task_end_index = #construction_queue.tasks
-    
-    return construction_id
+    if out_wall then Public.create_outer_wall_tasks(position, surface, baolei_id) end
+    construction.task_end_index = q.last
+    return baolei_id
 end
 
 local ammo = {}
@@ -334,6 +306,7 @@ local artillery_target_entities = {
 -- 危险面：Global.register 1 发（arty_count）＝本模块全部敌方炮兵/施工状态；恢复回调整体换绑本地 upvalue，on_init 时 reset_table 建表。
 Global.register(arty_count, function(tbl)
     arty_count = tbl
+    construction_queue = tbl.construction_queue or {}
 end)
 
 function Public.reset_table()
@@ -358,21 +331,13 @@ function Public.reset_table()
     arty_count.ammo_index = 1
     arty_count.count = 0
     arty_count.arty_check_count = 0
-    construction_queue.tasks = {}
-    construction_queue.current_index = 1
-    construction_queue.active_constructions = {}
-    arty_count.construction_queue = {
-        tasks = {},
-        current_index = 1,
-        active_constructions = {}
-    }
+    Public.init_construction_queue()
     arty_count.baolei_creation_times = {}
     arty_count.next_baolei_speed_bonus = 0
 end
 
 local on_init = function()
     Public.reset_table()
-    Public.init_construction_queue()
 end
 
 -- Token 1/3（shot_hd）：向 wave_defense 当前目标头顶（y−100）发 atomic-rocket；发射井世界由 get_new_arty 预约 10 连发
@@ -551,482 +516,217 @@ function Public.cleanup_nearby_reward_chests(position, surface)
     end
 end
 
--- 创建清理任务（分批处理）
-function Public.create_cleanup_tasks(position, surface, baolei_id)
-    local k = 30
+-- 清理对象在入队时锁定。执行时只复核有效性，不重查地表。
+local cleanup_types = {"unit", "tree", "simple-entity", "cliff", "land-mine", "cargo-wagon", "fluid-wagon", "chest"}
+function Public.create_cleanup_tasks(position, surface, id)
     local area = {
-        left_top = {position.x - k, position.y - k},
-        right_bottom = {position.x + k, position.y + k}
+        left_top = {position.x - 30, position.y - 30},
+        right_bottom = {position.x + 30, position.y + 30}
     }
-    
-    -- 分批查找实体
-    local entity_types = {"unit", "tree", "simple-entity", "cliff", "land-mine", "cargo-wagon", "fluid-wagon", "chest"}
-    for _, entity_type in pairs(entity_types) do
-        local entities_to_remove = surface.find_entities_filtered({
-            type = entity_type,
-            area = area
-        })
-        
-        -- 将清理工作分批处理
-        local batch_size = 20  -- 每批处理20个实体
-        for i = 1, #entities_to_remove, batch_size do
+    for _, kind in ipairs(cleanup_types) do
+        local entities = surface.find_entities_filtered{type = kind, area = area}
+        for first = 1, #entities, 20 do
             local batch = {}
-            for j = i, math.min(i + batch_size - 1, #entities_to_remove) do
-                batch[#batch + 1] = entities_to_remove[j]
+            for i = first, math.min(first + 19, #entities) do
+                batch[#batch + 1] = entities[i]
             end
-            
-            Public.add_batch_task({
-                type = "cleanup_entities",
-                baolei_id = baolei_id,
-                func = function(batch_entities)
-                    for _, e in pairs(batch_entities) do
-                        if e and e.valid then
-                            if e.name == "land-mine" then
-                                if e.force and e.force.name == "player" then
-                                    e.destroy()
-                                end
-                            else
-                                e.destroy()
-                            end
-                        end
-                    end
-                end,
-                params = {batch}
-            })
+            enqueue(id, "cleanup_entities", batch)
         end
     end
 end
 
--- 创建地形设置任务（分批处理）
-function Public.create_terrain_tasks(position, surface, baolei_id)
-    local dis = 44
-    local positions_to_set = {}
-    
-    -- 收集所有需要设置的地形位置
-    for a = 1, dis do
-        for b = 1, dis do
-            positions_to_set[#positions_to_set + 1] = {
-                name = "sand-1",
-                position = {position.x - dis * 0.5 + a, position.y - dis * 0.5 + b}
-            }
+function batch_handlers.cleanup_entities(_, entities)
+    for _, e in ipairs(entities) do
+        if e.valid and (e.name ~= "land-mine" or (e.force and e.force.name == "player")) then
+            e.destroy()
         end
-    end
-    
-    -- 分批设置地形
-    local batch_size = 50  -- 每批设置50个地块
-    for i = 1, #positions_to_set, batch_size do
-        local batch = {}
-        for j = i, math.min(i + batch_size - 1, #positions_to_set) do
-            batch[#batch + 1] = positions_to_set[j]
-        end
-        
-        Public.add_batch_task({
-            type = "set_terrain",
-            baolei_id = baolei_id,
-            func = function(terrain_batch)
-                surface.set_tiles(terrain_batch)
-            end,
-            params = {batch}
-        })
     end
 end
 
--- 创建核心建筑任务
-function Public.create_core_building_tasks(position, surface, robot_number, fix_number, something, baolei_id)
-    Public.add_batch_task({
-        type = "create_roboport",
-        baolei_id = baolei_id,
-        func = function()
-            local roboport = surface.create_entity({
-                name = "roboport",
-                position = position,
-                force = "enemy"
-            })
-            
-            if roboport and roboport.valid then
-                if construction_queue.active_constructions and construction_queue.active_constructions[baolei_id] then
-                    construction_queue.active_constructions[baolei_id].roboport = roboport
-                    construction_queue.active_constructions[baolei_id].all_thing[#construction_queue.active_constructions[baolei_id].all_thing + 1] = roboport
-                    arty_count.roboport_wave[roboport.unit_number] = construction_queue.active_constructions[baolei_id].wave_number
-                end
-                if arty_count.arty and arty_count.arty[baolei_id] then
-                    arty_count.arty[baolei_id].roboport = roboport
-                    arty_count.arty[baolei_id].baolei_id = baolei_id
-                end
-
-                roboport.destructible = false
-
-                arty_count.laser[#arty_count.laser + 1] = roboport
-            end
-        end,
-        params = {}
-    })
-    
-    Public.add_batch_task({
-        type = "create_chest_and_inserter",
-        baolei_id = baolei_id,
-        func = function()
-            if not construction_queue.active_constructions or not construction_queue.active_constructions[baolei_id] then
-                return
-            end
-            local construction = construction_queue.active_constructions[baolei_id]
-            local position = construction.position
-            local surface = construction.surface
-            local something = construction.something
-            
-            local chest = surface.create_entity({
-                name = "storage-chest",
-                position = { x = position.x, y = position.y - 3 },
-                force = "enemy"
-            })
-            
-            local inserter = surface.create_entity({
-                name = "bulk-inserter",
-                position = { x = position.x, y = position.y - 2 },
-                force = "enemy"
-            })
-            
-            if chest and chest.valid then
-                chest.destructible = false
-                construction.all_thing[#construction.all_thing + 1] = chest
-
-                -- 记录黄箱引用到堡垒数据，供 on_entity_died 时重建炮塔使用
-                if arty_count.arty and arty_count.arty[baolei_id] then
-                    arty_count.arty[baolei_id].chest = chest
-                end
-
-                if something ~= nil then
-                    for _, v in pairs(something) do
-                        if v.number ~= 0 then
-                            chest.insert({ name = v.name, count = v.number })
-                        end
-                    end
-                end
-            end
-            
-            if inserter and inserter.valid then
-                inserter.destructible = false
-                construction.all_thing[#construction.all_thing + 1] = inserter
-                arty_count.all[#arty_count.all + 1] = inserter
-                arty_count.laser[#arty_count.laser + 1] = inserter
-            end
-        end,
-        params = {}
-    })
-end
-
--- 创建内层墙壁任务（分批处理）
-function Public.create_inner_wall_tasks(position, surface, baolei_id)
-    local wall_batches = {}
-    
-    -- 收集所有内层墙壁位置
-    local wall_positions = {}
-    
-    -- 上侧墙壁 (14个)
-    for i = 1, 14 do
-        wall_positions[#wall_positions + 1] = { position.x - 19 + i, position.y - 18 }
-    end
-    
-    -- 右上侧墙壁 (18个)
-    for i = 1, 18 do
-        wall_positions[#wall_positions + 1] = { position.x + i, position.y - 18 }
-    end
-    
-    -- 下侧墙壁 (36个)
-    for i = 1, 36 do
-        wall_positions[#wall_positions + 1] = { position.x - 18 + i, position.y + 18 }
-    end
-    
-    -- 左侧墙壁 (36个)
-    for i = 1, 36 do
-        wall_positions[#wall_positions + 1] = { position.x - 18, position.y - 18 + i }
-    end
-    
-    -- 右侧墙壁 (36个)
-    for i = 1, 36 do
-        wall_positions[#wall_positions + 1] = { position.x + 18, position.y - 18 + i }
-    end
-    
-    -- 分批创建墙壁
-    local batch_size = 10  -- 每批创建10个墙壁
-    for i = 1, #wall_positions, batch_size do
-        local batch = {}
-        for j = i, math.min(i + batch_size - 1, #wall_positions) do
-            batch[#batch + 1] = wall_positions[j]
-        end
-        
-        Public.add_batch_task({
-            type = "create_inner_walls",
-            baolei_id = baolei_id,
-            func = function(wall_batch)
-                if not construction_queue.active_constructions or not construction_queue.active_constructions[baolei_id] then
-                    return
-                end
-                local construction = construction_queue.active_constructions[baolei_id]
-                local surface = construction.surface
-                
-                for _, wall_pos in pairs(wall_batch) do
-                    if surface.can_place_entity({
-                        name = "stone-wall",
-                        position = wall_pos,
-                        force = game.forces.neutral
-                    }) then
-                        local e = surface.create_entity({
-                            name = "stone-wall",
-                            position = wall_pos,
-                            force = game.forces.neutral
-                        })
-                        if e and e.valid then
-                            construction.all_thing[#construction.all_thing + 1] = e
-                            -- 只有需要击败的单位才注册到arty_count.unit表
-                            if e.name ~= "stone-wall" then
-                                arty_count.unit[e.unit_number] = baolei_id
-                            end
-                        end
-                    end
-                end
-            end,
-            params = {batch}
-        })
+-- 地块按原先的列优先顺序生成。队列中每批只需存第一格序号。
+local terrain_side, tile_batch = 44, 50
+function Public.create_terrain_tasks(position, surface, id)
+    for first = 0, terrain_side * terrain_side - 1, tile_batch do
+        enqueue(id, "set_terrain", first)
     end
 end
 
--- 创建炮台任务（根据价值点系统）
-function Public.create_turret_tasks(position, surface, wave_number, baolei_id)
-    local this = WPT.get()
-
-    local all_worth = wave_number  * 0.84
-    local fix_function = wave_number - 500
-    if fix_function < 0 then fix_function = 0 end
-    if fix_function > 1000 then fix_function = 1000 end
-    
-    local fix_worth = 0
-    if all_worth <= 20 then all_worth = 20 end
-    if all_worth >= 1200 then
-        fix_worth = all_worth - 1200
-        all_worth = 1000
-    end
-    
-    local can_build_turret = {}
-    for i, building in pairs(enemy_turret) do
-        if wave_number >= building.wave_number then
-            if this.world_number ~= 8 then
-                can_build_turret[#can_build_turret + 1] = building
-            else
-                if not building.ban then
-                    can_build_turret[#can_build_turret + 1] = building
-                end
-            end
-        end
-    end
-
-    local something = {
-        [1] = { name = 'laser-turret', worth = 10, wave_number = 150, index = 4, number = 0 },
-        [2] = { name = 'gun-turret', worth = 5, wave_number = 100, index = 5, number = 0 },
-        [3] = { name = 'flamethrower-turret', worth = 10, wave_number = 250, index = 6, number = 0 },
-        [4] = { name = 'land-mine', worth = 1, wave_number = 100, index = 1, number = 0 }
-    }
-
-    if wave_number >= 1200 then
-        something[5] = {
-            name = 'artillery-turret',
-            worth = 100,
-            wave_number = 1200,
-            index = 7,
-            number = 0
+function batch_handlers.set_terrain(site, first)
+    local tiles = {}
+    local x, y = site.position.x - terrain_side / 2, site.position.y - terrain_side / 2
+    for i = first, math.min(first + tile_batch, terrain_side * terrain_side) - 1 do
+        tiles[#tiles + 1] = {
+            name = "sand-1",
+            position = {x + (math.floor(i / terrain_side) + 1), y + (i % terrain_side + 1)}
         }
     end
+    site.surface.set_tiles(tiles)
+end
 
-    -- 价值平衡算法：跟踪每种类型累计价值，候选 = 累计价值 ≤ 最小值 + 阈值
-    -- 阈值取池中最大单次价值
-    local type_values = {}
-    for _, b in pairs(can_build_turret) do
-        type_values[b.name] = 0
+function Public.create_core_building_tasks(position, surface, robot_number, fix_number, something, id)
+    enqueue(id, "create_roboport")
+    enqueue(id, "create_chest_and_inserter")
+end
+
+function batch_handlers.create_roboport(site)
+    local id = site.baolei_id
+    local port = site.surface.create_entity{name = "roboport", position = site.position, force = "enemy"}
+    if not (port and port.valid) then return end
+    site.roboport = port
+    site.all_thing[#site.all_thing + 1] = port
+    arty_count.roboport_wave[port.unit_number] = site.wave_number
+    local record = arty_count.arty[id]
+    if record then
+        record.roboport, record.baolei_id = port, id
     end
+    port.destructible = false
+    arty_count.laser[#arty_count.laser + 1] = port
+end
+
+function batch_handlers.create_chest_and_inserter(site)
+    local position, surface = site.position, site.surface
+    local chest = surface.create_entity{
+        name = "storage-chest", position = {x = position.x, y = position.y - 3}, force = "enemy"
+    }
+    local inserter = surface.create_entity{
+        name = "bulk-inserter", position = {x = position.x, y = position.y - 2}, force = "enemy"
+    }
+    if chest and chest.valid then
+        chest.destructible = false
+        site.all_thing[#site.all_thing + 1] = chest
+        local record = arty_count.arty[site.baolei_id]
+        if record then record.chest = chest end
+        if site.something then
+            for _, item in pairs(site.something) do
+                if item.number ~= 0 then chest.insert{name = item.name, count = item.number} end
+            end
+        end
+    end
+    if inserter and inserter.valid then
+        inserter.destructible = false
+        site.all_thing[#site.all_thing + 1] = inserter
+        arty_count.all[#arty_count.all + 1] = inserter
+        arty_count.laser[#arty_count.laser + 1] = inserter
+    end
+end
+
+-- 两圈墙的缺口和批量不同，保留四条边的起点、方向和重复角点。
+-- 相对坐标仅在加载模块时算一次，存档只记录每批的起点。
+local function wall_ring(kind, radius, left, size)
+    local offsets = {}
+    local function add(x, y)
+        offsets[#offsets + 1] = {x, y}
+    end
+    for i = 1, left do add(-radius - 1 + i, -radius) end
+    for i = 1, radius do add(i, -radius) end
+    for i = 1, 2 * radius do add(i - radius, radius) end
+    for i = 1, 2 * radius do add(-radius, i - radius) end
+    for i = 1, 2 * radius do add(radius, i - radius) end
+
+    batch_handlers[kind] = function(site, first)
+        local p, surface = site.position, site.surface
+        for i = first, math.min(first + size - 1, #offsets) do
+            local offset = offsets[i]
+            local wall = {
+                name = "stone-wall", force = game.forces.neutral,
+                position = {p.x + offset[1], p.y + offset[2]}
+            }
+            if surface.can_place_entity(wall) then
+                local e = surface.create_entity(wall)
+                if e and e.valid then
+                    site.all_thing[#site.all_thing + 1] = e
+                    if e.name ~= "stone-wall" then arty_count.unit[e.unit_number] = site.baolei_id end
+                end
+            end
+        end
+    end
+    return function(position, surface, id)
+        for first = 1, #offsets, size do enqueue(id, kind, first) end
+    end
+end
+
+Public.create_inner_wall_tasks = wall_ring("create_inner_walls", 18, 14, 10)
+Public.create_outer_wall_tasks = wall_ring("create_outer_walls", 23, 18, 8)
+
+local unit_lists = {
+    ["gun-turret"] = "gun",
+    ["laser-turret"] = "laser",
+    ["flamethrower-turret"] = "flame",
+    ["tesla-turret"] = "tesla",
+    ["rocket-turret"] = "rocket"
+}
+
+function batch_handlers.create_single_turret(site, name)
+    local quality = select_quality_by_chance(site.wave_number)
+    local position = site.position
+    local pos = {x = position.x + math.random(-18, 18), y = position.y + math.random(-18, 18)}
+    local e = site.surface.create_entity{
+        name = name, position = pos, force = game.forces.enemy,
+        quality = quality, direction = math.random(0, 3) * 4
+    }
+    if not (e and e.valid) then return end
+    site.all_thing[#site.all_thing + 1] = e
+    local list = arty_count[unit_lists[e.name]]
+    if list then
+        list[#list + 1] = e
+    elseif e.name == 'artillery-turret' then
+        arty_count.all[#arty_count.all + 1] = e
+        arty_count.fire[#arty_count.fire + 1] = 0
+        arty_count.count = arty_count.count + 1
+    end
+    if e.name ~= "stone-wall" then
+        arty_count.unit[e.unit_number] = site.baolei_id
+        local record = arty_count.arty[site.baolei_id]
+        record.number = record.number + 1
+    end
+end
+
+local function construction_budget(wave)
+    local total = math.max(20, wave * 0.84)
+    if total >= 1200 then return 1000, total - 1200 end
+    return total, 0
+end
+
+-- 原版在实际库存抽签后还会按另一份开销表消耗随机数，后续全图共用这条随机流。
+local extra_costs = {10, 5, 10, 1, 100}
+
+function Public.create_turret_tasks(position, surface, wave_number, baolei_id)
+    local world = WPT.get().world_number
+    local remaining, extra = construction_budget(wave_number)
+    local pool, spent, eligible = {}, {}, {}
     local threshold = 0
-    for _, b in pairs(can_build_turret) do
-        if b.worth > threshold then
-            threshold = b.worth
+    for _, building in pairs(enemy_turret) do
+        if wave_number >= building.wave_number and (world ~= 8 or not building.ban) then
+            pool[#pool + 1] = building
+            spent[building.name] = 0
+            threshold = math.max(threshold, building.worth)
         end
     end
 
-    -- 根据价值点分配炮台数量
-    while all_worth > 0 do
-        -- 找最小累计价值
-        local min_val = nil
-        for _, b in pairs(can_build_turret) do
-            if min_val == nil or type_values[b.name] < min_val then
-                min_val = type_values[b.name]
+    while remaining > 0 do
+        local minimum = math.huge
+        for _, b in ipairs(pool) do
+            if spent[b.name] < minimum then minimum = spent[b.name] end
+        end
+        local count = 0
+        for _, b in ipairs(pool) do
+            if spent[b.name] <= minimum + threshold then
+                count = count + 1
+                eligible[count] = b
             end
         end
-        -- 候选 = 累计价值 ≤ min + threshold 的类型
-        local eligible = {}
-        for _, b in pairs(can_build_turret) do
-            if type_values[b.name] <= min_val + threshold then
-                eligible[#eligible + 1] = b
-            end
-        end
-        if #eligible == 0 then
-            eligible = can_build_turret
-        end
-
-        local turret_data = eligible[math.random(1, #eligible)]
-        local turret_name = turret_data.name
-        local worth = turret_data.worth
-
-        Public.add_batch_task({
-            type = "create_single_turret",
-            baolei_id = baolei_id,
-            func = function()
-                if not construction_queue.active_constructions or not construction_queue.active_constructions[baolei_id] then
-                    return
-                end
-                local construction = construction_queue.active_constructions[baolei_id]
-                local position = construction.position
-                local surface = construction.surface
-
-                -- 获取随机品质
-                local quality = select_quality_by_chance(wave_number)
-
-                local turret_pos = {
-                    x = position.x + math.random(-18, 18),
-                    y = position.y + math.random(-18, 18)
-                }
-
-
-                    local e = surface.create_entity({
-                        name = turret_name,
-                        position = turret_pos,
-                        force = game.forces.enemy,
-                        quality = quality,
-                        direction = math.random(0, 3)*4
-                    })
-
-
-                    if e and e.valid then
-                        construction.all_thing[#construction.all_thing + 1] = e
-
-                        if e.name == 'gun-turret' then
-                            arty_count.gun[#arty_count.gun + 1] = e
-                        end
-                        if e.name == 'laser-turret' then
-                            arty_count.laser[#arty_count.laser + 1] = e
-                        end
-                        if e.name == 'flamethrower-turret' then
-                            arty_count.flame[#arty_count.flame + 1] = e
-                        end
-                        if e.name == 'artillery-turret' then
-                            arty_count.all[#arty_count.all + 1] = e
-                            arty_count.fire[#arty_count.fire + 1] = 0
-                            arty_count.count = arty_count.count + 1
-                        end
-                        if e.name == 'tesla-turret' then
-                            arty_count.tesla[#arty_count.tesla + 1] = e
-                        end
-                        if e.name == 'rocket-turret' then
-                            arty_count.rocket[#arty_count.rocket + 1] = e
-                        end
-
-                        -- 只有需要击败的单位才注册到arty_count.unit表并增加计数
-                        if e.name ~= "stone-wall" then
-                            arty_count.unit[e.unit_number] = baolei_id
-                            arty_count.arty[baolei_id].number = arty_count.arty[baolei_id].number + 1
-                        end
-                    end
-
-            end,
-            params = {}
-        })
-
-        type_values[turret_name] = type_values[turret_name] + worth
-        all_worth = all_worth - worth
+        local selected = eligible[math.random(1, count)]
+        enqueue(baolei_id, "create_single_turret", selected.name)
+        spent[selected.name] = spent[selected.name] + selected.worth
+        remaining = remaining - selected.worth
     end
-    
-    -- 处理修复包价值点
-    while fix_worth > 0 do
-        local index = math.random(1, #something)
-        local worth = something[index].worth
-        fix_worth = fix_worth - worth
-        something[index].number = something[index].number + 1
+
+    local choices = wave_number >= 1200 and 5 or 4
+    while extra > 0 do
+        extra = extra - extra_costs[math.random(1, choices)]
     end
 end
 
--- 创建外层墙壁任务（分批处理）
-function Public.create_outer_wall_tasks(position, surface, baolei_id)
-    local wall_positions = {}
-    
-    -- 上侧外层墙壁 (18个)
-    for i = 1, 18 do
-        wall_positions[#wall_positions + 1] = { position.x - 24 + i, position.y - 23 }
-    end
-    
-    -- 右上侧外层墙壁 (23个)
-    for i = 1, 23 do
-        wall_positions[#wall_positions + 1] = { position.x + i, position.y - 23 }
-    end
-    
-    -- 下侧外层墙壁 (46个)
-    for i = 1, 46 do
-        wall_positions[#wall_positions + 1] = { position.x - 23 + i, position.y + 23 }
-    end
-    
-    -- 左侧外层墙壁 (46个)
-    for i = 1, 46 do
-        wall_positions[#wall_positions + 1] = { position.x - 23, position.y - 23 + i }
-    end
-    
-    -- 右侧外层墙壁 (46个)
-    for i = 1, 46 do
-        wall_positions[#wall_positions + 1] = { position.x + 23, position.y - 23 + i }
-    end
-    
-    -- 分批创建外层墙壁
-    local batch_size = 8  -- 每批创建8个外层墙壁
-    for i = 1, #wall_positions, batch_size do
-        local batch = {}
-        for j = i, math.min(i + batch_size - 1, #wall_positions) do
-            batch[#batch + 1] = wall_positions[j]
-        end
-        
-        Public.add_batch_task({
-            type = "create_outer_walls",
-            baolei_id = baolei_id,
-            func = function(wall_batch)
-                if not construction_queue.active_constructions or not construction_queue.active_constructions[baolei_id] then
-                    return
-                end
-                local construction = construction_queue.active_constructions[baolei_id]
-                local surface = construction.surface
-                
-                for _, wall_pos in pairs(wall_batch) do
-                    if surface.can_place_entity({
-                        name = "stone-wall",
-                        position = wall_pos,
-                        force = game.forces.neutral
-                    }) then
-                        local e = surface.create_entity({
-                            name = "stone-wall",
-                            position = wall_pos,
-                            force = game.forces.neutral
-                        })
-                        if e and e.valid then
-                            construction.all_thing[#construction.all_thing + 1] = e
-                           
-                            
-                            -- 只有需要击败的单位才注册到arty_count.unit表
-                            if e.name ~= "stone-wall" then
-                                arty_count.unit[e.unit_number] = baolei_id
-                            end
-                        end
-                    end
-                end
-            end,
-            params = {batch}
-        })
-    end
-end
-
--- 销毁堡垒的所有墙
 local function kill_wall(baolei_id)
     if arty_count.neet_to_kill[baolei_id] then
         for i, v in pairs(arty_count.neet_to_kill[baolei_id]) do
@@ -1106,32 +806,16 @@ end
 function Public.recount_baolei()
     local this = WPT.get()
     local valid_count = 0
-    
-    -- 遍历所有堡垒，只检查机器人平台是否有效
-    if arty_count.arty then
-        for baolei_id, baolei_data in pairs(arty_count.arty) do
-            local baolei_valid = false
-            
-            -- 只检查堡垒对应的机器人平台是否有效
-            if baolei_data and baolei_data.roboport and baolei_data.roboport.valid then
-                baolei_valid = true
-            end
-            
-            -- 如果机器人平台有效，则计数
-            if baolei_valid then
-                valid_count = valid_count + 1
+    local active = construction_queue.active_constructions
+    for id, record in pairs(arty_count.arty or {}) do
+        -- 施工尚未结束时平台可能还未生成。动态数仅在完工时加一，不能提前计入。
+        if not (active and active[id]) then
+            if record.roboport and record.roboport.valid then
+                if not record.skip_count then valid_count = valid_count + 1 end
             else
-                -- 清理无效的堡垒记录
-                arty_count.arty[baolei_id] = nil
-                if arty_count.neet_to_kill then
-                    arty_count.neet_to_kill[baolei_id] = nil
-                end
-                if arty_count.baolei_creation_times then
-                    arty_count.baolei_creation_times[baolei_id] = nil
-                end
-                if construction_queue.active_constructions then
-                    construction_queue.active_constructions[baolei_id] = nil
-                end
+                arty_count.arty[id] = nil
+                if arty_count.neet_to_kill then arty_count.neet_to_kill[id] = nil end
+                if arty_count.baolei_creation_times then arty_count.baolei_creation_times[id] = nil end
             end
         end
     end
@@ -1161,7 +845,7 @@ function Public.finish_baolei_construction(baolei_id)
         return
     end
     local construction = construction_queue.active_constructions[baolei_id]
-    if construction and construction.all_thing then
+    if construction and construction.surface.valid and construction.all_thing then
         arty_count.neet_to_kill[baolei_id] = construction.all_thing
         
         -- 增加堡垒计数（静态堡垒不计入 dynamic_count，世界7/13用）
@@ -1283,7 +967,7 @@ function Public.finish_baolei_construction(baolei_id)
     construction_queue.active_constructions[baolei_id] = nil
 end
 
-local function urgrade_ammo(wave_number)
+local function upgrade_ammo(wave_number)
     if wave_number > 500 and arty_count.ammo_index == 1 then
         arty_count.ammo_index = 2
     end
@@ -1296,115 +980,41 @@ end
 -- 造一座堡垒：广播位置 → 升级弹药档 → 按波次预算（wave×0.84，超 1200 部分转修理加成）抽炮塔组合、
 -- 按 500 波起线性增长（1000 封顶）定施工/修理机器人数 → 外墙/内墙/炮塔/核心建筑分批入施工队列。
 function Public.baolei(position, wave_number, surface, cleanup_terrain, skip_count)
-    if cleanup_terrain == nil then
-        cleanup_terrain = true
-    end
-    if skip_count == nil then
-        skip_count = false
-    end
     local this = WPT.get()
     game.print({'amap.biter_build' .. (this.world_number == 10 and '_world10' or ''), position.x, position.y, surface.name})
-    urgrade_ammo(wave_number)
+    upgrade_ammo(wave_number)
 
-    local all_worth = wave_number  * 0.84
-    local fix_function = wave_number - 500
-    if fix_function < 0 then
-        fix_function = 0
-    end
-    if fix_function > 1000 then
-        fix_function = 1000
-    end
-    local robot_number = 1 + math.floor(fix_function * 0.28)
-    local fix_number = 1 + math.floor(fix_function * 0.56)
-    local out_wall = false
-    if wave_number >= 500 then
-        out_wall = true
-    end
-
-    local fix_worth = 0
-    if all_worth <= 20 then
-        all_worth = 20
-    end
-    if all_worth >= 1200 then
-        fix_worth = all_worth - 1200
-        all_worth = 1000
-    end
-
-    fix_worth = fix_worth + math.floor((fix_number * 0.5 + robot_number * 1) * 0.5)
-
+    local growth = math.max(0, math.min(1000, wave_number - 500))
+    local robot_number = 1 + math.floor(growth * 0.28)
+    local fix_number = 1 + math.floor(growth * 0.56)
+    local out_wall = wave_number >= 500
+    local _, extra = construction_budget(wave_number)
+    local budget = extra + math.floor((fix_number * 0.5 + robot_number) * 0.5)
     local baolei_id = #arty_count.arty + 1
-    arty_count.arty[baolei_id] = {}
-    arty_count.arty[baolei_id].number = 0
-    arty_count.arty[baolei_id].roboport = nil
-    arty_count.arty[baolei_id].skip_count = skip_count
+    arty_count.arty[baolei_id] = {number = 0, skip_count = skip_count or false}
 
-    local something = {
-        [1] = {
-            name = 'laser-turret',
-            worth = 10,
-            wave_number = 100,
-            index = 4,
-            number = 0
-        },
-        [2] = {
-            name = 'gun-turret',
-            worth = 5,
-            wave_number = 100,
-            index = 5,
-            number = 0
-        },
-        [3] = {
-            name = 'flamethrower-turret',
-            worth = 10,
-            wave_number = 150,
-            index = 6,
-            number = 0
-        },
-        [4] = {
-            name = 'land-mine',
-            worth = 1,
-            wave_number = 100,
-            index = 1,
-            number = 0
-        }
+    local supplies = {
+        {name = 'laser-turret', worth = 10, wave_number = 100, index = 4, number = 0},
+        {name = 'gun-turret', worth = 5, wave_number = 100, index = 5, number = 0},
+        {name = 'flamethrower-turret', worth = 10, wave_number = 150, index = 6, number = 0},
+        {name = 'land-mine', worth = 1, wave_number = 100, index = 1, number = 0}
     }
-
     if wave_number >= 600 then
-        something[#something + 1] = {
-            name = 'tesla-turret',
-            worth = 15,
-            wave_number = 600,
-            index = 10,
-            number = 0
-        }
+        supplies[5] = {name = 'tesla-turret', worth = 15, wave_number = 600, index = 10, number = 0}
     end
     if wave_number >= 900 then
-        something[#something + 1] = {
-            name = 'rocket-turret',
-            worth = 25,
-            wave_number = 900,
-            index = 11,
-            number = 0
-        }
+        supplies[6] = {name = 'rocket-turret', worth = 25, wave_number = 900, index = 11, number = 0}
     end
     if wave_number >= 1300 then
-        something[#something + 1] = {
-            name = 'artillery-turret',
-            worth = 100,
-            wave_number = 1300,
-            index = 9,
-            number = 0
-        }
+        supplies[7] = {name = 'artillery-turret', worth = 100, wave_number = 1300, index = 9, number = 0}
+    end
+    while budget > 0 do
+        local item = supplies[math.random(1, #supplies)]
+        budget = budget - item.worth
+        item.number = item.number + 1
     end
 
-    while fix_worth > 0 do
-        local index = math.random(1, #something)
-        local worth = something[index].worth
-        fix_worth = fix_worth - worth
-        something[index].number = something[index].number + 1
-    end
-
-    Public.start_baolei_construction(position, wave_number, surface, robot_number, fix_number, out_wall, something, baolei_id, cleanup_terrain, skip_count)
+    Public.start_baolei_construction(position, wave_number, surface, robot_number, fix_number, out_wall, supplies, baolei_id, cleanup_terrain, skip_count)
     
     -- 记录堡垒创建时间
     if not arty_count.baolei_creation_times then
@@ -2140,14 +1750,13 @@ local function on_entity_died(event)
         arty_count.baolei_creation_times[baolei_id] = nil
     end
     
+    local record = baolei_id and arty_count.arty[baolei_id]
+    local active = construction_queue.active_constructions
+    local unfinished = active and active[baolei_id]
     if baolei_id then
+        if unfinished then active[baolei_id] = nil end
         arty_count.arty[baolei_id] = nil
-    end
-    
- 
-    
-    -- 批量清理arty_count.unit表中属于该堡垒的所有单位索引
-    if baolei_id then
+        -- 清理属于该工程的单位索引。
         for unit_number, associated_baolei_id in pairs(arty_count.unit) do
             if associated_baolei_id == baolei_id then
                 arty_count.unit[unit_number] = nil
@@ -2156,7 +1765,7 @@ local function on_entity_died(event)
     end
     local this = WPT.get()
     -- 静态堡垒（skip_count=true）不参与动态计数
-    if not (baolei_id and arty_count.arty[baolei_id] and arty_count.arty[baolei_id].skip_count) then
+    if record and not record.skip_count and not unfinished then
         this.baolei_count = this.baolei_count - 1
     
         if this.world_number == 9 or this.world_number == 11 or this.world_number == 12 then
@@ -2328,39 +1937,19 @@ Event.on_nth_tick(10, do_artillery_turrets_targets)
 
 -- 分批任务队列处理器
 local function process_construction_queue()
-    if not construction_queue.tasks then
-        return
-    end
-    if not Public.has_pending_tasks() then
-        return
-    end
-    
-    -- 每tick执行最多5个任务
-    local max_tasks_per_tick = 5
-    local executed_count = 0
-    
-    while Public.has_pending_tasks() and executed_count < max_tasks_per_tick do
+    for i = 1, 5 do
         local task = Public.get_next_task()
-        if task then
-            Public.execute_batch_task(task)
-            executed_count = executed_count + 1
-        else
-            break
-        end
+        if not task then break end
+        Public.execute_batch_task(task)
     end
 end
 
--- 检查是否需要完成堡垒建设
 local function check_finish_construction()
-    -- 检查所有活跃的建设任务
-    if construction_queue.active_constructions then
-        for baolei_id, construction in pairs(construction_queue.active_constructions) do
-            -- 检查该堡垒的所有任务是否都已执行完成
-            if construction.current_index > construction.task_end_index then
-                -- 所有任务都已完成，进行收尾工作
-                Public.finish_baolei_construction(baolei_id)
-                
-            end
+    local active = construction_queue.active_constructions
+    if not active then return end
+    for id, site in pairs(active) do
+        if site.current_index > site.task_end_index then
+            Public.finish_baolei_construction(id)
         end
     end
 end
