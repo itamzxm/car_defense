@@ -1461,24 +1461,23 @@ function Public.tls(player, q_idx)
     return true
 end
 
+-- 只取最高等级者的余额作为奖励基数。同级沿用名单中第一位，不扣对方金币。
 function Public.zsfs(player, q_idx)
     local players = game.connected_players
-    local all_player = {}
-    local max = 0
-    local rpg_t = rpgtable.get('rpg_t')
-    local coin = 0
+    local stats = rpgtable.get('rpg_t')
+    local leader, highest = nil, 0
     for i = 1, #players do
-        local player1 = players[i]
-        if rpg_t[player1.index].level > max then
-            coin = math.floor(player1.get_item_count('coin') * 0.05 * COEFF_REG[q_idx])
+        local other = players[i]
+        local level = stats[other.index].level
+        if level > highest then
+            leader, highest = other, level
         end
     end
-    if coin >= 10000 then
-        coin = 10000
-    end
+    if not leader then return true end
+    local coin = math.min(10000, math.floor(leader.get_item_count('coin') * 0.05 * COEFF_REG[q_idx]))
     if coin > 0 then
         insert_item_to_player(player, 'coin', coin)
-        new_print(player, { 'tianfu.zsfs_over', coin })
+        new_print(player, {'tianfu.zsfs_over', coin})
     end
     return true
 end
@@ -3286,18 +3285,17 @@ function Public.xxyd(player, q_idx)
     return attribute_gain(player, q_idx, 'vitality', 'magicka', 'tianfu.xxyd_over')
 end
 function Public.morefali(player, q_idx)
-    local rpg_t = rpgtable.get('rpg_t')
-    local coin = 0
-    local huifu = math.floor(rpg_t[player.index].mana_max * 0.3 * COEFF_LOW[q_idx])
-    if rpg_t[player.index].mana + huifu > rpg_t[player.index].mana_max then
-        coin = rpg_t[player.index].mana + huifu - rpg_t[player.index].mana_max
-        coin = math.floor(coin * 0.5)
-        rpg_t[player.index].mana = rpg_t[player.index].mana
-        rpg_t[player.index].xp = rpg_t[player.index].xp + coin
-    else
-        rpg_t[player.index].mana = rpg_t[player.index].mana + huifu
+    local stats = rpgtable.get('rpg_t')[player.index]
+    local limit = stats.mana_max
+    local total = stats.mana + math.floor(limit * 0.3 * COEFF_LOW[q_idx])
+    local xp = 0
+    if total > limit then
+        xp = math.floor((total - limit) * 0.5)
+        stats.xp = stats.xp + xp
     end
-    new_print(player, { 'tianfu.morefali_over', coin })
+    -- 溢出也应补满。其他效果已提供的超限法力不由本技能扣回。
+    if stats.mana < limit then stats.mana = math.min(total, limit) end
+    new_print(player, {'tianfu.morefali_over', xp})
 end
 
 Public.rlfdz = fixed_item('accumulator', 3)
