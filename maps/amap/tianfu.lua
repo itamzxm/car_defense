@@ -1,5 +1,5 @@
 -- tianfu.lua —— 天赋系统核心：职业选择＋5 选 1 抽选（choise_zhiye/choise_skill，刷新递增计价）、黑名单、
--- 被动天赋每 tick 轮询生效（on_tick）、护盾（影血剑/护身符）与天使免死的死亡拦截、胶囊触发、击杀/受击类被动。
+-- 被动天赋每 tick 轮询生效（on_tick）、护盾（饮血剑/护身符）与天使免死的死亡拦截、胶囊触发、击杀/受击类被动。
 -- 加载位置：require 'maps.amap.tianfu'＝amap/main.lua（reset_table 链）、diff.lua（/itam 命令）、gui.lua（面板）。
 -- 危险面：本文件零 Token.register / 零 Global.register（状态全挂 tianfu_table 与 amap.table，注册序零影响）；
 --   事件注册：on_nth_tick(1) 被动轮询（全库最高频面之一，新增判断先掂量代价）、on_nth_tick(40) 圣光重击、
@@ -210,9 +210,9 @@ local function choise_skill(player, tier, is_refresh)
     local this = TPT.get()
     -- 获取main_table
     local main_table = WPT.get()
-if not main_table.crafting_exp_multiplier[player.index] then
-  main_table.crafting_exp_multiplier[player.index] = 1
-end
+    if not main_table.crafting_exp_multiplier[player.index] then
+        main_table.crafting_exp_multiplier[player.index] = 1
+    end
     -- 检查玩家是否已选择职业
     if not main_table.zhiye[player.name] then
         -- 玩家未选择职业，显示职业选择界面
@@ -602,87 +602,37 @@ local function on_tick()
         Schedule.clean(this, current_tick)
     end
 
-    if current_tick % 3 ~= 0 then
-        return
-    end
-
-    -- 按原玩家顺序轮转。只找这一批要处理的人，索引越界时仍回到当前第一人。
-    local first_player, current_player
-    local eligible_count = 0
-    for _, player in pairs(game.players) do
-        if player.valid and player.connected and player.force.name == 'player' then
-            eligible_count = eligible_count + 1
-            first_player = first_player or player
-            if eligible_count == this.batch_player_index then
-                current_player = player
-                break
-            end
-        end
-    end
-
-    if eligible_count == 0 then
-        this.batch_player_index = 1
-        return
-    elseif this.batch_player_index > eligible_count then
-        this.batch_player_index = 1
-        current_player = first_player
-    end
-
-    if current_player and current_player.valid and current_player.connected then
-        if not this.choise_skill[current_player.name] then
-            -- 先置位再调用：调用抛错时不会退化成每 3 tick 重建一次天赋面板
-            this.choise_skill[current_player.name] = true
-            choise_skill(current_player)
-        end
-    end
-
-    -- 移动到下一个玩家
-    this.batch_player_index = this.batch_player_index + 1
+    if current_tick % 3 == 0 then Runtime.rotate(this, choise_skill) end
 end
 
--- 独立的学习新天赋时钟事件（每10秒执行一次：600 tick）
+-- 每 600 tick 以全量名单顺序取快照，共用本轮的世界间隔和只读表引用。
 local function on_tick_learn_skill()
-    -- 获取当前连接的玩家列表（过滤副本玩家）
-    local connected_players = {}
+    local connected = {}
     for _, player in pairs(game.players) do
         if player.valid and player.connected and player.force.name == 'player' then
-            table.insert(connected_players, player)
+            connected[#connected + 1] = player
         end
     end
+    if #connected == 0 then return end
 
-    -- 如果没有玩家，直接返回
-    if #connected_players == 0 then
-        return
-    end
-
-    -- 学习新天赋逻辑
-    for _, player in pairs(connected_players) do
-        local rpg_t = rpgtable.get('rpg_t')
-        local main_table = WPT.get()
-
-        local frame = player.gui.screen['选择你的天赋']
-        -- 天赋间隔经 World 框架配置表按世界查询：默认 35；竞技场等声明 tianfu_jiange=15
-        local jiange = World.get_field(main_table.world_number, 'tianfu_jiange') or 35
-        -- 检查必要的变量是否存在
-        if rpg_t[player.index] and rpg_t[player.index].level and main_table.tianfu_count and main_table.tianfu_count[player.index] then
-            if math.floor(rpg_t[player.index].level / jiange) > main_table.tianfu_count[player.index] - 1 and
-                is_gui_visible(frame) == false then
-                main_table.skill_canchoise[player.name] = 1
-            end
+    local stats = rpgtable.get('rpg_t')
+    local main = WPT.get()
+    local interval = World.get_field(main.world_number, 'tianfu_jiange') or 35
+    for _, player in ipairs(connected) do
+        local index = player.index
+        local rpg = stats[index]
+        local count = main.tianfu_count and main.tianfu_count[index]
+        if rpg and rpg.level and count and math.floor(rpg.level / interval) > count - 1
+            and is_gui_visible(player.gui.screen['选择你的天赋']) == false then
+            main.skill_canchoise[player.name] = 1
         end
-        local learned = main_table.tianfu_enabled[player.index] or {}
-        if learned.yanshu == true then
-            rpg_t[player.index].vitality = 10
-            rpg_t[player.index].strength = 10
+        local enabled = main.tianfu_enabled[index]
+        if enabled and enabled.yanshu == true then
+            rpg.vitality = 10
+            rpg.strength = 10
         end
     end
 end
-
-
-
-
-
-
 
 local function yinxuejian_shield(event)
     local this = TPT.get()
@@ -747,41 +697,50 @@ local function hushenfu_shield(event)
     end
 end
 
--- 死亡拦截链入口：先判副本隔离（副本死亡不吃主世界天赋、主世界天使不救副本），再走天使（tianshi）复活判定；
--- 护盾类（影血剑/护身符）不在死亡时处理，而在 on_entity_damaged 里回血。
-local function on_pre_player_died(event)
-    local this = TPT.get()
-    local dying_player = game.players[event.player_index]
-    if not dying_player then return end
+-- 事件只接受显式启用。空表只读，避免每次击杀或受击创建临时表。
+local empty = {}
+local function player_skills(main, player)
+    return main.tianfu_enabled[player.index] or empty, main.skill[player.name] or empty
+end
 
-    -- 副本隔离：副本玩家死亡不触发主世界天赋（天使、relife、willdie、yanshu 等）
-    -- 同时主世界的天使也不会救副本里的玩家
-    if dying_player.force.name ~= 'player' then return end
-
-    local owners = this.skill_owners and this.skill_owners['tianshi']
-    if owners then
-        local main_table = WPT.get()
-        local q_all = main_table.skill
-        local enabled_all = main_table.tianfu_enabled
-        for player_index, _ in pairs(owners) do
-            local player1 = game.players[player_index]
-            if player1 and player1.valid and player1.connected and player1.force.name == 'player' then
-                local learned = enabled_all[player_index] or {}
-                if learned.tianshi == true then
-                    local q = (q_all[player1.name] or {}).tianshi or 1
-                    if tianfu_trigger_skill.tianshi(player1, dying_player, q) then
-                        goto abc
-                    end
-                end
+-- 每种技能独立按原拥有者顺序遍历。回调可更改下一位的开关、品质和实现。
+local function notify_owners(owners, enabled, qualities, skill, subject, health)
+    local group = owners and owners[skill]
+    if not group then return end
+    for index in pairs(group) do
+        local player = game.players[index]
+        if player and player.valid and player.connected and player.force.name == 'player'
+            and enabled[index] and enabled[index][skill] == true then
+            local quality = (qualities[player.name] or empty)[skill] or 1
+            local invoke = tianfu_trigger_skill[skill]
+            if skill == 'tianshi' then
+                if invoke(player, subject, quality) then return true end
+            elseif skill == 'dijiaojiaotu' then
+                invoke(player, {player = subject}, quality)
+            elseif skill == 'yinglingwange' then
+                invoke(player, subject, health, quality)
+            elseif subject then
+                invoke(player, subject, quality)
+            else
+                invoke(player, quality)
             end
         end
     end
+end
+
+-- 主世界死亡拦截。天使救回后不再执行其他死亡效果。
+local function on_pre_player_died(event)
+    local this = TPT.get()
+    local dying_player = game.players[event.player_index]
+    if not dying_player or dying_player.force.name ~= 'player' then return end
+    local owners = this.skill_owners
+    if owners and owners.tianshi then
+        local main = WPT.get()
+        if notify_owners(owners, main.tianfu_enabled, main.skill, 'tianshi', dying_player) then return end
+    end
 
     local player = dying_player
-
-    local main_table = WPT.get()
-    local learned = main_table.tianfu_enabled[player.index] or {}
-    local q_table = main_table.skill[player.name] or {}
+    local learned, q_table = player_skills(WPT.get(), player)
 
     if learned.relife == true then
         tianfu_trigger_skill.relife(player, q_table.relife or 1)
@@ -831,249 +790,89 @@ local function on_pre_player_died(event)
         end
     end
 
-    ::abc::
+end
+
+local function remove_guns(player)
+    local inventory = player.get_inventory(defines.inventory.character_guns)
+    if not inventory then return end
+    for _, item in pairs(inventory.get_contents()) do
+        player.remove_item{name = item.name, count = item.count, quality = item.quality}
+    end
 end
 
 local function on_player_mined_entity(event)
-    local player = game.players[event.player_index]
+    local player, entity = game.players[event.player_index], event.entity
+    if not entity.valid or entity.type ~= 'simple-entity' or player.force.name ~= 'player' then return end
+    local learned, quality = player_skills(WPT.get(), player)
+    if learned.liliangup == true then tianfu_trigger_skill.liliangup(player, quality.liliangup or 1) end
+    if learned.hyll == true then tianfu_trigger_skill.hyll(player, quality.hyll or 1) end
+    if learned.hd == true then remove_guns(player) end
+end
 
-    local entity = event.entity
-
-    if not entity.valid then
-        return
+local function use_fish(event, player, state, main, learned, quality)
+    if learned.xybg == true then tianfu_trigger_skill.xybg(player, quality.xybg or 1) end
+    if learned.mdt == true then tianfu_trigger_skill.mdt(player, quality.mdt or 1) end
+    if learned.yl == true then tianfu_trigger_skill.yl(player, event.position, quality.yl or 1) end
+    if learned.bei_dong_zhao_huan == true then
+        tianfu_trigger_skill.bei_dong_zhao_huan(player, quality.bei_dong_zhao_huan or 1)
     end
-
-    if entity.type ~= "simple-entity" then
-        return
-    end
-
-    -- 副本隔离：副本玩家挖矿不触发主世界天赋
-    if player.force.name ~= 'player' then return end
-
-    local main_table = WPT.get()
-    local learned = main_table.tianfu_enabled[player.index] or {}
-    local q_table = main_table.skill[player.name] or {}
-
-    if learned.liliangup == true then
-        tianfu_trigger_skill.liliangup(player, q_table.liliangup or 1)
-    end
-    if learned.hyll == true then
-        tianfu_trigger_skill.hyll(player, q_table.hyll or 1)
-    end
-
-    -- 检查是否学习了皇帝天赋，如果是，清除武器库存
-    if learned.hd == true then
-        local gun_inventory = player.get_inventory(defines.inventory.character_guns)
-        if gun_inventory then
-            for _, item_data in pairs(gun_inventory.get_contents()) do
-                player.remove_item {
-                    name = item_data.name,
-                    count = item_data.count,
-                    quality = item_data.quality
-                }
-            end
+    notify_owners(state.skill_owners, main.tianfu_enabled, main.skill, 'yfz', player)
+    if learned.jika == true then
+        local index = player.index
+        state.fish_count[index] = (state.fish_count[index] or 0) + 1
+        if state.fish_count[index] >= 1200 then
+            tianfu_trigger_skill.jika(player, quality.jika or 1)
+            state.fish_count[index] = 0
         end
+    end
+    if learned.yubaobao == true then tianfu_trigger_skill.yubaobao(player, quality.yubaobao or 1) end
+    if learned.weiyang == true then tianfu_trigger_skill.weiyang(event, player, quality.weiyang or 1) end
+    if learned.shandianwulianbian == true then
+        tianfu_trigger_skill.shandianwulianbian(player, quality.shandianwulianbian or 1)
     end
 end
 
 function Public.on_player_used_capsule(event)
-    local this = TPT.get()
     local player = game.players[event.player_index]
-    local item = event.item
-
-    -- 副本隔离：副本玩家用胶囊不触发主世界天赋
     if player.force.name ~= 'player' then return end
-
-    local main_table = WPT.get()
-    local learned = main_table.tianfu_enabled[player.index] or {}
-    local q_table = main_table.skill[player.name] or {}
-
-    if learned.yhw == true and item.name ~= 'discharge-defense-remote' then
-        local position = event.position
-        tianfu_trigger_skill.yhw(player, position, item.name, q_table.yhw or 1)
+    local state, main = TPT.get(), WPT.get()
+    local learned, quality = player_skills(main, player)
+    local name = event.item.name
+    if learned.yhw == true and name ~= 'discharge-defense-remote' then
+        tianfu_trigger_skill.yhw(player, event.position, name, quality.yhw or 1)
     end
-
-    if learned.hd == true and item.name ~= 'raw-fish' then
-        for quality_name, _ in pairs(prototypes.quality) do
-            player.remove_item {
-                name = item.name,
-                count = 999999999,
-                quality = quality_name
-            }
+    local fish = name == 'raw-fish'
+    local capsule = name == 'poison-capsule' or name == 'slowdown-capsule'
+    if fish then
+        use_fish(event, player, state, main, learned, quality)
+    elseif learned.hd == true then
+        for tier in pairs(prototypes.quality) do
+            player.remove_item{name = name, count = 999999999, quality = tier}
         end
     end
-    if learned.xybg == true and item.name == 'raw-fish' then
-        tianfu_trigger_skill.xybg(player, q_table.xybg or 1)
+    if capsule and learned.chengshuangchengdui == true then
+        tianfu_trigger_skill.chengshuangchengdui(player, event.position, name, quality.chengshuangchengdui or 1)
     end
-    if learned.mdt == true and item.name == 'raw-fish' then
-        tianfu_trigger_skill.mdt(player, q_table.mdt or 1)
-    end
-    if learned.yl == true and item.name == 'raw-fish' then
-        tianfu_trigger_skill.yl(player, event.position, q_table.yl or 1)
-    end
-    if learned.bei_dong_zhao_huan == true and item.name == 'raw-fish' then
-        tianfu_trigger_skill.bei_dong_zhao_huan(player, q_table.bei_dong_zhao_huan or 1)
-    end
-
-    if item.name == 'raw-fish' then
-        local owners = this.skill_owners and this.skill_owners['yfz']
-        if owners then
-            local q_all = main_table.skill
-            local enabled_all = main_table.tianfu_enabled
-            for player_index, _ in pairs(owners) do
-                local player1 = game.players[player_index]
-                if player1 and player1.valid and player1.connected and player1.force.name == 'player' then
-                    local learned1 = enabled_all[player_index] or {}
-                    if learned1.yfz == true then
-                        local q = (q_all[player1.name] or {}).yfz or 1
-                        tianfu_trigger_skill.yfz(player1, player, q)
-                    end
-                end
-            end
-        end
-    end
-
-    -- 处理集卡天赋的鱼计数
-    if item.name == 'raw-fish' and learned.jika == true then
-        -- 初始化玩家的鱼计数
-        if not this.fish_count[player.index] then
-            this.fish_count[player.index] = 0
-        end
-        -- 增加鱼使用计数
-        this.fish_count[player.index] = this.fish_count[player.index] + 1
-
-        -- 检查是否达到抽奖条件（每1200条鱼）
-        if this.fish_count[player.index] >= 1200 then
-                -- 执行抽奖
-                tianfu_trigger_skill.jika(player, q_table.jika or 1)
-                -- 重置计数
-                this.fish_count[player.index] = 0
-            end
-    end
-
-    -- 检查是否学习了鱼宝宝天赋
-    if item.name == 'raw-fish' and learned.yubaobao == true then
-        tianfu_trigger_skill.yubaobao(player, q_table.yubaobao or 1)
-    end
-
-    -- 检查是否学习了喂养天赋
-    if item.name == 'raw-fish' and learned.weiyang == true then
-        tianfu_trigger_skill.weiyang(event,player, q_table.weiyang or 1)
-    end
-
-    -- 检查是否学习了闪电五连鞭天赋
-    if item.name == 'raw-fish' and learned.shandianwulianbian == true then
-        tianfu_trigger_skill.shandianwulianbian(player, q_table.shandianwulianbian or 1)
-    end
-
-    -- 检查是否学习了成双成对天赋
-    if learned.chengshuangchengdui == true then
-        -- 检查是否是剧毒胶囊或减速胶囊
-        if item.name == 'poison-capsule' or item.name == 'slowdown-capsule' then
-            tianfu_trigger_skill.chengshuangchengdui(player, event.position, item.name, q_table.chengshuangchengdui or 1)
-        end
-    end
-
-    if learned.lianjinpeidui == true and (item.name == 'poison-capsule' or item.name == 'slowdown-capsule' or item.name == 'raw-fish') then
-        tianfu_trigger_skill.lianjinpeidui(player, event.position, item.name, q_table.lianjinpeidui or 1)
+    if (fish or capsule) and learned.lianjinpeidui == true then
+        tianfu_trigger_skill.lianjinpeidui(player, event.position, name, quality.lianjinpeidui or 1)
     end
 end
 
 local function on_player_died(event)
     local player = game.players[event.player_index]
-    local cause = event.cause
-    if cause then
-        if cause.valid then
-
-        end
-    end
-
-    -- 副本隔离：副本玩家死亡不触发其他玩家的复仇类天赋（fcz/tjjz/dijiaojiaotu）
-    -- 仅主世界玩家才会响应主世界玩家的死亡事件
     if player.force.name ~= 'player' then return end
-
-    local this = TPT.get()
-    local main_table = WPT.get()
-    local q_all = main_table.skill
-    local enabled_all = main_table.tianfu_enabled
-    local owners_all = this.skill_owners or {}
-
-    -- fcz
-    local owners_fcz = owners_all.fcz
-    if owners_fcz then
-        for player_index, _ in pairs(owners_fcz) do
-            local player1 = game.players[player_index]
-            if player1 and player1.valid and player1.connected and player1.force.name == 'player' then
-                local learned1 = enabled_all[player_index] or {}
-                if learned1.fcz == true then
-                    local q = (q_all[player1.name] or {}).fcz or 1
-                    tianfu_trigger_skill.fcz(player1, q)
-                end
-            end
-        end
+    local state, main = TPT.get(), WPT.get()
+    local owners, enabled, qualities = state.skill_owners, main.tianfu_enabled, main.skill
+    if not owners then return end
+    notify_owners(owners, enabled, qualities, 'fcz')
+    notify_owners(owners, enabled, qualities, 'tjjz')
+    notify_owners(owners, enabled, qualities, 'dijiaojiaotu', player)
+    if owners.yinglingwange then
+        local hp = state.yinglingwange_maxhp[event.player_index] or 0
+        state.yinglingwange_maxhp[event.player_index] = nil
+        if hp > 0 then notify_owners(owners, enabled, qualities, 'yinglingwange', player, hp) end
     end
-
-    -- tjjz
-    local owners_tjjz = owners_all.tjjz
-    if owners_tjjz then
-        for player_index, _ in pairs(owners_tjjz) do
-            local player1 = game.players[player_index]
-            if player1 and player1.valid and player1.connected and player1.force.name == 'player' then
-                local learned1 = enabled_all[player_index] or {}
-                if learned1.tjjz == true then
-                    local q = (q_all[player1.name] or {}).tjjz or 1
-                    tianfu_trigger_skill.tjjz(player1, q)
-                end
-            end
-        end
-    end
-
-    -- dijiaojiaotu
-    local owners_djjt = owners_all.dijiaojiaotu
-    if owners_djjt then
-        for player_index, _ in pairs(owners_djjt) do
-            local player1 = game.players[player_index]
-            if player1 and player1.valid and player1.connected and player1.force.name == 'player' then
-                local learned1 = enabled_all[player_index] or {}
-                if learned1.dijiaojiaotu == true then
-                    local q = (q_all[player1.name] or {}).dijiaojiaotu or 1
-                    tianfu_trigger_skill.dijiaojiaotu(player1, { player = player }, q)
-                end
-            end
-        end
-    end
-
-    local owners_ylw = owners_all.yinglingwange
-    if owners_ylw then
-        local dead_max_health = (this.yinglingwange_maxhp or {})[event.player_index] or 0
-        this.yinglingwange_maxhp[event.player_index] = nil
-        if dead_max_health > 0 then
-            for player_index, _ in pairs(owners_ylw) do
-                local player1 = game.players[player_index]
-                if player1 and player1.valid and player1.connected and player1.force.name == 'player' then
-                    local learned1 = enabled_all[player_index] or {}
-                    if learned1.yinglingwange == true then
-                        local q = (q_all[player1.name] or {}).yinglingwange or 1
-                        tianfu_trigger_skill.yinglingwange(player1, player, dead_max_health, q)
-                    end
-                end
-            end
-        end
-    end
-
-    local owners_yczx = owners_all.yichanzhixingren
-    if owners_yczx then
-        for player_index, _ in pairs(owners_yczx) do
-            local player1 = game.players[player_index]
-            if player1 and player1.valid and player1.connected and player1.force.name == 'player' then
-                local learned1 = enabled_all[player_index] or {}
-                if learned1.yichanzhixingren == true then
-                    local q = (q_all[player1.name] or {}).yichanzhixingren or 1
-                    tianfu_trigger_skill.yichanzhixingren(player1, player, q)
-                end
-            end
-        end
-    end
+    notify_owners(owners, enabled, qualities, 'yichanzhixingren', player)
 end
 
 local SPAWNER_DEBUFF_NAMES = {
@@ -1092,64 +891,32 @@ local DEATH_CAUSE_TURRET_TYPES = {
 }
 
 local function on_entity_died(event)
+    local entity, cause = event.entity, event.cause
+    if not entity or not entity.valid or not cause or not cause.valid then return end
+    if entity.force ~= game.forces.enemy then return end
     local this = TPT.get()
-    if not event.entity then
-        return
-    end
-    if not event.entity.valid then
-        return
-    end
-    if event.entity.name == 'gun-turret' and event.entity.force == game.forces.player then
-        return
-    end
 
-    if not event.cause then
-        return
-    end
-    if not event.cause.valid then
-        return
-    end
-
-    if not event.entity.valid then
-        return
-    end
-    if event.entity.force ~= game.forces.enemy then
-        return
-    end
-
-    -- 1000波以后特殊的DEBUFF处理
-    local wave_number = WD.get('wave_number')
-    if wave_number >= 1000 and event.cause.name == 'character' then
-        local player = event.cause.player
-        if player and player.valid then
-            -- 检查是否击杀了虫巢或沙虫
-            if SPAWNER_DEBUFF_NAMES[event.entity.name] then
-                local spawner = event.entity
-                if player.character and player.character.valid and player.character.surface == spawner.surface then
-                    local surface = spawner.surface
-                    if surface and surface.valid then
-                        surface.create_entity({
-                            name = 'demolisher-ash-sticker',
-                            position = spawner.position,
-                            source = spawner,
-                            target = player.character,
-                            force = 'enemy',
-                        })
-                    end
-                end
+    -- 千波以后，角色击杀指定巢穴与虫塔时施加减益。
+    if WD.get('wave_number') >= 1000 and cause.name == 'character' and SPAWNER_DEBUFF_NAMES[entity.name] then
+        local player = cause.player
+        local character = player and player.valid and player.character
+        if character and character.valid and character.surface == entity.surface then
+            local surface = entity.surface
+            if surface and surface.valid then
+                surface.create_entity{
+                    name = 'demolisher-ash-sticker', position = entity.position,
+                    source = entity, target = character, force = 'enemy'
+                }
             end
-
-
         end
     end
 
-    -- 检查是否是战斗无人机杀死的敌人
+    -- 三次几率判定保持原顺序，仅在技能启用时取随机数。
     if event.cause.type == 'combat-robot' and event.cause.force == game.forces.player then
         local player = event.cause.last_user
         if player then
             local main_table = WPT.get()
-            local learned = main_table.tianfu_enabled[player.index] or {}
-            local q_table = main_table.skill[player.name] or {}
+            local learned, q_table = player_skills(main_table, player)
 
             if learned.jingzhunzhidao == true then
                 -- 5%的概率触发天赋
@@ -1175,166 +942,142 @@ local function on_entity_died(event)
     end
 
     if DEATH_CAUSE_TURRET_TYPES[event.cause.type] and event.cause.force == game.forces.player then
-        local main_table = WPT.get()
-        local q_all = main_table.skill
-        local enabled_all = main_table.tianfu_enabled
-        local owners = this.skill_owners and this.skill_owners['dgjx']
-        if owners then
-            for player_index, _ in pairs(owners) do
-                local player1 = game.players[player_index]
-                if player1 and player1.valid and player1.connected and player1.force.name == 'player' then
-                    local learned1 = enabled_all[player_index] or {}
-                    if learned1.dgjx == true then
-                        local q = (q_all[player1.name] or {}).dgjx or 1
-                        tianfu_trigger_skill.dgjx(player1, q)
-                    end
-                end
-            end
-        end
-
+        local main = WPT.get()
+        notify_owners(this.skill_owners, main.tianfu_enabled, main.skill, 'dgjx')
         return
     end
 
-    --如果是玩家杀死的敌人
-    if event.cause.name == 'character' then
-        local player = event.cause.player
-        local entity = event.entity
+    -- 高频击杀链使用直接判断，避免每次击杀遍历整张配置或分配上下文。
+    if event.cause.name ~= 'character' then return end
+    local player = event.cause.player
+    if not player or not player.valid then return end
+    local learned, q_table = player_skills(WPT.get(), player)
+    if learned.youxia == true then
+        tianfu_trigger_skill.youxia(player, entity, q_table.youxia or 1)
+    end
 
-        if player and player.valid then
-            local main_table = WPT.get()
-            local learned = main_table.tianfu_enabled[player.index] or {}
-            local q_table = main_table.skill[player.name] or {}
-
-            if learned.youxia == true then
-                tianfu_trigger_skill.youxia(player, entity, q_table.youxia or 1)
-            end
-
-            if event.damage_type then
-                if learned.yinxuejian == true and event.damage_type.name == 'physical' then
-                    tianfu_trigger_skill.yinxuejian(player, q_table.yinxuejian or 1)
-                end
-                if learned.baot == true and event.damage_type.name == 'physical' then
-                    tianfu_trigger_skill.baot(player, entity, q_table.baot or 1)
-                end
-                -- 破阵霸王枪天赋触发：物理伤害击杀
-                if learned.pochen_bawangqiang == true and event.damage_type.name == 'physical' then
-                    tianfu_trigger_skill.pochen_bawangqiang(player, entity, q_table.pochen_bawangqiang or 1)
-                end
-            end
-            if learned.sangjin == true then
-                tianfu_trigger_skill.sangjin(player, entity, q_table.sangjin or 1)
-            end
-            if learned.zg == true then
-                tianfu_trigger_skill.zg(player, q_table.zg or 1)
-            end
-            if learned.xixue == true then
-                tianfu_trigger_skill.xixue(player, q_table.xixue or 1)
-            end
-            if learned.shalujingyan == true then
-                tianfu_trigger_skill.shalujingyan(player, entity, q_table.shalujingyan or 1)
-            end
-            if learned.sgj == true then
-                tianfu_trigger_skill.sgj(player, q_table.sgj or 1)
-            end
-            if learned.sxf == true then
-                tianfu_trigger_skill.sxf(player, q_table.sxf or 1)
-            end
-
-            if learned.tuks == true then
-                tianfu_trigger_skill.tuks(player, entity, q_table.tuks or 1)
-            end
-
-            -- 顶级掠食者天赋触发
-            if learned.dingjilueshizhe == true then
-                tianfu_trigger_skill.dingjilueshizhe(player, entity, q_table.dingjilueshizhe or 1)
-            end
-
-            -- 噬魔者天赋触发
-            if learned.shimozhe == true then
-                tianfu_trigger_skill.shimozhe(player, q_table.shimozhe or 1)
-            end
-
-            -- 炎魔天赋触发
-            if learned.yanmo == true then
-                tianfu_trigger_skill.yanmo(player, entity, q_table.yanmo or 1)
-            end
-
-            -- 裁决者天赋触发
-            if learned.caijuezhe == true then
-                tianfu_trigger_skill.caijuezhe(player, entity, q_table.caijuezhe or 1)
-            end
-
-            -- 越杀越多天赋
-            if learned.yueshayueduo == true then
-                tianfu_trigger_skill.yueshayueduo(player, entity, q_table.yueshayueduo or 1)
-            end
-
-
-            -- 五行诀天赋触发
-            if learned.wuxingjue == true then
-                tianfu_trigger_skill.wuxingjue(player, {entity = entity}, q_table.wuxingjue or 1)
-            end
-
-            -- 封印卷轴天赋触发
-            if learned.fengyinjuanzhou == true then
-                tianfu_trigger_skill.fengyinjuanzhou(player, {entity = entity}, q_table.fengyinjuanzhou or 1)
-            end
-
-            -- 收缴武器天赋
-            if learned.shoujiao_wuqi == true then
-                -- 1.5%的概率触发收缴武器天赋
-                if math.random(1, 200) <= 3 then
-                    tianfu_trigger_skill.shoujiao_wuqi(player, event.entity, q_table.shoujiao_wuqi or 1)
-                end
-            end
-
-            if learned.luoduozhexuemai == true then
-                tianfu_trigger_skill.luoduozhexuemai(player, q_table.luoduozhexuemai or 1)
-            end
-
-            if learned.wangzhezhengmu == true then
-                tianfu_trigger_skill.wangzhezhengmu(player, entity, q_table.wangzhezhengmu or 1)
-            end
-
-            if learned.shoujijigong == true then
-                tianfu_trigger_skill.shoujijigong(player, entity, q_table.shoujijigong or 1)
-            end
-
-            if learned.lianzhanlianjie == true then
-                tianfu_trigger_skill.lianzhanlianjie(player, q_table.lianzhanlianjie or 1)
-            end
-
+    if event.damage_type then
+        if learned.yinxuejian == true and event.damage_type.name == 'physical' then
+            tianfu_trigger_skill.yinxuejian(player, q_table.yinxuejian or 1)
         end
+        if learned.baot == true and event.damage_type.name == 'physical' then
+            tianfu_trigger_skill.baot(player, entity, q_table.baot or 1)
+        end
+        -- 破阵霸王枪天赋触发：物理伤害击杀
+        if learned.pochen_bawangqiang == true and event.damage_type.name == 'physical' then
+            tianfu_trigger_skill.pochen_bawangqiang(player, entity, q_table.pochen_bawangqiang or 1)
+        end
+    end
+    if learned.sangjin == true then
+        tianfu_trigger_skill.sangjin(player, entity, q_table.sangjin or 1)
+    end
+    if learned.zg == true then
+        tianfu_trigger_skill.zg(player, q_table.zg or 1)
+    end
+    if learned.xixue == true then
+        tianfu_trigger_skill.xixue(player, q_table.xixue or 1)
+    end
+    if learned.shalujingyan == true then
+        tianfu_trigger_skill.shalujingyan(player, entity, q_table.shalujingyan or 1)
+    end
+    if learned.sgj == true then
+        tianfu_trigger_skill.sgj(player, q_table.sgj or 1)
+    end
+    if learned.sxf == true then
+        tianfu_trigger_skill.sxf(player, q_table.sxf or 1)
+    end
 
-        return
+    if learned.tuks == true then
+        tianfu_trigger_skill.tuks(player, entity, q_table.tuks or 1)
+    end
+
+    -- 顶级掠食者天赋触发
+    if learned.dingjilueshizhe == true then
+        tianfu_trigger_skill.dingjilueshizhe(player, entity, q_table.dingjilueshizhe or 1)
+    end
+
+    -- 噬魔者天赋触发
+    if learned.shimozhe == true then
+        tianfu_trigger_skill.shimozhe(player, q_table.shimozhe or 1)
+    end
+
+    -- 炎魔天赋触发
+    if learned.yanmo == true then
+        tianfu_trigger_skill.yanmo(player, entity, q_table.yanmo or 1)
+    end
+
+    -- 裁决者天赋触发
+    if learned.caijuezhe == true then
+        tianfu_trigger_skill.caijuezhe(player, entity, q_table.caijuezhe or 1)
+    end
+
+    -- 越杀越多天赋
+    if learned.yueshayueduo == true then
+        tianfu_trigger_skill.yueshayueduo(player, entity, q_table.yueshayueduo or 1)
+    end
+
+
+    -- 五行诀天赋触发
+    if learned.wuxingjue == true then
+        tianfu_trigger_skill.wuxingjue(player, {entity = entity}, q_table.wuxingjue or 1)
+    end
+
+    -- 封印卷轴天赋触发
+    if learned.fengyinjuanzhou == true then
+        tianfu_trigger_skill.fengyinjuanzhou(player, {entity = entity}, q_table.fengyinjuanzhou or 1)
+    end
+
+    -- 收缴武器天赋
+    if learned.shoujiao_wuqi == true then
+        -- 1.5%的概率触发收缴武器天赋
+        if math.random(1, 200) <= 3 then
+            tianfu_trigger_skill.shoujiao_wuqi(player, event.entity, q_table.shoujiao_wuqi or 1)
+        end
+    end
+
+    if learned.luoduozhexuemai == true then
+        tianfu_trigger_skill.luoduozhexuemai(player, q_table.luoduozhexuemai or 1)
+    end
+
+    if learned.wangzhezhengmu == true then
+        tianfu_trigger_skill.wangzhezhengmu(player, entity, q_table.wangzhezhengmu or 1)
+    end
+
+    if learned.shoujijigong == true then
+        tianfu_trigger_skill.shoujijigong(player, entity, q_table.shoujijigong or 1)
+    end
+
+    if learned.lianzhanlianjie == true then
+        tianfu_trigger_skill.lianzhanlianjie(player, q_table.lianzhanlianjie or 1)
     end
 end
 
+local nearby_types = {'unit', 'turret', 'unit-spawner', 'spider-leg', 'combat-robot', 'spider-unit'}
+local symbiosis_efficiency = {0.5, 0.6, 0.7, 0.8, 0.9}
+
+local function nearby_enemies(surface, position)
+    return surface.find_entities_filtered{
+        area = {{position.x - 2, position.y - 2}, {position.x + 2, position.y + 2}},
+        force = game.forces.enemy, type = nearby_types
+    }
+end
 
 local function on_tick_shengguangzhongji()
-    local rpg_t = rpgtable.get('rpg_t')
-    local this = TPT.get()
-    local main_table = WPT.get()
-    local owners = this.skill_owners or {}
-
+    local owners = TPT.get().skill_owners
+    if not owners then return end
     local gongshengti_owners = owners.gongshengti
     local mijingzhang_owners = owners.mijingzhang
     local shengguangzhongji_owners = owners.shengguangzhongji
     local shuangrenjian_owners = owners.shuangrenjian
+    if not (gongshengti_owners or mijingzhang_owners or shengguangzhongji_owners or shuangrenjian_owners) then return end
 
-    if not gongshengti_owners and not mijingzhang_owners
-       and not shengguangzhongji_owners and not shuangrenjian_owners then
-        return
-    end
-
-    local q_all = main_table.skill
-    local enabled_all = main_table.tianfu_enabled
-
+    local main = WPT.get()
+    local q_all, enabled_all = main.skill, main.tianfu_enabled
+    local rpg_t = rpgtable.get('rpg_t')
     for _, player in pairs(game.connected_players) do
-        if not player.valid or not player.character or not player.character.valid
-           or player.force.name ~= 'player' then
-            goto continue
-        end
+        if not player.valid then goto continue end
+        local cause = player.character
+        if not cause or not cause.valid or player.force.name ~= 'player' then goto continue end
 
         local pidx = player.index
 
@@ -1347,8 +1090,8 @@ local function on_tick_shengguangzhongji()
             goto continue
         end
 
-        local q_table = q_all[player.name] or {}
-        local learned = enabled_all[pidx] or {}
+        local q_table = q_all[player.name] or empty
+        local learned = enabled_all[pidx] or empty
         -- 再次校验"启用"状态（owners 只表示学过，不区分启用/禁用）
         if has_gst and learned.gongshengti ~= true then has_gst = false end
         if has_mjz and learned.mijingzhang ~= true then has_mjz = false end
@@ -1358,27 +1101,20 @@ local function on_tick_shengguangzhongji()
             goto continue
         end
 
-        local cause = player.character
+        -- 只有魔晶杖时，没有后续普攻或共生体结算。
+        if not (has_gst or has_sgzj or has_srj) then
+            tianfu_trigger_skill.mijingzhang(player, q_table.mijingzhang or 1)
+            goto continue
+        end
+
         local inv_ammo = cause.get_inventory(defines.inventory.character_ammo)
         local inv_gun = cause.get_inventory(defines.inventory.character_guns)
-        local idx = cause.selected_gun_index
-        local surface = cause.surface
-        local position = cause.position
-        local goal = {'unit', 'turret', 'unit-spawner', 'spider-leg', 'combat-robot', 'spider-unit'}
-
+        local idx, surface, position = cause.selected_gun_index, cause.surface, cause.position
         local enemies
-        local sousuo = false
-
-        -- 共生体分支（只在玩家学过时才搜敌军）
         if has_gst then
-            local gq = q_table.gongshengti or 1
-            local eff = ({0.5, 0.6, 0.7, 0.8, 0.9})[gq]  -- 品质5=90%效率
-            enemies = surface.find_entities_filtered({
-                area = { { position.x - 2, position.y - 2 }, { position.x + 2, position.y + 2 } },
-                force = game.forces.enemy,
-                type = goal
-            })
-            sousuo = true
+            local eff = symbiosis_efficiency[q_table.gongshengti or 1]
+            enemies = nearby_enemies(surface, position)
+
             if #enemies > 0 then
                 local random_index = math.random(1, #enemies)
                 local target_entity = enemies[random_index]
@@ -1400,19 +1136,13 @@ local function on_tick_shengguangzhongji()
             goto continue
         end
 
-        if not sousuo and (has_sgzj or has_srj) then
-            enemies = surface.find_entities_filtered({
-                area = { { position.x - 2, position.y - 2 }, { position.x + 2, position.y + 2 } },
-                force = game.forces.enemy,
-                type = goal
-            })
-        end
+        if not enemies then enemies = nearby_enemies(surface, position) end
 
         if has_sgzj then
             tianfu_trigger_skill.shengguangzhongji(player, q_table.shengguangzhongji or 1)
         end
 
-        if not enemies or #enemies == 0 then
+        if #enemies == 0 then
             goto continue
         end
 
@@ -1431,29 +1161,20 @@ local function on_tick_shengguangzhongji()
             goto continue
         end
 
-        if target_entity.valid then
-            local strength = rpg_t[cause.player.index].strength
-            deal_damage_with_floating_text(target_entity, player, strength/2-10, 'physical')
-        end
+        local strength = rpg_t[cause.player.index].strength
+        deal_damage_with_floating_text(target_entity, player, strength/2-10, 'physical')
 
         ::continue::
     end
 end
 
 -- 受击触发面（filter 限定 character / electric-turret，见文件尾注册）：神赐之手无敌期血量回满、
--- 影血剑/护身符护盾回血、其余受击类天赋判定。
+-- 饮血剑/护身符护盾回血、其余受击类天赋判定。
 local function on_entity_damaged(event)
-
     local entity = event.entity
     if not entity or not entity.valid then return end
-    local cause = event.cause
-    local entity_force = entity.force
-    local player_force = game.forces.player
-
-    
-    
-    -- 2. 处理阵营保护逻辑 (神赐之手)
-    if entity_force == player_force then
+    -- 神赐之手的阵营保护优先，命中时不消耗个人护盾。
+    if entity.force == game.forces.player then
         local this = TPT.get()
         local active_skills = this.shencizhishou_active
         if active_skills then
@@ -1467,126 +1188,39 @@ local function on_entity_damaged(event)
         end
     end
 
-
-
-    -- 3. 受伤者逻辑 (玩家受击)
-    local entity_name = entity.name
-    if entity_name ~= 'character' then
-return
-     end
-        local player = entity.player
-        if player then
-            -- 副本隔离：副本玩家受伤不触发主世界防御类天赋
-            if player.force.name ~= 'player' then return end
-            local main_table = WPT.get()
-            local learned = main_table.tianfu_enabled[player.index] or {}
-            local q_table = main_table.skill[player.name] or {}
-
-            if learned.yinxuejian == true then yinxuejian_shield(event) end
-            if learned.hushenfu == true then hushenfu_shield(event) end
-            if learned.smmf == true then tianfu_trigger_skill.smmf(player, event, q_table.smmf or 1) end
-            if learned.shui_hu_fu == true then tianfu_trigger_skill.shui_hu_fu(player, nil, q_table.shui_hu_fu or 1) end
-            if learned.hkzy == true then tianfu_trigger_skill.hkzy(player, event, q_table.hkzy or 1) end
-            if learned.tishenshu == true then tianfu_trigger_skill.tishenshu(player, event, q_table.tishenshu or 1) end
-            if learned.xuebao == true then tianfu_trigger_skill.xuebao(player, event, q_table.xuebao or 1) end
-            if learned.xuexijinjie == true then tianfu_time_skill.xuexijinjie_hit(player, q_table.xuexijinjie or 1) end
-            if learned.huoshuidongyin == true then tianfu_trigger_skill.huoshuidongyin(player, event, q_table.huoshuidongyin or 1) end
-            if learned.zhandibilei == true then tianfu_trigger_skill.zhandibilei_check(player, event) end
-        end
-
+    if entity.name ~= 'character' then return end
+    local player = entity.player
+    if not player or player.force.name ~= 'player' then return end
+    local learned, q_table = player_skills(WPT.get(), player)
+    if learned.yinxuejian == true then yinxuejian_shield(event) end
+    if learned.hushenfu == true then hushenfu_shield(event) end
+    if learned.smmf == true then tianfu_trigger_skill.smmf(player, event, q_table.smmf or 1) end
+    if learned.shui_hu_fu == true then tianfu_trigger_skill.shui_hu_fu(player, nil, q_table.shui_hu_fu or 1) end
+    if learned.hkzy == true then tianfu_trigger_skill.hkzy(player, event, q_table.hkzy or 1) end
+    if learned.tishenshu == true then tianfu_trigger_skill.tishenshu(player, event, q_table.tishenshu or 1) end
+    if learned.xuebao == true then tianfu_trigger_skill.xuebao(player, event, q_table.xuebao or 1) end
+    if learned.xuexijinjie == true then tianfu_time_skill.xuexijinjie_hit(player, q_table.xuexijinjie or 1) end
+    if learned.huoshuidongyin == true then tianfu_trigger_skill.huoshuidongyin(player, event, q_table.huoshuidongyin or 1) end
+    if learned.zhandibilei == true then tianfu_trigger_skill.zhandibilei_check(player, event) end
 end
-
-
 
 local function on_player_gun_inventory_changed(event)
     local player = game.players[event.player_index]
-    -- 副本隔离：副本玩家枪栏变化不触发皇帝天赋
     if player.force.name ~= 'player' then return end
-    local main_table = WPT.get()
-    local learned = main_table.tianfu_enabled[player.index] or {}
-    if learned.hd == true then
-        local something = player.get_inventory(defines.inventory.character_guns)
-        -- 检查inventory是否存在且有效
-        if not something then
-            return
-        end
-        for _, item_data in pairs(something.get_contents()) do
-            player.remove_item {
-                name = item_data.name,
-                count = item_data.count,
-                quality = item_data.quality
-            }
-        end
-    end
+    local enabled = WPT.get().tianfu_enabled[player.index]
+    if enabled and enabled.hd == true then remove_guns(player) end
 end
 
+local research_skills = {'xueshu', 'kxj', 'qykj', 'xuefuwuche'}
+
 local function on_research_finished(event)
-    if event.research.force.index ~= game.forces.player.index then
-        return
-    end
-    local this = TPT.get()
-    local main_table = WPT.get()
-    local q_all = main_table.skill
-    local enabled_all = main_table.tianfu_enabled
-    local owners_all = this.skill_owners or {}
-
-    -- xueshu
-    local owners_xueshu = owners_all.xueshu
-    if owners_xueshu then
-        for player_index, _ in pairs(owners_xueshu) do
-            local player = game.players[player_index]
-            if player and player.valid and player.connected and player.force.name == 'player' then
-                local learned = enabled_all[player_index] or {}
-                if learned.xueshu == true then
-                    local q = (q_all[player.name] or {}).xueshu or 1
-                    tianfu_trigger_skill.xueshu(player, q)
-                end
-            end
-        end
-    end
-
-    -- kxj
-    local owners_kxj = owners_all.kxj
-    if owners_kxj then
-        for player_index, _ in pairs(owners_kxj) do
-            local player = game.players[player_index]
-            if player and player.valid and player.connected and player.force.name == 'player' then
-                local learned = enabled_all[player_index] or {}
-                if learned.kxj == true then
-                    local q = (q_all[player.name] or {}).kxj or 1
-                    tianfu_trigger_skill.kxj(player, q)
-                end
-            end
-        end
-    end
-
-    -- qykj
-    local owners_qykj = owners_all.qykj
-    if owners_qykj then
-        for player_index, _ in pairs(owners_qykj) do
-            local player = game.players[player_index]
-            if player and player.valid and player.connected and player.force.name == 'player' then
-                local learned = enabled_all[player_index] or {}
-                if learned.qykj == true then
-                    local q = (q_all[player.name] or {}).qykj or 1
-                    tianfu_trigger_skill.qykj(player, q)
-                end
-            end
-        end
-    end
-
-    local owners_xfwc = owners_all.xuefuwuche
-    if owners_xfwc then
-        for player_index, _ in pairs(owners_xfwc) do
-            local player = game.players[player_index]
-            if player and player.valid and player.connected and player.force.name == 'player' then
-                local learned = enabled_all[player_index] or {}
-                if learned.xuefuwuche == true then
-                    local q = (q_all[player.name] or {}).xuefuwuche or 1
-                    tianfu_trigger_skill.xuefuwuche(player, q)
-                end
-            end
-        end
+    if event.research.force.index ~= game.forces.player.index then return end
+    local owners = TPT.get().skill_owners
+    if not owners then return end
+    local main = WPT.get()
+    local enabled, qualities = main.tianfu_enabled, main.skill
+    for _, skill in ipairs(research_skills) do
+        notify_owners(owners, enabled, qualities, skill)
     end
 end
 
@@ -1624,75 +1258,28 @@ Event.add(defines.events.on_entity_damaged, on_entity_damaged, {
     })
 Event.add(defines.events.on_entity_died, on_entity_died)
 
-
-
-local function on_player_crafted_item(event)
+local function dispatch_player_event(event, skills)
     local player = game.players[event.player_index]
-    if not player or not player.valid then
-        return
+    if not player or not player.valid or player.force.name ~= 'player' then return end
+    local learned, quality = player_skills(WPT.get(), player)
+    for _, skill in ipairs(skills) do
+        if learned[skill] == true then
+            tianfu_trigger_skill[skill](player, event, quality[skill] or 1)
+        end
     end
-
-    -- 副本隔离：副本玩家手搓物品不触发主世界天赋
-    if player.force.name ~= 'player' then return end
-
-    local main_table = WPT.get()
-    local learned = main_table.tianfu_enabled[player.index] or {}
-    local q_table = main_table.skill[player.name] or {}
-
-    -- 检查是否学习了手搓的神天赋
-    if learned.shoucuo_de_shen == true then
-        tianfu_trigger_skill.shoucuo_de_shen(player, event, q_table.shoucuo_de_shen or 1)
-    end
-
-    -- 检查是否学习了手艺人天赋
-    if learned.shouyiren == true then
-        tianfu_trigger_skill.shouyiren(player, event, q_table.shouyiren or 1)
-    end
-
-
 end
 
+local craft_skills = {'shoucuo_de_shen', 'shouyiren'}
+local area_skills = {'htms', 'zhaohuan_kongxi', 'shencizhishou', 'juntuanhaoling', 'gongbingcanmou'}
+
+local function on_player_crafted_item(event)
+    dispatch_player_event(event, craft_skills)
+end
 
 Event.add(defines.events.on_player_crafted_item, on_player_crafted_item)
 
 local function on_player_deconstructed_area(event)
-    local player = game.players[event.player_index]
-    if not player or not player.valid then
-        return
-    end
-
-    -- 副本隔离：副本玩家红图操作不触发主世界天赋
-    if player.force.name ~= 'player' then return end
-
-    local main_table = WPT.get()
-    local learned = main_table.tianfu_enabled[player.index] or {}
-    local q_table = main_table.skill[player.name] or {}
-
-    -- 检查是否学习了红图抹杀天赋
-    if learned.htms == true then
-        tianfu_trigger_skill.htms(player,event, q_table.htms or 1)
-
-    end
-
-    -- 检查是否学习了召唤空袭天赋
-    if learned.zhaohuan_kongxi == true then
-        tianfu_trigger_skill.zhaohuan_kongxi(player,event, q_table.zhaohuan_kongxi or 1)
-
-    end
-
-    -- 检查是否学习了神赐之手天赋
-    if learned.shencizhishou == true then
-        tianfu_trigger_skill.shencizhishou(player, event, q_table.shencizhishou or 1)
-    end
-
-    if learned.juntuanhaoling == true then
-        tianfu_trigger_skill.juntuanhaoling(player, event, q_table.juntuanhaoling or 1)
-    end
-
-    if learned.gongbingcanmou == true then
-        tianfu_trigger_skill.gongbingcanmou(player, event, q_table.gongbingcanmou or 1)
-    end
-
+    dispatch_player_event(event, area_skills)
 end
 
 Event.add(defines.events.on_player_deconstructed_area, on_player_deconstructed_area)
