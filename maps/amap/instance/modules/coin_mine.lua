@@ -117,14 +117,14 @@ local ore_prices = {
 -- Token 注册（不足回滚用）
 --==============================================================================
 
--- 玩家编号和地表名会复用。只操作该局创建的角色，不以远程视图所在的地表为准。
+-- 物流网可在玩家离线后继续工作。分开判断副本是否仍在，以及能否操作本局背包。
 local function active_mine(player, surface)
-    if not surface or not surface.valid or player.physical_surface ~= surface then return end
+    if not surface or not surface.valid then return end
     local dungeons = WPT.get().dungeons
     local data = dungeons and dungeons[player.index]
     if not data or not data.active or data.instance_type ~= M.type or data.surface_name ~= surface.name then return end
     local character = data.new_character
-    if character and character.valid and character == player.character then return data end
+    return data, character and character.valid and character == player.character and player.physical_surface == surface
 end
 
 local function defer_rollback(token, data, surface, params)
@@ -141,8 +141,8 @@ local function rollback_player(params)
     if not params.character or not params.character.valid then return end
     local player = game.players[params.player_index]
     if not player or not player.valid then return end
-    local data = active_mine(player, params.surface)
-    if data and data.new_character == params.character and data.start_tick == params.start_tick then
+    local data, attached = active_mine(player, params.surface)
+    if attached and data.new_character == params.character and data.start_tick == params.start_tick then
         return player
     end
 end
@@ -659,14 +659,30 @@ end
 function M.on_built_entity(player, event)
     local entity = event.entity
     if not entity or not entity.valid or entity.name ~= "stone-wall" then return end
-    if not active_mine(player, entity.surface) then return end
-    if is_position_on_resource(entity.surface, entity.position) then return end
+    local surface, position = entity.surface, entity.position
+    local data, attached = active_mine(player, surface)
+    if not data then return end
+    local can_receive = attached and player.connected
+    if not can_receive and not (event.robot and event.robot.valid) then return end
+    if is_position_on_resource(surface, position) then return end
 
-    local price = get_stone_wall_price(entity.position)
-    player.insert({name = "coin", count = price})
+    local price = get_stone_wall_price(position)
+    local received = can_receive and player.insert({name = "coin", count = price}) or 0
+    if received < price then
+        -- 余币只留在建墙的副本，整叠落地，不随传送带移动。
+        surface.spill_item_stack{
+            position = position,
+            stack = {name = "coin", count = price - received},
+            drop_full_stack = true,
+            allow_belts = false,
+            max_radius = 2
+        }
+    end
+    if not can_receive then return end
     player.create_local_flying_text{
-        text = "+" .. price,
-        position = entity.position,
+        text = "+" .. received,
+        position = position,
+        surface = surface,
         color = {g = 1},
         time_to_live = 150
     }
@@ -681,6 +697,7 @@ local function pay_wall_cost(player, position)
     player.create_local_flying_text{
         text = "-" .. cost,
         position = position,
+        surface = player.physical_surface,
         color = {r = 1},
         time_to_live = 150
     }
@@ -691,8 +708,8 @@ end
 function M.on_player_mined_entity(player, event)
     local entity = event.entity
     if not entity or not entity.valid or entity.name ~= "stone-wall" then return end
-    local data = active_mine(player, entity.surface)
-    if not data then return end
+    local data, attached = active_mine(player, entity.surface)
+    if not attached then return end
     local buffer = event.buffer
     if not buffer or not buffer.valid then return end
     local wall = {name = "stone-wall", quality = entity.quality.name}
@@ -711,8 +728,8 @@ function M.on_pre_player_mined_item(player, event)
     if not entity or not entity.valid then return end
     local price = ore_prices[entity.name]
     if not price then return end
-    local data = active_mine(player, entity.surface)
-    if not data then return end
+    local data, attached = active_mine(player, entity.surface)
+    if not attached then return end
 
     if player.get_item_count("coin") >= price then
         player.remove_item({name = "coin", count = price})
@@ -726,8 +743,10 @@ function M.on_robot_pre_mined(player, event)
     local entity = event.entity
     if not entity or not entity.valid or entity.name ~= "stone-wall" then return end
     local robot = event.robot
-    if not robot or not robot.valid or not active_mine(player, entity.surface) then return end
-    if not pay_wall_cost(player, entity.position) then
+    if not robot or not robot.valid then return end
+    local data, attached = active_mine(player, entity.surface)
+    if not data then return end
+    if not attached or not player.connected or not pay_wall_cost(player, entity.position) then
         entity.cancel_deconstruction(robot.force)
     end
 end
