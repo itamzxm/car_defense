@@ -22,6 +22,7 @@ local WPT = require 'maps.amap.table'
 local Loot = require 'maps.amap.loot'
 local WD = require 'modules.wave_defense.table'
 local World = require 'maps.amap.world.framework'
+local Functions = require 'maps.amap.functions'
 -- 敌人炮台配置表（堡垒炮塔抽取池）：worth＝造价权重（预算 all_worth=波次×0.84 逐个扣减决定数量）、
 -- wave_number＝解锁波次、ban＝附加限制标记（消费处判断）。
 -- 敌人炮台配置表
@@ -1436,20 +1437,7 @@ function Public.baolei(position, wave_number, surface, cleanup_terrain, skip_cou
     end
 end
 
-local function calc_players()
-    local players = game.connected_players
-    local total = 0
-    for i = 1, #players do
-        local player = players[i]
-        if player.afk_time < 36000 then
-            total = total + 1
-        end
-    end
-    if total <= 0 then
-        total = 1
-    end
-    return total
-end
+local calc_players = Functions.calc_players
 
 -- 世界16「平凡之日」：fixed_wave 模式下堡垒生成的硬性间隔下限
 -- 至少每 30 分钟（60*60*30 tick）生成一座；100 波那次生成也计入这个间隔（共用同一时钟）

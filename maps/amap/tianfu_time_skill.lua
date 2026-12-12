@@ -134,45 +134,8 @@ local T3B_AMMO_SET = {
 }
 
 local function insert_item_to_player(player, item_name, count, q_idx)
-    if not player or not player.valid then
-        return false
-    end
-    
-    if not item_name or not count or count <= 0 then
-        return false
-    end
-    
-    local item_prototype = prototypes.item[item_name]
-    if not item_prototype then
-        return false
-    end
-    
-    local this = WPT.get()
-     
-    local dungeon_data = nil
-    if this.dungeons then
-        dungeon_data = this.dungeons[player.index]
-    end
-    
-    local target_character = player.character
-    
-    if dungeon_data and dungeon_data.active and dungeon_data.original_character and dungeon_data.original_character.valid then
-        target_character = dungeon_data.original_character
-    end
-
-    if not target_character or not target_character.valid then
-        return false
-    end
-
-    if item_name ~= 'coin' then
-        local current_count = target_character.get_item_count(item_name)
-        local stack_size = item_prototype.stack_size or 1
-        local stack_count = math.floor(current_count / stack_size)
-        
-        if stack_count >= 3 then
-            return false
-        end
-    end
+    local target_character = functions.talent_item_recipient(player, item_name, count)
+    if not target_character then return false end
     
     local insert_opts = {name = item_name, count = count,quality = q_idx or "normal"}
 
@@ -360,32 +323,7 @@ local function unstuck_player(index, q_idx)
 end
 
 
-local function new_print(player, text, q_idx)
-    local this = WPT.get()
-    local tick = game.tick
-    local player_index = player.index
-
-    if not this.print_cooldown then
-        this.print_cooldown = {}
-    end
-
-    if this.print_cooldown[player_index] and tick - this.print_cooldown[player_index] < 30 then
-        return
-    end
-
-    this.print_cooldown[player_index] = tick
-
-    for _, target_player in pairs(game.connected_players) do
-        if player.physical_surface == target_player.surface then
-        target_player.create_local_flying_text{
-            text = text,
-            color = player.color,
-            position = player.physical_position,
-            speed = 0.8
-    }
-    end
-    end
-end
+local new_print = functions.print_nearby
 
 local function tame_unit_effects(player, entity, q_idx)
     rendering.draw_text {
@@ -6045,29 +5983,7 @@ end
 Public.gycs = gycs
 
 -- 检查属性是否是4个属性中最高的
-local function is_highest_attribute(player, attribute_name, q_idx)
-    local rpg_t = rpgtable.get('rpg_t')
-    local current_value = rpg_t[player.index][attribute_name]
-    
-    -- 获取所有4个属性值
-    local vitality = rpg_t[player.index].vitality
-    local magicka = rpg_t[player.index].magicka  
-    local strength = rpg_t[player.index].strength
-    local dexterity = rpg_t[player.index].dexterity
-    
-    -- 检查当前属性是否 >= 其他所有属性
-    if attribute_name == 'vitality' then
-        return current_value >= magicka and current_value >= strength and current_value >= dexterity
-    elseif attribute_name == 'magicka' then
-        return current_value >= vitality and current_value >= strength and current_value >= dexterity
-    elseif attribute_name == 'strength' then
-        return current_value >= vitality and current_value >= magicka and current_value >= dexterity
-    elseif attribute_name == 'dexterity' then
-        return current_value >= vitality and current_value >= magicka and current_value >= strength
-    end
-    
-    return false
-end
+local is_highest_attribute = functions.is_highest_attribute
 
 -- 电磁干扰天赋：敏捷大于1200且为4个属性中最高时，每秒消耗装甲电池电量对附近虫子造成激光伤害
 local function dcrg(player, q_idx)

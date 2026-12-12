@@ -8,61 +8,8 @@ local Dungeon = require 'maps.amap.dungeon'
 
 local Public = {}
 
-local function insert_coin_to_player(player, coin_count)
-    if not player or not player.valid then
-        return false
-    end
-
-    if not coin_count or coin_count <= 0 then
-        return false
-    end
-
-    local this = WPT.get()
-    local dungeon_data = nil
-    if this.dungeons then
-        dungeon_data = this.dungeons[player.index]
-    end
-
-    local target_character = player.character
-
-    if dungeon_data and dungeon_data.active and dungeon_data.original_character and dungeon_data.original_character.valid then
-        target_character = dungeon_data.original_character
-    end
-
-    if not target_character or not target_character.valid then
-        return false
-    end
-
-    local inserted = target_character.insert({name = 'coin', count = coin_count})
-    return inserted > 0
-end
-
-local function new_print(player, text)
-    local this = WPT.get()
-    local tick = game.tick
-    local player_index = player.index
-
-    if not this.print_cooldown then
-        this.print_cooldown = {}
-    end
-
-    if this.print_cooldown[player_index] and tick - this.print_cooldown[player_index] < 30 then
-        return
-    end
-
-    this.print_cooldown[player_index] = tick
-
-    for _, target_player in pairs(game.connected_players) do
-        if player.physical_surface == target_player.surface then
-            target_player.create_local_flying_text{
-                text = text,
-                color = player.color,
-                position = player.physical_position,
-                speed = 0.8
-            }
-        end
-    end
-end
+local insert_coin_to_player = functions.insert_coin_to_player
+local new_print = functions.print_nearby
 
 local market_items = MT.fixed_offers(25000)
 

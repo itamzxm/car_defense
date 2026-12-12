@@ -46,20 +46,7 @@ end
 
 
 -- 在线有效人数：挂机（afk_time ≥ 36000 tick = 10 分钟）不计；算出来 ≤0 按 1 人计。
-local function calc_players()
-  local players = game.connected_players
-  local total = 0
-  for i = 1, #players do
-    local player = players[i]
-    if player.afk_time < 36000 then
-      total = total + 1
-    end
-  end
-  if total <= 0 then
-    total = 1
-  end
-  return total
-end
+local calc_players = Func.calc_players
 
 -- 每满 100 波给 1 枚，一次刷新跨几道 100 门槛就给几枚；波数回退/世界重开不退还、
 -- 不重复制币；跨世界余额相加＝总余额（同一份账）。键＝player.name。

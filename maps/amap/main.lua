@@ -100,34 +100,7 @@ require 'maps.amap.game_coin_shop'
 
 
 
-local function insert_coin_to_player(player, coin_count)
-  if not player or not player.valid then
-    return false
-  end
-  
-  if not coin_count or coin_count <= 0 then
-    return false
-  end
-  
-  local this = WPT.get()
-  local dungeon_data = nil
-  if this.dungeons then
-    dungeon_data = this.dungeons[player.index]
-  end
-  
-  local target_character = player.character
-  
-  if dungeon_data and dungeon_data.active and dungeon_data.original_character and dungeon_data.original_character.valid then
-    target_character = dungeon_data.original_character
-  end
-  
-  if not target_character or not target_character.valid then
-    return false
-  end
-  
-  local inserted = target_character.insert({name = 'coin', count = coin_count})
-  return inserted > 0
-end
+local insert_coin_to_player = Functions.insert_coin_to_player
 
 local init_new_force = function()
     local new_force = game.forces.protectors

@@ -25,6 +25,93 @@ local starting_items = {
 local steal_oil = {'assembling-machine-1', 'assembling-machine-2', 'assembling-machine-3', 'oil-refinery',
                    'chemical-plant', 'pipe', 'pipe-to-ground', 'pump', 'storage-tank', 'flamethrower-turret'}
 
+-- 副本内的资源发回原角色。仅天赋发物检查原型和三组库存上限。
+local function reward_character(player)
+    local this = WPT.get()
+    local dungeon = this.dungeons and this.dungeons[player.index]
+    local target = player.character
+    if dungeon and dungeon.active and dungeon.original_character and dungeon.original_character.valid then
+        target = dungeon.original_character
+    end
+    if target and target.valid then return target end
+end
+
+function Public.insert_coin_to_player(player, count)
+    if not player or not player.valid then return false end
+    if not count or count <= 0 then return false end
+
+    local target = reward_character(player)
+    if not target then return false end
+    return target.insert({name = 'coin', count = count}) > 0
+end
+
+function Public.talent_item_recipient(player, item_name, count)
+    if not player or not player.valid then return end
+    if not item_name or not count or count <= 0 then return end
+    local prototype = prototypes.item[item_name]
+    if not prototype then return end
+
+    local target = reward_character(player)
+    if not target then return end
+    if item_name ~= 'coin' then
+        local current = target.get_item_count(item_name)
+        if math.floor(current / (prototype.stack_size or 1)) >= 3 then return end
+    end
+    return target
+end
+
+-- 物理地表上的浮字广播，共用玩家冷却。一次性天赋按视角地表筛选，单独处理。
+function Public.print_nearby(player, text)
+    local this = WPT.get()
+    local tick = game.tick
+    local player_index = player.index
+
+    if not this.print_cooldown then
+        this.print_cooldown = {}
+    end
+
+    if this.print_cooldown[player_index] and tick - this.print_cooldown[player_index] < 30 then
+        return
+    end
+
+    this.print_cooldown[player_index] = tick
+
+    for _, target_player in pairs(game.connected_players) do
+        if player.physical_surface == target_player.surface then
+            target_player.create_local_flying_text{
+                text = text,
+                color = player.color,
+                position = player.physical_position,
+                speed = 0.8
+            }
+        end
+    end
+end
+
+function Public.is_highest_attribute(player, attribute_name)
+    local rpg_t = RPG.get('rpg_t')
+    local current_value = rpg_t[player.index][attribute_name]
+
+    -- 获取所有4个属性值
+    local vitality = rpg_t[player.index].vitality
+    local magicka = rpg_t[player.index].magicka
+    local strength = rpg_t[player.index].strength
+    local dexterity = rpg_t[player.index].dexterity
+
+    -- 检查当前属性是否 >= 其他所有属性
+    if attribute_name == 'vitality' then
+        return current_value >= magicka and current_value >= strength and current_value >= dexterity
+    elseif attribute_name == 'magicka' then
+        return current_value >= vitality and current_value >= strength and current_value >= dexterity
+    elseif attribute_name == 'strength' then
+        return current_value >= vitality and current_value >= magicka and current_value >= dexterity
+    elseif attribute_name == 'dexterity' then
+        return current_value >= vitality and current_value >= magicka and current_value >= strength
+    end
+
+    return false
+end
+
 function Public.get_player_data(player, remove_user_data)
     local players = WPT.get('players')
     if remove_user_data then
@@ -1078,6 +1165,7 @@ local function calc_players()
   end
   return total
 end
+Public.calc_players = calc_players
 
 -- 每20分钟削弱玩家阵营伤害的函数（根据玩家数量动态调整）
 function Public.reduce_player_damage_over_time()
