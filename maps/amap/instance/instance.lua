@@ -1649,36 +1649,79 @@ end
 -- 退出副本
 --==============================================================================
 
--- 转移新角色背包到原角色，coin 受 max_coins 限制
+-- 副本角色即将销毁，余量必须落在原角色所在的地表。
+local function drop_remainder(character, stack)
+    character.surface.spill_item_stack{
+        position = character.position, stack = stack, allow_belts = false, drop_full_stack = true
+    }
+end
+
+-- 与角色自动收纳同序：选中槽优先，再按槽号。直接转栈才能保留合并后的实际余弹。
+local function accepts_category(gun, category)
+    if not gun.valid_for_read then return false end
+    for _, name in ipairs(gun.prototype.attack_parameters.ammo_categories) do
+        if name == category then return true end
+    end
+    return false
+end
+
+local function refill_equipped_slots(character, item)
+    local guns = character.get_inventory(defines.inventory.character_guns)
+    local ammo = character.get_inventory(defines.inventory.character_ammo)
+    local selected = character.selected_gun_index
+    local category = item.prototype.ammo_category.name
+    for step = 0, #guns do
+        local i = step == 0 and selected or step
+        if step ~= selected and accepts_category(guns[i], category) then
+            local slot = ammo[i]
+            if not slot.valid_for_read or (slot.name == item.name and slot.quality.name == item.quality.name) then
+                slot.transfer_stack(item)
+                if not item.valid_for_read then return end
+            end
+        end
+    end
+end
+
+local function return_stack(character, item)
+    if item.is_ammo or (item.is_tool and not item.is_armor) then
+        if item.is_ammo then refill_equipped_slots(character, item) end
+        if not item.valid_for_read then return end
+        -- 两个已消耗的物品合并后件数可能改变，不能用返回值推算余量。
+        character.get_main_inventory().transfer_from_stack(item)
+    else
+        -- 由角色选择装备栏或背包，直接传入带品质、蓝图和装备网格的原栈。
+        local received = character.insert(item)
+        if received == item.count then
+            item.clear()
+            return
+        end
+        if received > 0 then item.count = item.count - received end
+    end
+    if item.valid_for_read then
+        drop_remainder(character, item)
+        item.clear()
+    end
+end
+
 local function transfer_inventory_to_original(data)
-    if not (data.new_character and data.new_character.valid) then return end
-    if not (data.original_character and data.original_character.valid) then return end
+    local source, target = data.new_character, data.original_character
+    if not (source and source.valid and target and target.valid) then return end
 
-    local new_character = data.new_character
-    local old_character = data.original_character
-
-    -- coin 直接转
-    local coins = new_character.get_item_count("coin")
+    -- 保持原金币资格及优先级。挖币上限在收益产生时计算。
+    local coins = source.get_item_count("coin")
     if coins > 0 then
-        old_character.insert({name = "coin", count = coins})
+        local amount = source.remove_item{name = "coin", count = coins}
+        local remaining = amount - target.insert{name = "coin", count = amount}
+        if remaining > 0 then drop_remainder(target, {name = "coin", count = remaining}) end
     end
 
-    local inventories = {
-        defines.inventory.character_main,
-        defines.inventory.character_trash,
-        defines.inventory.character_ammo,
-        defines.inventory.character_armor,
-        defines.inventory.character_guns
-    }
-
-    for _, inv_type in ipairs(inventories) do
-        local inv = new_character.get_inventory(inv_type)
-        if inv then
-            for i = 1, #inv do
-                local item = inv[i]
-                if item.valid_for_read and item.name ~= "coin" then
-                    old_character.insert({name = item.name, count = item.count})
-                end
+    local inv = defines.inventory
+    for _, kind in ipairs{inv.character_main, inv.character_trash, inv.character_ammo, inv.character_armor, inv.character_guns} do
+        local inventory = source.get_inventory(kind)
+        if inventory then
+            for i = 1, #inventory do
+                local item = inventory[i]
+                if item.valid_for_read and item.name ~= "coin" then return_stack(target, item) end
             end
         end
     end
