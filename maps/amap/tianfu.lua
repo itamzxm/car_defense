@@ -687,6 +687,35 @@ local function notify_owners(owners, enabled, qualities, skill, subject, health)
     end
 end
 
+-- 无附近敌人时沿用原友伤惩罚。先按实扣数结算，受害人放不下的余币整叠留在身旁。
+local function settle_friendly_fire(player, cause)
+    if not cause or not cause.valid or cause.name ~= 'character' then return end
+    local attacker = cause.player
+    if not attacker or not attacker.valid or attacker.force ~= player.force then return end
+    local victim = player.character
+    if not victim or not victim.valid then return end
+    local surface, position = victim.surface, victim.position
+    if surface.count_entities_filtered{position = position, radius = 12, force = 'enemy'} > 0 then return end
+
+    local coins = attacker.get_item_count('coin')
+    if coins > 0 then
+        local paid = attacker.remove_item{name = 'coin', count = coins}
+        if paid > 0 then
+            local received = player.insert{name = 'coin', count = paid}
+            if received < paid then
+                surface.spill_item_stack{
+                    position = position, stack = {name = 'coin', count = paid - received},
+                    allow_belts = false, drop_full_stack = true
+                }
+            end
+        end
+    end
+    if attacker.character and attacker.character.valid then attacker.character.die() end
+    -- 死亡回调可能更换角色，此处重读当前绑定。
+    local character = player.character
+    if character and character.valid then character.health = character.max_health end
+end
+
 -- 主世界死亡拦截。天使救回后不再执行其他死亡效果。
 local function on_pre_player_died(event)
     local this = TPT.get()
@@ -722,33 +751,7 @@ local function on_pre_player_died(event)
         tianfu_trigger_skill.bujiezhiqu(player, q_table.bujiezhiqu or 1)
     end
 
-    if event.cause and event.cause.valid and event.cause.name == 'character' then
-        local attacker = event.cause.player
-        if attacker and attacker.valid and attacker.force == player.force then
-            if player.character and player.character.valid then
-                local surface = player.character.surface
-                local enemies = surface.count_entities_filtered({
-                    position = player.character.position,
-                    radius = 12,
-                    force = 'enemy'
-                })
-                if enemies == 0 then
-                    local coin_count = attacker.get_item_count('coin')
-                    if coin_count > 0 then
-                        attacker.remove_item({name = 'coin', count = coin_count})
-                        player.insert({name = 'coin', count = coin_count})
-                    end
-                    if attacker.character and attacker.character.valid then
-                        attacker.character.die()
-                    end
-                    if player.character and player.character.valid then
-                        player.character.health = player.character.max_health
-                    end
-                end
-            end
-        end
-    end
-
+    settle_friendly_fire(player, event.cause)
 end
 
 local function remove_guns(player)
