@@ -481,44 +481,7 @@ function M.on_surface_init(surface, player, data, difficulty)
     -- 覆盖框架默认 time_limit
     data.time_limit = diff.time_limit or M.time_limit_default
 
-    -- 1. 全图铺 grass-1
-    for x = -50, 50 do
-        for y = -50, 50 do
-            surface.set_tiles { { name = "grass-1", position = { x, y } } }
-        end
-    end
-
-    -- 2. 外围石墙围小房间
-    local room_half = 5
-    for x = -room_half - 1, room_half + 1 do
-        for _, y in ipairs({ -room_half - 1, room_half + 1 }) do
-            local e = surface.create_entity({
-                name = "stone-wall",
-                position = { x = x, y = y },
-                force = player.force
-            })
-            if e then e.minable_flag = false; e.destructible = false end
-        end
-    end
-    for y = -room_half, room_half do
-        for _, x in ipairs({ -room_half - 1, room_half + 1 }) do
-            local e = surface.create_entity({
-                name = "stone-wall",
-                position = { x = x, y = y },
-                force = player.force
-            })
-            if e then e.minable_flag = false; e.destructible = false end
-        end
-    end
-
-    -- 3. 常昼
-    surface.always_day = true
-
-    -- 4. chart 房间
-    player.force.chart(surface, {
-        { -room_half - 2, -room_half - 2 },
-        { room_half + 2, room_half + 2 }
-    })
+    Instance.build_puzzle_room(surface, player)
 end
 
 function M.on_enter(player, data, difficulty)

@@ -411,40 +411,7 @@ function M.on_surface_init(surface, player, data, difficulty)
     spawn_tile(data.module_data)
     spawn_tile(data.module_data)
 
-    -- 1. 全图铺 grass-1（视觉清爽）
-    for x = -50, 50 do
-        for y = -50, 50 do
-            surface.set_tiles{{name = "grass-1", position = {x, y}}}
-        end
-    end
-
-    -- 2. 外围石墙围成一个小房间（玩家在房间内操作 GUI，不需要大空间）
-    local room_half = 5
-    for x = -room_half - 1, room_half + 1 do
-        for _, y in ipairs({-room_half - 1, room_half + 1}) do
-            local e = surface.create_entity({
-                name = "stone-wall", position = {x = x, y = y}, force = player.force
-            })
-            if e then e.minable_flag = false; e.destructible = false end
-        end
-    end
-    for y = -room_half, room_half do
-        for _, x in ipairs({-room_half - 1, room_half + 1}) do
-            local e = surface.create_entity({
-                name = "stone-wall", position = {x = x, y = y}, force = player.force
-            })
-            if e then e.minable_flag = false; e.destructible = false end
-        end
-    end
-
-    -- 3. 副本常昼，视野清晰
-    surface.always_day = true
-
-    -- 4. 让副本 force chart 房间区域（玩家立即可见小房间）
-    player.force.chart(surface, {
-        {-room_half - 2, -room_half - 2},
-        {room_half + 2, room_half + 2}
-    })
+    Instance.build_puzzle_room(surface, player)
 end
 
 -- 进入副本：隐藏框架金币 label + 创建 2048 主 GUI + 提示玩法

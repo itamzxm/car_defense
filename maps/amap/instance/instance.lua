@@ -292,6 +292,37 @@ local function create_dungeon_surface(surface_name)
     return surface
 end
 
+-- 益智副本共用场地。按原顺序逐格铺地，再围墙、常昼、开图。
+function Public.build_puzzle_room(surface, player)
+    for x = -50, 50 do
+        for y = -50, 50 do
+            surface.set_tiles{{name = "grass-1", position = {x, y}}}
+        end
+    end
+
+    local function add_wall(x, y)
+        local wall = surface.create_entity({
+            name = "stone-wall", position = {x = x, y = y}, force = player.force
+        })
+        if wall then
+            wall.minable_flag = false
+            wall.destructible = false
+        end
+    end
+
+    local edge = 6
+    for x = -edge, edge do
+        add_wall(x, -edge)
+        add_wall(x, edge)
+    end
+    for y = -edge + 1, edge - 1 do
+        add_wall(-edge, y)
+        add_wall(edge, y)
+    end
+    surface.always_day = true
+    player.force.chart(surface, {{-edge - 1, -edge - 1}, {edge + 1, edge + 1}})
+end
+
 --==============================================================================
 -- GUI - 顶栏按钮
 --==============================================================================
@@ -1635,39 +1666,49 @@ local function on_player_died(event)
     dispatch_to_module(player_index, 'on_player_died', player, data)
 end
 
--- 实体建造：玩家在副本里建实体，先框架无操作，再分发到玩法模块
--- （挖币玩法用此事件实现"建石墙给币"）
-local function on_built_entity(event)
-    local player = game.players[event.player_index]
-    if not player or not player.valid then return end
+-- 加入、掉线、重生和切换阵营只检查副本是否活跃，不要求玩家仍在原地表。
+local function player_handler(hook_name, require_surface)
+    return function(event)
+        local player = game.players[event.player_index]
+        if not player or not player.valid then return end
 
-    local this = WPT.get()
-    if not this.dungeons or not this.dungeons[player.index] then return end
-    local data = this.dungeons[player.index]
-    if not data.active then return end
-    if not data.surface_name then return end
-    if player.physical_surface.name ~= data.surface_name then return end
+        local this = WPT.get()
+        if not this.dungeons or not this.dungeons[player.index] then return end
+        local data = this.dungeons[player.index]
+        if not data.active then return end
+        if require_surface then
+            if not data.surface_name then return end
+            if player.physical_surface.name ~= data.surface_name then return end
+        end
 
-    dispatch_to_module(event.player_index, 'on_built_entity', player, event)
+        dispatch_to_module(event.player_index, hook_name, player, event)
+    end
 end
 
--- 机器人建造实体：仅当实体在副本 surface 上时分发
--- 共享 surface（lounge_）通过 find_active_dungeons_on_surface 循环分发
-local function on_robot_built_entity(event)
-    local entity = event.entity
-    if not entity or not entity.valid then return end
+local function entity_handler(hook_name)
+    return function(event)
+        local entity = event.entity
+        if not entity or not entity.valid then return end
 
-    local surface_name = entity.surface.name
-    if not is_dungeon_surface(surface_name) then return end
+        local surface_name = entity.surface.name
+        if not is_dungeon_surface(surface_name) then return end
 
-    local dungeons = find_active_dungeons_on_surface(surface_name)
-    for _, d in ipairs(dungeons) do
-        local player = game.players[d.player_index]
-        if player and player.valid then
-            dispatch_to_module(d.player_index, 'on_robot_built_entity', player, event)
+        local dungeons = find_active_dungeons_on_surface(surface_name)
+        for _, d in ipairs(dungeons) do
+            local player = game.players[d.player_index]
+            if player and player.valid then
+                dispatch_to_module(d.player_index, hook_name, player, event)
+            end
         end
     end
 end
+
+-- 挖币玩法用此事件实现建石墙给币。
+local on_built_entity = player_handler('on_built_entity', true)
+
+-- 机器人建造实体：仅当实体在副本 surface 上时分发
+-- 共享 surface（lounge_）通过 find_active_dungeons_on_surface 循环分发
+local on_robot_built_entity = entity_handler('on_robot_built_entity')
 
 -- 玩家挖实体：仅当玩家在副本里时分发
 local function on_player_mined_entity(event)
@@ -1703,37 +1744,11 @@ local function on_robot_mined_entity(event)
 end
 
 -- 玩家挖资源：仅当玩家在副本里时分发
-local function on_pre_player_mined_item(event)
-    local player = game.players[event.player_index]
-    if not player or not player.valid then return end
-
-    local this = WPT.get()
-    if not this.dungeons or not this.dungeons[player.index] then return end
-    local data = this.dungeons[player.index]
-    if not data.active then return end
-    if not data.surface_name then return end
-    if player.physical_surface.name ~= data.surface_name then return end
-
-    dispatch_to_module(event.player_index, 'on_pre_player_mined_item', player, event)
-end
+local on_pre_player_mined_item = player_handler('on_pre_player_mined_item', true)
 
 -- 机器人预挖：仅当实体在副本 surface 上时分发
 -- 共享 surface（lounge_）通过 find_active_dungeons_on_surface 循环分发
-local function on_robot_pre_mined(event)
-    local entity = event.entity
-    if not entity or not entity.valid then return end
-
-    local surface_name = entity.surface.name
-    if not is_dungeon_surface(surface_name) then return end
-
-    local dungeons = find_active_dungeons_on_surface(surface_name)
-    for _, d in ipairs(dungeons) do
-        local player = game.players[d.player_index]
-        if player and player.valid then
-            dispatch_to_module(d.player_index, 'on_robot_pre_mined', player, event)
-        end
-    end
-end
+local on_robot_pre_mined = entity_handler('on_robot_pre_mined')
 
 --==============================================================================
 -- 扩展事件 handler（第一批：玩法常用）
@@ -1786,17 +1801,7 @@ local function on_entity_died(event)
 end
 
 -- 玩家复活：仅当玩家有 active 副本时分发
-local function on_player_respawned(event)
-    local player = game.players[event.player_index]
-    if not player or not player.valid then return end
-
-    local this = WPT.get()
-    if not this.dungeons or not this.dungeons[player.index] then return end
-    local data = this.dungeons[player.index]
-    if not data.active then return end
-
-    dispatch_to_module(event.player_index, 'on_player_respawned', player, event)
-end
+local on_player_respawned = player_handler('on_player_respawned', false)
 
 -- 雷达扫描：仅当实体在副本 surface 上时分发
 -- 共享 surface（lounge_）通过 find_active_dungeons_on_surface 循环分发
@@ -1840,125 +1845,33 @@ local function on_research_finished(event)
 end
 
 -- 玩家手工制作：仅当玩家在副本里时分发
-local function on_player_crafted_item(event)
-    local player = game.players[event.player_index]
-    if not player or not player.valid then return end
-
-    local this = WPT.get()
-    if not this.dungeons or not this.dungeons[player.index] then return end
-    local data = this.dungeons[player.index]
-    if not data.active then return end
-    if not data.surface_name then return end
-    if player.physical_surface.name ~= data.surface_name then return end
-
-    dispatch_to_module(event.player_index, 'on_player_crafted_item', player, event)
-end
+local on_player_crafted_item = player_handler('on_player_crafted_item', true)
 
 -- 玩家加入游戏：仅当玩家有 active 副本时分发（断线重连场景）
-local function on_player_joined_game(event)
-    local player = game.players[event.player_index]
-    if not player or not player.valid then return end
-
-    local this = WPT.get()
-    if not this.dungeons or not this.dungeons[player.index] then return end
-    local data = this.dungeons[player.index]
-    if not data.active then return end
-
-    dispatch_to_module(event.player_index, 'on_player_joined_game', player, event)
-end
+local on_player_joined_game = player_handler('on_player_joined_game', false)
 
 -- 玩家离开游戏：仅当玩家有 active 副本时分发（断线场景）
-local function on_player_left_game(event)
-    local player = game.players[event.player_index]
-    if not player or not player.valid then return end
-
-    local this = WPT.get()
-    if not this.dungeons or not this.dungeons[player.index] then return end
-    local data = this.dungeons[player.index]
-    if not data.active then return end
-
-    dispatch_to_module(event.player_index, 'on_player_left_game', player, event)
-end
+local on_player_left_game = player_handler('on_player_left_game', false)
 
 --==============================================================================
 -- 扩展事件 handler（第二批：扩展性强）
 --==============================================================================
 
 -- 玩家移动：仅当玩家在副本里时分发
-local function on_player_changed_position(event)
-    local player = game.players[event.player_index]
-    if not player or not player.valid then return end
-
-    local this = WPT.get()
-    if not this.dungeons or not this.dungeons[player.index] then return end
-    local data = this.dungeons[player.index]
-    if not data.active then return end
-    if not data.surface_name then return end
-    if player.physical_surface.name ~= data.surface_name then return end
-
-    dispatch_to_module(event.player_index, 'on_player_changed_position', player, event)
-end
+local on_player_changed_position = player_handler('on_player_changed_position', true)
 
 -- 玩家使用胶囊：仅当玩家在副本里时分发
-local function on_player_used_capsule(event)
-    local player = game.players[event.player_index]
-    if not player or not player.valid then return end
-
-    local this = WPT.get()
-    if not this.dungeons or not this.dungeons[player.index] then return end
-    local data = this.dungeons[player.index]
-    if not data.active then return end
-    if not data.surface_name then return end
-    if player.physical_surface.name ~= data.surface_name then return end
-
-    dispatch_to_module(event.player_index, 'on_player_used_capsule', player, event)
-end
+local on_player_used_capsule = player_handler('on_player_used_capsule', true)
 
 -- 玩家弹药变化：仅当玩家在副本里时分发
-local function on_player_ammo_inventory_changed(event)
-    local player = game.players[event.player_index]
-    if not player or not player.valid then return end
-
-    local this = WPT.get()
-    if not this.dungeons or not this.dungeons[player.index] then return end
-    local data = this.dungeons[player.index]
-    if not data.active then return end
-    if not data.surface_name then return end
-    if player.physical_surface.name ~= data.surface_name then return end
-
-    dispatch_to_module(event.player_index, 'on_player_ammo_inventory_changed', player, event)
-end
+local on_player_ammo_inventory_changed = player_handler('on_player_ammo_inventory_changed', true)
 
 -- 玩家旋转实体：仅当实体在副本 surface 上时分发
 -- 共享 surface（lounge_）通过 find_active_dungeons_on_surface 循环分发
-local function on_player_rotated_entity(event)
-    local entity = event.entity
-    if not entity or not entity.valid then return end
-
-    local surface_name = entity.surface.name
-    if not is_dungeon_surface(surface_name) then return end
-
-    local dungeons = find_active_dungeons_on_surface(surface_name)
-    for _, d in ipairs(dungeons) do
-        local player = game.players[d.player_index]
-        if player and player.valid then
-            dispatch_to_module(d.player_index, 'on_player_rotated_entity', player, event)
-        end
-    end
-end
+local on_player_rotated_entity = entity_handler('on_player_rotated_entity')
 
 -- 玩家切换 force：若切到/切出副本 force，通知玩法模块
-local function on_player_changed_force(event)
-    local player = game.players[event.player_index]
-    if not player or not player.valid then return end
-
-    local this = WPT.get()
-    if not this.dungeons or not this.dungeons[player.index] then return end
-    local data = this.dungeons[player.index]
-    if not data.active then return end
-
-    dispatch_to_module(event.player_index, 'on_player_changed_force', player, event)
-end
+local on_player_changed_force = player_handler('on_player_changed_force', false)
 
 -- 模组设置变更：直接转发（不常见，供高级玩法使用）
 local function on_runtime_mod_setting_changed(event)
@@ -1981,49 +1894,13 @@ end
 --==============================================================================
 
 -- 玩家铺砖：仅当玩家在副本里时分发
-local function on_player_built_tile(event)
-    local player = game.players[event.player_index]
-    if not player or not player.valid then return end
-
-    local this = WPT.get()
-    if not this.dungeons or not this.dungeons[player.index] then return end
-    local data = this.dungeons[player.index]
-    if not data.active then return end
-    if not data.surface_name then return end
-    if player.physical_surface.name ~= data.surface_name then return end
-
-    dispatch_to_module(event.player_index, 'on_player_built_tile', player, event)
-end
+local on_player_built_tile = player_handler('on_player_built_tile', true)
 
 -- 玩家挖砖：仅当玩家在副本里时分发
-local function on_player_mined_tile(event)
-    local player = game.players[event.player_index]
-    if not player or not player.valid then return end
-
-    local this = WPT.get()
-    if not this.dungeons or not this.dungeons[player.index] then return end
-    local data = this.dungeons[player.index]
-    if not data.active then return end
-    if not data.surface_name then return end
-    if player.physical_surface.name ~= data.surface_name then return end
-
-    dispatch_to_module(event.player_index, 'on_player_mined_tile', player, event)
-end
+local on_player_mined_tile = player_handler('on_player_mined_tile', true)
 
 -- GUI 关闭：仅当玩家在副本里时分发
-local function on_gui_closed(event)
-    local player = game.players[event.player_index]
-    if not player or not player.valid then return end
-
-    local this = WPT.get()
-    if not this.dungeons or not this.dungeons[player.index] then return end
-    local data = this.dungeons[player.index]
-    if not data.active then return end
-    if not data.surface_name then return end
-    if player.physical_surface.name ~= data.surface_name then return end
-
-    dispatch_to_module(event.player_index, 'on_gui_closed', player, event)
-end
+local on_gui_closed = player_handler('on_gui_closed', true)
 
 -- 玩家点击史诗木箱：弹出副本选择面板（随机副本，预抽随机奖励）
 -- 由 on_gui_opened 拦截后调用（gui_type == entity 且 entity 为已注册的史诗木箱）
