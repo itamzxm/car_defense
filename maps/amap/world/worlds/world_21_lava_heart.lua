@@ -53,6 +53,7 @@ local WD = require 'modules.wave_defense.table'
 local diff = require 'maps.amap.diff'
 local tianfu = require 'maps.amap.tianfu'
 local tianfu_table = require 'maps.amap.tianfu_table'
+local ScienceTalents = require 'maps.amap.world.science_talents'
 local Helpers = require 'maps.amap.world.world_helpers'
 local MT = require 'maps.amap.basic_markets'
 local enemy_arty = require 'maps.amap.enemy_arty'
@@ -68,7 +69,6 @@ local CHANNEL_TOP = -528         -- 防御通道顶部（虫巢通道起点，�
 local CHANNEL_BOTTOM = -144      -- 防御通道底部（主基地上边）
 local CHANNEL_HALF = 64          -- 防御通道半宽（128 / 2）
 local DARK_HALF = 104            -- 黑暗带外缘（64 + 40）；也是虫巢通道半宽（208 / 2）
-local TALENT_CAP = 60            -- 天赋上限
 local CALCITE_ROLL = 250         -- 杀虫子 3/250 概率掉方解石（直接进传说红箱）
 local ORE_TOTAL = 4000000        -- 油井每井储量（保持 4M 不变）
 local ORE_CHUNK_TOTAL = 2000000  -- 方块矿储量 2M（原 4M）
@@ -136,22 +136,6 @@ local DEMOLISHER_REWARDS = {
 }-- 堡垒核弹井：存活堡垒数 > 8 时创建发射井；之后每 3 分钟警告并发射一枚核弹
 local FORTRESS_NUKE_THRESHOLD = 8
 local NUKE_INTERVAL_TICKS = 60 * 60 * 3
-
--- 科技瓶 → 天赋数（同世界19：绿/灰/蓝/紫/黄/白 +1，橙/粉/草 +2，靛 +3，黑 +5）
--- 橙/粉/草/靛/黑 = 冶金/电磁/农业/低温/钷素（Factorio 2.1 Space Age 本体科技瓶）
-local SCIENCE_PACK_TALENTS = {
-    ['logistic-science-pack'] = 1,
-    ['military-science-pack'] = 1,
-    ['chemical-science-pack'] = 1,
-    ['production-science-pack'] = 1,
-    ['utility-science-pack'] = 1,
-    ['space-science-pack'] = 1,
-    ['metallurgic-science-pack'] = 2,
-    ['electromagnetic-science-pack'] = 2,
-    ['agricultural-science-pack'] = 2,
-    ['cryogenic-science-pack'] = 3,
-    ['promethium-science-pack'] = 5,
-}
 
 --==============================================================================
 -- 小工具
@@ -1036,174 +1020,9 @@ end
 -- reset_map 期间脚本强制研究的科技（main.lua 开局直接 researched=true 会触发完成事件，
 -- 并非玩家真实研究）→ 不触发科技瓶天赋，也不触发基地扩张：
 --   悬崖炸药 / 高级星岩处理 / 星岩再处理
-local SCRIPT_RESEARCH_BLACKLIST = {
-    ['cliff-explosives'] = true,
-    ['advanced-asteroid-processing'] = true,
-    ['asteroid-reprocessing'] = true,
-}
-
-local function count_player_talents(player)
-    local main_table = WPT.get()
-    local skills = main_table.skill and main_table.skill[player.name]
-    if not skills then return 0 end
-    local n = 0
-    for _ in pairs(skills) do
-        n = n + 1
-    end
-    return n
-end
-
-local function world21_enqueue_talent(player_index, count)
-    local this = WPT.get()
-    if not this.world21_talent_queue then
-        this.world21_talent_queue = {}
-    end
-    local e = this.world21_talent_queue[player_index]
-    if not e then
-        e = {remaining = 0, total = 0}
-        this.world21_talent_queue[player_index] = e
-    end
-    e.remaining = e.remaining + count
-    e.total = e.total + count
-end
-
-local function world21_process_talent_queue()
-    local this = WPT.get()
-    if (this and this.world_number or 0) ~= 21 then return end
-    local queue = this.world21_talent_queue
-    if not queue then return end
-
-    for pidx, e in pairs(queue) do
-        local player = game.players[pidx]
-        if not player or not player.valid or player.force.name ~= 'player' then
-            queue[pidx] = nil
-        elseif count_player_talents(player) >= TALENT_CAP then
-            queue[pidx] = nil
-            player.print({'amap.world19_talent_cap'}, {r = 1, g = 0.4, b = 0.4})
-        elseif not player.gui.screen['选择你的天赋'] then
-            tianfu.get_new_tianfu(player, 'mid')
-            this.tianfu_count[player.index] = (this.tianfu_count[player.index] or 0) - 1
-            e.remaining = e.remaining - 1
-            if e.remaining <= 0 then
-                player.print({'amap.world19_talent_grant', e.total}, {r = 0.4, g = 1, b = 0.4})
-                queue[pidx] = nil
-            end
-        end
-    end
-end
-
--- 首次研究含某色科技瓶 → 给「本局还没拿过该瓶天赋」的在线玩家发天赋（按玩家记录，
--- 不再全局按瓶标记）。玩家中途加入 / 离线期间错过 → on_player_joined_game 补发。
-local function world21_grant_science_talent(pack, count)
-    local this = WPT.get()
-    if not this.world21_science_granted then
-        this.world21_science_granted = {}
-    end
-    local pack_tbl = this.world21_science_granted[pack]
-    if pack_tbl == nil then
-        pack_tbl = {}
-        this.world21_science_granted[pack] = pack_tbl
-    end
-    for _, player in pairs(game.connected_players) do
-        if player and player.valid and player.force.name == 'player' then
-            if not pack_tbl[player.name] then
-                pack_tbl[player.name] = true
-                world21_enqueue_talent(player.index, count)
-            end
-        end
-    end
-end
-
-local function on_research_finished(event)
-    local this = WPT.get()
-    if (this and this.world_number or 0) ~= 21 then return end
-
-    local tech = event.research
-    if not tech or not tech.valid then return end
-    if tech.force.index ~= game.forces.player.index then return end
-
-    if SCRIPT_RESEARCH_BLACKLIST[tech.name] then return end
-
-    -- 新机制1：每研发 1 个科技 → 基地扩张 2 格（不播报）
+local science_talents = ScienceTalents.bind(WPT, tianfu, tianfu_table, 21, function()
     world21_expand_base(EXPAND_RESEARCH_TILES, nil)
-
-    local proto = tech.prototype
-    local ingredients = proto and proto.research_unit_ingredients
-    if not ingredients then return end
-
-    for _, ing in ipairs(ingredients) do
-        local pack = ing.name
-        local count = SCIENCE_PACK_TALENTS[pack]
-        if count then
-            world21_grant_science_talent(pack, count)
-        end
-    end
-end
-
--- 补发：本局已研究过的科技瓶，玩家此前（离线 / 中途加入）没拿过的立即入队
-local function world21_grant_missing_science_talents(player)
-    if not player or not player.valid or player.force.name ~= 'player' then return end
-    local this = WPT.get()
-    local granted = this.world21_science_granted
-    if not granted then return end
-    for pack, pack_tbl in pairs(granted) do
-        if not pack_tbl[player.name] then
-            local count = SCIENCE_PACK_TALENTS[pack]
-            if count then
-                pack_tbl[player.name] = true
-                world21_enqueue_talent(player.index, count)
-            end
-        end
-    end
-end
-
-local function world21_remove_excess_talent(player)
-    local main_table = WPT.get()
-    local skills = main_table.skill and main_table.skill[player.name]
-    if not skills then return end
-    local victim = nil
-    for k in pairs(skills) do
-        victim = k
-        break
-    end
-    if not victim then return end
-
-    skills[victim] = nil
-    if main_table.tianfu_enabled and main_table.tianfu_enabled[player.index] then
-        main_table.tianfu_enabled[player.index][victim] = nil
-    end
-    -- 执行索引（事件倒排＋周期在册）经 tianfu_table 契约入口撤销（TFL-1 收口）：
-    -- 与 world_19 同款天赋上限撤卡，撤销后到点时因「不在册」自行终止续链
-    tianfu_table.revoke_execution_indexes(player, victim)
-    player.print({'amap.world19_talent_cap'}, {r = 1, g = 0.4, b = 0.4})
-end
-
-local function world21_enforce_talent_cap()
-    local this = WPT.get()
-    if (this and this.world_number or 0) ~= 21 then return end
-
-    for _, player in pairs(game.connected_players) do
-        if player and player.valid and player.force and player.force.name == 'player' then
-            local n = count_player_talents(player)
-            if n >= TALENT_CAP then
-                this.tianfu_count[player.index] = 9999
-                this.skill_canchoise[player.name] = 0
-                this.tianfu_buy_count[player.index] = 25
-                this.xuanze[player.index] = 0
-                if this.tianfu_enabled and this.tianfu_enabled[player.index] then
-                    this.tianfu_enabled[player.index].djrc = false
-                end
-                local frame = player.gui.screen['选择你的天赋']
-                if frame and frame.valid then
-                    frame.destroy()
-                end
-                if n > TALENT_CAP then
-                    world21_remove_excess_talent(player)
-                end
-            end
-        end
-    end
-end
+end)
 
 -- 首个 [60] tick 执行：读档清理（同世界19）。服务器刚读档时无玩家在线（客户端加入时
 -- 必有玩家），此时清空上一局残留的科技瓶天赋记录（含发放队列）；
@@ -1213,8 +1032,7 @@ local function world21_finish_reset()
     local this = WPT.get()
     if (this and this.world_number or 0) ~= 21 then return end
     if #game.connected_players == 0 then
-        this.world21_science_granted = {}
-        this.world21_talent_queue = {}
+        science_talents.reset(this)
     end
 end
 
@@ -1234,10 +1052,9 @@ local function on_world_start(world_number)
     -- 通关奖励（铸造机概率）已迁入 diff.apply_world_bonuses 统一路径
     --（custom_bonus_map['foundry_chance_bonus']：每个玩家独立判定，所有地图开图生效）
 
-    -- 科技瓶天赋本局状态清零（脚本强制研究的科技已被 SCRIPT_RESEARCH_BLACKLIST 拦截，
+    -- 科技瓶天赋本局状态清零（脚本强制研究的科技已被共用科研规则拦截，
     -- 重置期不会产生误标记，此处直接清空无时序竞争）。
-    this.world21_science_granted = {}
-    this.world21_talent_queue = {}
+    science_talents.reset(this)
     this.world21_session_tick = game.tick
 
     -- 新机制状态复位：主基地 288×288（x∈[-144,143]，y∈[-144,143]）
@@ -1262,7 +1079,7 @@ local function on_player_joined_game(event)
     if (this and this.world_number or 0) ~= 21 then return end
     local player = game.players[event.player_index]
     if player then
-        world21_grant_missing_science_talents(player)
+        science_talents.catch_up(player)
     end
 end
 
@@ -1384,7 +1201,7 @@ World.register(21, {
     events = {
         [defines.events.on_chunk_generated] = on_chunk_generated,
         [defines.events.on_entity_died] = on_entity_died,
-        [defines.events.on_research_finished] = on_research_finished,
+        [defines.events.on_research_finished] = science_talents.research_finished,
         [defines.events.on_player_joined_game] = on_player_joined_game,
     },
 
@@ -1394,8 +1211,8 @@ World.register(21, {
         },
         [60] = {
             world21_finish_reset,
-            world21_enforce_talent_cap,
-            world21_process_talent_queue,
+            science_talents.enforce_cap,
+            science_talents.process_queue,
             world21_enforce_shop_prices,
             world21_fortress_monitor,
             world21_demolisher_monitor,

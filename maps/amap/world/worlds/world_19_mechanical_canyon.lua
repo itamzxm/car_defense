@@ -17,6 +17,7 @@ local diff = require 'maps.amap.diff'
 local world_function = require 'maps.amap.world.world_function'
 local tianfu = require 'maps.amap.tianfu'
 local tianfu_table = require 'maps.amap.tianfu_table'
+local ScienceTalents = require 'maps.amap.world.science_talents'
 local WorldTable = require 'maps.amap.world.world_table'
 
 --==============================================================================
@@ -29,7 +30,6 @@ local ROCK_BAND_HALF_LENGTH = 1472      -- 石头带纵向范围：距中心上�
 local TOWER_INTERVAL = 46               -- 指令塔间隔（格），从中心向左右延伸
 local TOWER_Y = 0                       -- 指令塔固定横向直线（y 完全一致）
 local WAVE_SPAWN_DISTANCE = 128         -- 波虫生成距离：上下 128 格外，可随建筑后移
-local TALENT_CAP = 60                   -- 本图任意玩家天赋上限（到达后无论如何无法获取）
 
 --==============================================================================
 -- 地表资源配置（世界19 专属覆盖，不改共享 world_table.lua）
@@ -59,22 +59,6 @@ WorldTable.reset_table = function()
         sc['world19'] = WORLD19_SURFACE_CONFIG
     end
 end
-
--- 科技瓶 → 天赋数（首次研究含该瓶的科技即发放；90k 金币池 / 不计 20 限购 / 等同顶尖人才）
--- 橙/粉/草/靛/黑瓶为 Factorio 2.1 Space Age 本体科技瓶（冶金/电磁/农业/低温/钷素）
-local SCIENCE_PACK_TALENTS = {
-    ['logistic-science-pack'] = 1,          -- 绿瓶 +1
-    ['military-science-pack'] = 1,          -- 灰瓶 +1
-    ['chemical-science-pack'] = 1,          -- 蓝瓶 +1
-    ['production-science-pack'] = 1,        -- 紫瓶 +1
-    ['utility-science-pack'] = 1,           -- 黄瓶 +1
-    ['space-science-pack'] = 1,             -- 白瓶 +1
-    ['metallurgic-science-pack'] = 2,       -- 橙瓶（冶金）+2
-    ['electromagnetic-science-pack'] = 2,   -- 粉瓶（电磁）+2
-    ['agricultural-science-pack'] = 2,      -- 草瓶（农业）+2
-    ['cryogenic-science-pack'] = 3,         -- 靛瓶（低温）+3
-    ['promethium-science-pack'] = 5,        -- 黑瓶（钷素）+5
-}
 
 -- 石头抽奖（与 world_function.rock_raffle 保持一致）
 local ROCK_RAFFLE = {
@@ -281,16 +265,7 @@ end
 --   · 每个玩家自动获得稀有好运连连（hyll，品质稀有 = q_idx 3）
 --==============================================================================
 
-local function count_player_talents(player)
-    local main_table = WPT.get()
-    local skills = main_table.skill and main_table.skill[player.name]
-    if not skills then return 0 end
-    local n = 0
-    for _ in pairs(skills) do
-        n = n + 1
-    end
-    return n
-end
+local science_talents = ScienceTalents.bind(WPT, tianfu, tianfu_table, 19)
 
 -- 自动授予稀有好运连连（触发天赋，品质稀有 = q_idx 3，幂等）
 local function world19_grant_hyll(player)
@@ -308,176 +283,6 @@ local function world19_grant_hyll(player)
     main_table.tianfu_enabled[player.index].hyll = true
     -- 执行索引（事件倒排＋周期触发链）统一经 tianfu_table 契约入口登记（TFL-1 收口）
     tianfu_table.grant_execution_indexes(player, 'hyll')
-end
-
--- 入队一次科技瓶天赋发放（逐次弹窗，保证每个都走 90k 池且不叠弹窗）
-local function world19_enqueue_talent(player_index, count)
-    local this = WPT.get()
-    if not this.world19_talent_queue then
-        this.world19_talent_queue = {}
-    end
-    local e = this.world19_talent_queue[player_index]
-    if not e then
-        e = {remaining = 0, total = 0}
-        this.world19_talent_queue[player_index] = e
-    end
-    e.remaining = e.remaining + count
-    e.total = e.total + count
-end
-
--- 逐次发放队列：玩家无打开的选择界面时弹一次（90k 池 = get_new_tianfu 'mid'）
-local function world19_process_talent_queue()
-    local this = WPT.get()
-    if (this and this.world_number or 0) ~= 19 then return end
-    local queue = this.world19_talent_queue
-    if not queue then return end
-
-    for pidx, e in pairs(queue) do
-        local player = game.players[pidx]
-        if not player or not player.valid or player.force.name ~= 'player' then
-            queue[pidx] = nil
-        elseif count_player_talents(player) >= TALENT_CAP then
-            queue[pidx] = nil
-            player.print({'amap.world19_talent_cap'}, {r = 1, g = 0.4, b = 0.4})
-        elseif not player.gui.screen['选择你的天赋'] then
-            tianfu.get_new_tianfu(player, 'mid')
-            this.tianfu_count[player.index] = (this.tianfu_count[player.index] or 0) - 1
-            e.remaining = e.remaining - 1
-            if e.remaining <= 0 then
-                -- 整条入队发放完毕：播报一次（总数量）
-                player.print({'amap.world19_talent_grant', e.total}, {r = 0.4, g = 1, b = 0.4})
-                queue[pidx] = nil
-            end
-        end
-    end
-end
-
--- reset_map 期间脚本强制研究的科技（main.lua 开局直接 researched=true 会触发完成事件，
--- 并非玩家真实研究）→ 不触发科技瓶天赋：
---   悬崖炸药 / 高级星岩处理 / 星岩再处理
-local SCRIPT_RESEARCH_BLACKLIST = {
-    ['cliff-explosives'] = true,
-    ['advanced-asteroid-processing'] = true,
-    ['asteroid-reprocessing'] = true,
-}
-
--- 首次研究含某色科技瓶 → 给「本局还没拿过该瓶天赋」的在线玩家发天赋（按玩家记录，
--- 不再全局按瓶标记）。玩家中途加入 / 离线期间错过 → on_player_joined_game 补发。
-local function world19_grant_science_talent(pack, count)
-    local this = WPT.get()
-    if not this.world19_science_granted then
-        this.world19_science_granted = {}
-    end
-    local pack_tbl = this.world19_science_granted[pack]
-    if pack_tbl == nil then
-        pack_tbl = {}
-        this.world19_science_granted[pack] = pack_tbl
-    end
-    for _, player in pairs(game.connected_players) do
-        if player and player.valid and player.force.name == 'player' then
-            if not pack_tbl[player.name] then
-                pack_tbl[player.name] = true
-                world19_enqueue_talent(player.index, count)
-            end
-        end
-    end
-end
-
--- 首次研究含各色科技瓶 → 发天赋（每玩家每瓶每局只发一次）。
--- 脚本强制研究的科技（悬崖炸药/小行星处理等）在此拦截，不会误触发。
-local function on_research_finished(event)
-    local this = WPT.get()
-    if (this and this.world_number or 0) ~= 19 then return end
-
-    local tech = event.research
-    if not tech or not tech.valid then return end
-    if tech.force.index ~= game.forces.player.index then return end
-
-    if SCRIPT_RESEARCH_BLACKLIST[tech.name] then return end
-
-    local proto = tech.prototype
-    -- 2.1.x 科技配方入口：LuaTechnologyPrototype.research_unit_ingredients
-    -- （原型上无 ingredients/unit 字段，误用会在事件里抛错）
-    local ingredients = proto and proto.research_unit_ingredients
-    if not ingredients then return end
-
-    for _, ing in ipairs(ingredients) do
-        local pack = ing.name
-        local count = SCIENCE_PACK_TALENTS[pack]
-        if count then
-            world19_grant_science_talent(pack, count)
-        end
-    end
-end
-
--- 补发：本局已研究过的科技瓶，玩家此前（离线 / 中途加入）没拿过的立即入队
-local function world19_grant_missing_science_talents(player)
-    if not player or not player.valid or player.force.name ~= 'player' then return end
-    local this = WPT.get()
-    local granted = this.world19_science_granted
-    if not granted then return end
-    for pack, pack_tbl in pairs(granted) do
-        if not pack_tbl[player.name] then
-            local count = SCIENCE_PACK_TALENTS[pack]
-            if count then
-                pack_tbl[player.name] = true
-                world19_enqueue_talent(player.index, count)
-            end
-        end
-    end
-end
-
--- 天赋 ≤60 强制：封锁所有获取途径（等级/购买/顶尖人才/命令/科技瓶）
-local function world19_remove_excess_talent(player)
-    local main_table = WPT.get()
-    local skills = main_table.skill and main_table.skill[player.name]
-    if not skills then return end
-    local victim = nil
-    for k in pairs(skills) do
-        victim = k
-        break
-    end
-    if not victim then return end
-
-    skills[victim] = nil
-    if main_table.tianfu_enabled and main_table.tianfu_enabled[player.index] then
-        main_table.tianfu_enabled[player.index][victim] = nil
-    end
-    -- 执行索引（事件倒排＋周期在册）经 tianfu_table 契约入口撤销（TFL-1 收口，与本文件
-    -- world19_grant_hyll 的登记成对）：撤销后到点时因「不在册」自行终止续链
-    tianfu_table.revoke_execution_indexes(player, victim)
-    player.print({'amap.world19_talent_cap'}, {r = 1, g = 0.4, b = 0.4})
-end
-
-local function world19_enforce_talent_cap()
-    local this = WPT.get()
-    if (this and this.world_number or 0) ~= 19 then return end
-
-    for _, player in pairs(game.connected_players) do
-        if player and player.valid and player.force and player.force.name == 'player' then
-            local n = count_player_talents(player)
-            if n >= TALENT_CAP then
-                -- tianfu_count 顶高：等级发放判定 floor(level/80) >= count 永假；
-                -- 顶尖人才每次 -1~3，24 次累计最多 -72，9999 足够。
-                this.tianfu_count[player.index] = 9999
-                this.skill_canchoise[player.name] = 0
-                -- 购买判定 tianfu_buy_count >= 25 拦截（岩石市场 / 岛屿市场共用）
-                this.tianfu_buy_count[player.index] = 25
-                this.xuanze[player.index] = 0
-                -- 顶尖人才（时间天赋）停触发，防刷屏与防越限
-                if this.tianfu_enabled and this.tianfu_enabled[player.index] then
-                    this.tianfu_enabled[player.index].djrc = false
-                end
-                local frame = player.gui.screen['选择你的天赋']
-                if frame and frame.valid then
-                    frame.destroy()
-                end
-                if n > TALENT_CAP then
-                    world19_remove_excess_talent(player)
-                end
-            end
-        end
-    end
 end
 
 --==============================================================================
@@ -511,8 +316,7 @@ local function world19_finish_reset()
     local this = WPT.get()
     if (this and this.world_number or 0) ~= 19 then return end
     if #game.connected_players == 0 then
-        this.world19_science_granted = {}
-        this.world19_talent_queue = {}
+        science_talents.reset(this)
     end
 end
 
@@ -557,10 +361,9 @@ local function on_world_start(world_number)
         world19_grant_hyll(player)
     end
 
-    -- 科技瓶天赋本局状态清零（脚本强制研究的科技已被 SCRIPT_RESEARCH_BLACKLIST 拦截，
+    -- 科技瓶天赋本局状态清零（脚本强制研究的科技已被共用科研规则拦截，
     -- 重置期不会产生误标记，此处直接清空无时序竞争）。
-    this.world19_science_granted = {}
-    this.world19_talent_queue = {}
+    science_talents.reset(this)
     this.world19_session_tick = game.tick
 
     -- 补齐初始区块内的指令塔：soft_reset 在 active_surface_index 赋值前生成
@@ -597,7 +400,7 @@ local function on_player_joined_game(event)
     local player = game.players[event.player_index]
     if player then
         world19_grant_hyll(player)
-        world19_grant_missing_science_talents(player)
+        science_talents.catch_up(player)
     end
 end
 
@@ -711,7 +514,7 @@ World.register(19, {
     --==========================================================================
     events = {
         [defines.events.on_chunk_generated] = on_chunk_generated,
-        [defines.events.on_research_finished] = on_research_finished,
+        [defines.events.on_research_finished] = science_talents.research_finished,
         [defines.events.on_player_joined_game] = on_player_joined_game,
     },
 
@@ -722,8 +525,8 @@ World.register(19, {
         [60] = {
             world19_finish_reset,        -- 开局首个 tick 清空重置期脚本研究的科技瓶天赋
             world19_unresearch_advanced_asteroid, -- 撤销开局自动研发的高级星岩处理
-            world19_enforce_talent_cap,  -- 天赋 ≤60 封锁
-            world19_process_talent_queue,-- 科技瓶天赋逐次发放
+            science_talents.enforce_cap,  -- 天赋 ≤60 封锁
+            science_talents.process_queue, -- 科技瓶天赋逐次发放
             world19_apply_wave_interval, -- 2000 波后波次间隔 +2%/100波（≤+30%）
         },
     },
