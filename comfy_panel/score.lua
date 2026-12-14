@@ -1,3 +1,4 @@
+local KillCredit = require 'utils.kill_credit'
 local Ui = require 'utils.gui_theme'
 --scoreboard by mewmew
 -- Scoreboard tab：玩家记分板（击杀/死亡/建造/挖掘四维计数＋表头点击排序）。
@@ -358,56 +359,6 @@ local entity_score_values = {
     ['flamethrower-turret'] = 300
 }
 
--- 加害者→受奖玩家提取：列车聚合全部乘客，载具取司机/乘客
-local function train_type_cause(event)
-    local players = {}
-    if event.cause.train.passengers then
-        for _, player in pairs(event.cause.train.passengers) do
-            players[#players + 1] = player
-        end
-    end
-    return players
-end
-
--- 死亡归属表：按 event.cause.type 找受奖玩家；同阵营/无 cause 不计分
-local kill_causes = {
-    ['character'] = function(event)
-        if not event.cause.player then
-            return
-        end
-        return {event.cause.player}
-    end,
-    ['combat-robot'] = function(event)
-        if not event.cause.last_user then
-            return
-        end
-        if not game.players[event.cause.last_user.index] then
-            return
-        end
-        return {game.players[event.cause.last_user.index]}
-    end,
-    ['car'] = function(event)
-        local players = {}
-        local driver = event.cause.get_driver()
-        if driver then
-            if driver.player then
-                players[#players + 1] = driver.player
-            end
-        end
-        local passenger = event.cause.get_passenger()
-        if passenger then
-            if passenger.player then
-                players[#players + 1] = passenger.player
-            end
-        end
-        return players
-    end,
-    ['locomotive'] = train_type_cause,
-    ['cargo-wagon'] = train_type_cause,
-    ['artillery-wagon'] = train_type_cause,
-    ['fluid-wagon'] = train_type_cause
-}
-
 local function on_entity_died(event)
     if not event.entity.valid then
         return
@@ -424,10 +375,8 @@ local function on_entity_died(event)
     if not entity_score_values[event.entity.name] then
         return
     end
-    if not kill_causes[event.cause.type] then
-        return
-    end
-    local players_to_reward = kill_causes[event.cause.type](event)
+    local cause = event.cause
+    local players_to_reward = KillCredit.resolve(cause, cause.type, false)
     if not players_to_reward then
         return
     end

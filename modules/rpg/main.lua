@@ -1,10 +1,11 @@
+local KillCredit = require 'utils.kill_credit'
 -- RPG 主循环：全场景 RPG 事件接线（击杀经验/挖矿/制作/修复/施法/复活/移动回蓝血）＋10 tick 心跳调度。
 -- 加载位置：maps/amap/main.lua require（经 rpg/core.lua 拿全量 API）；RPG 系唯一的批量事件注册点。
 -- 机制：
 --   * tick（on_nth_tick(10)，文件尾）三段分频：10 tick 节拍与 18001 同时整除时分红；每 30 tick 回血回蓝；
 --     每 60 tick add_bullet（爆裂弹头节流）＋Casting.auto_cast（周期技能触发链）。
 --   * on_entity_died 按 rpg_xp_yield 表发经验；副本 surface 短路（Instance.is_dungeon_surface）防副本刷经验；
---     get_cause_player 表把载具/火车/战斗机器人击杀归因到玩家。
+--     KillCredit 共用模块把载具/火车/战斗机器人击杀归因到玩家。
 --   * 胶囊与自动施法由 casting.lua 执行，恢复由 player_state.lua 执行。
 -- 危险面：
 --   * Token.register 发（kill_forces，:105 附近，加载期）：token 序敏感，删/移＝其后 func_token 全体移位。
@@ -43,52 +44,6 @@ local floor = math.floor
 local sqrt = math.sqrt
 
 
-local function train_type_cause(cause)
-  local players = {}
-  if cause.train.passengers then
-    for _, player in pairs(cause.train.passengers) do
-      players[#players + 1] = player
-    end
-  end
-  return players
-end
-
-local function vehicle_players(cause)
-  local players = {}
-  local driver = cause.get_driver()
-  if driver and driver.player then
-    players[#players + 1] = driver.player
-  end
-  local passenger = cause.get_passenger()
-  if passenger and passenger.player then
-    players[#players + 1] = passenger.player
-  end
-  return players
-end
-
-local get_cause_player = {
-  ['character'] = function(cause)
-    if not cause.player then
-      return
-    end
-    return {cause.player}
-  end,
-  ['combat-robot'] = function(cause)
-    if not cause.last_user then
-      return
-    end
-    if not game.players[cause.last_user.index] then
-      return
-    end
-    return {game.players[cause.last_user.index]}
-  end,
-  ['car'] = vehicle_players,
-  ['spider-vehicle'] = vehicle_players,
-  ['locomotive'] = train_type_cause,
-  ['cargo-wagon'] = train_type_cause,
-  ['artillery-wagon'] = train_type_cause,
-  ['fluid-wagon'] = train_type_cause
-}
 local kill_forces =
 Token.register(
 function(data)
@@ -179,9 +134,7 @@ local function on_entity_died(event)
   end
 
   if cause.force.index == entity.force.index then return end
-  local resolve_players = get_cause_player[kind]
-  if not resolve_players then return end
-  local players = resolve_players(cause)
+  local players = KillCredit.resolve(cause, kind, true)
   if not players or not players[1] then return end
 
   if die_cause[kind] then

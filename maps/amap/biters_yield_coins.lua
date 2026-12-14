@@ -1,3 +1,4 @@
+local KillCredit = require 'utils.kill_credit'
 local Event = require 'utils.event'
 local insert = table.insert
 local floor = math.floor
@@ -122,24 +123,11 @@ return
         reward_has_been_given = true
       end
       if cause.type == 'car' then
-        local player = cause.get_driver()
-        local passenger = cause.get_passenger()
-        if player then
-          insert(players_to_reward, player.player)
-        end
-        if passenger then
-          insert(players_to_reward, passenger.player)
-        end
+        KillCredit.append_vehicle(cause, players_to_reward, true)
         reward_has_been_given = true
       end
-      if cause.type == 'locomotive' then
-        local train_passengers = cause.train.passengers
-        if train_passengers then
-          for _, passenger in pairs(train_passengers) do
-            insert(players_to_reward, passenger)
-          end
-          reward_has_been_given = true
-        end
+      if cause.type == 'locomotive' and KillCredit.append_train(cause, players_to_reward) then
+        reward_has_been_given = true
       end
       for _, player in pairs(players_to_reward) do
         insert_coin_to_player(player, coin_count)
