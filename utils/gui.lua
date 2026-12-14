@@ -26,6 +26,9 @@ local Gui = {}
 local data = {}
 local element_map = {}
 local settings = {}
+local track_elements = _DEBUG
+-- Only memoize rows in which no value can participate in the original cleanup.
+local scalar_only = {}
 -- 折叠状态（内存态）：fold_state[player_index] = {collapsed = bool, saved_visible = {element_name = bool}}
 -- 注意：不放进 Global.register（避免改变 gui token 的字段签名导致旧存档错配），
 -- 玩家重连后折叠状态重置为展开态，可接受
@@ -38,6 +41,7 @@ Gui.token =
         data = tbl.data
         element_map = tbl.element_map
         settings = tbl.settings
+        scalar_only = {}
     end
 )
 
@@ -93,24 +97,24 @@ local STYLE_TOP_BUTTON = {
 function Gui.set_data(element, value)
     local player_index = element.player_index
     local values = data[player_index]
+    if not values and value == nil then return end
 
-    if value == nil then
-        if not values then
-            return
-        end
+    if not values then
+        values = {}
+        data[player_index] = values
+        if not track_elements then scalar_only[player_index] = values end
+    end
+    local index = element.index
+    values[index] = value
 
-        values[element.index] = nil
-
-        if next(values) == nil then
-            data[player_index] = nil
-        end
-    else
-        if not values then
-            values = {}
-            data[player_index] = values
-        end
-
-        values[element.index] = value
+    if track_elements then
+        element_map[index] = value ~= nil and element or nil
+    elseif type(value) == 'table' then
+        scalar_only[player_index] = nil
+    end
+    if value == nil and next(values) == nil then
+        data[player_index] = nil
+        scalar_only[player_index] = nil
     end
 end
 local set_data = Gui.set_data
@@ -185,9 +189,11 @@ local function clear_invalid_data()
     for _, player in pairs(game.players) do
         local player_index = player.index
         local values = data[player_index]
-        if values then
-            for k, element in next, values do
+        if values and (track_elements or scalar_only[player_index] ~= values) then
+            local has_tables = false
+            for _, element in next, values do
                 if type(element) == 'table' then
+                    has_tables = true
                     for key, obj in next, element do
                         if type(obj) == 'table' and obj.valid ~= nil then
                             if not obj.valid then
@@ -195,11 +201,9 @@ local function clear_invalid_data()
                             end
                         end
                     end
-                    if type(element) == 'userdata' and not element.valid then
-                        values[k] = nil
-                    end
                 end
             end
+            if not has_tables and not track_elements then scalar_only[player_index] = values end
         end
     end
 end
@@ -512,35 +516,6 @@ if _DEBUG then
 
         return token
     end
-
-    function Gui.set_data(element, value)
-        local player_index = element.player_index
-        local values = data[player_index]
-
-        if value == nil then
-            if not values then
-                return
-            end
-
-            local index = element.index
-            values[index] = nil
-            element_map[index] = nil
-
-            if next(values) == nil then
-                data[player_index] = nil
-            end
-        else
-            if not values then
-                values = {}
-                data[player_index] = values
-            end
-
-            local index = element.index
-            values[index] = value
-            element_map[index] = element
-        end
-    end
-    set_data = Gui.set_data
 
     function Gui.data()
         return data
