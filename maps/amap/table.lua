@@ -244,6 +244,7 @@ this.bio_labs = {}
    this.dungeons = {}
    -- 神奇木箱系统数据
   this.magic_wood_chests = nil           -- 木箱子数据
+  this.mw_production_due = nil
   this.magic_wood_renders = nil          -- 等级标签渲染对象
   -- 史诗木箱系统数据（地形随机生成 + 200波后定时投递，同时存在上限5个）
   this.epic_chests = nil                 -- 数组形式：epic_chests[1..5] = entity（参考 magic_wood_chests 注册模式）

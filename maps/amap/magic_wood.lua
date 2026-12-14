@@ -39,6 +39,7 @@ local BTN_CLOSE       = "mw_btn_close"
 
 -- 生产力（total_value）上限：达到后不可继续升级
 local MAX_TOTAL_VALUE = 10000
+local PRODUCTION_INTERVAL = 3600
 
 ----------------------------------------------------------------
 -- 支持的物品列表
@@ -424,6 +425,9 @@ Event.add(defines.events.on_gui_click, function(event)
         end
         chest_data.selected_item = item_name
         chest_data.last_production_tick = game.tick
+        local due = chest_data.last_production_tick + PRODUCTION_INTERVAL
+        local previous = this.mw_production_due
+        if previous == false or (previous and previous > due) then this.mw_production_due = due end
         Public.update_level_label(chest_data)
 
         local proto = prototypes.item[item_name]
@@ -484,20 +488,29 @@ function Public.process_production()
     if not this.magic_wood_chests then return end
     local tick = game.tick
 
-    for _, data in pairs(this.magic_wood_chests) do
-        if data.entity and data.entity.valid and data.selected_item then
-            if tick - data.last_production_tick >= 3600 then
-                local item_val = Public.calculate_item_value(data.selected_item)
-                if item_val > 0 then
-                    local count = math.floor(data.total_value / item_val)
-                    if count > 0 then
-                        local inv = data.entity.get_inventory(defines.inventory.chest)
-                        if inv then inv.insert {name = data.selected_item, count = count} end
+    local due = this.mw_production_due
+    if due ~= false and (not due or tick >= due) then
+        -- Keep the original chest order when a payment might be due: recipe caches are order-sensitive.
+        local earliest
+        for _, data in pairs(this.magic_wood_chests) do
+            if data.entity and data.entity.valid and data.selected_item then
+                local next_tick = data.last_production_tick + PRODUCTION_INTERVAL
+                if tick >= next_tick then
+                    local item_val = Public.calculate_item_value(data.selected_item)
+                    if item_val > 0 then
+                        local count = math.floor(data.total_value / item_val)
+                        if count > 0 then
+                            local inv = data.entity.get_inventory(defines.inventory.chest)
+                            if inv then inv.insert {name = data.selected_item, count = count} end
+                        end
                     end
+                    data.last_production_tick = tick
+                    next_tick = tick + PRODUCTION_INTERVAL
                 end
-                data.last_production_tick = tick
+                if not earliest or next_tick < earliest then earliest = next_tick end
             end
         end
+        this.mw_production_due = earliest or false
     end
 
     -- 金币产出
