@@ -156,6 +156,8 @@ local name = List[id].recipe_override or List[id].name
   return key
 end
 
+local ghost_types = {'entity-ghost', 'tile-ghost'}
+
 function Public.check_activity()
   local production = Chrono_table.get_production_table()
   local this = WPT.get()
@@ -197,14 +199,17 @@ function Public.check_activity()
       if not factory then goto continue_member_check end
       local entity = factory.entity
       if not entity or not entity.valid then goto continue_member_check end
-      local surface = entity.surface
-      local count_ghost = surface.count_entities_filtered{type="entity-ghost", position = entity.position, radius = 5, force = "player"}
-      local count_all = surface.count_entities_filtered{position = entity.position, radius = 5, force = "player"}
-      local count_tile_ghost = surface.count_entities_filtered{type="tile-ghost", position = entity.position, radius = 5, force = "player"}
-      local count = count_all - count_ghost - count_tile_ghost
-      if count > 10 then
-        triggered = true
-        break
+      local surface, position = entity.surface, entity.position
+      local total = surface.count_entities_filtered{position = position, radius = 5, force = "player"}
+      -- Ghosts are a subset of the total, so a sparse circle cannot activate a factory.
+      if total > 10 then
+        local ghosts = surface.count_entities_filtered{
+          type = ghost_types, position = position, radius = 5, force = "player"
+        }
+        if total - ghosts > 10 then
+          triggered = true
+          break
+        end
       end
       ::continue_member_check::
     end
