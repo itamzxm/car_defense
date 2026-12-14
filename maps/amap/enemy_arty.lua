@@ -414,6 +414,75 @@ local function fast_remove(tbl, index)
     tbl[count] = nil
 end
 
+-- Keep dense target arrays in their original order; the order weights later random draws.
+local function prune_targets(targets)
+    local count = #targets
+    local first_invalid
+    for i = count, 1, -1 do
+        local target = targets[i]
+        if not target then
+            -- Historical sparse arrays keep the original length/removal semantics.
+            for j = count, 1, -1 do
+                local entry = targets[j]
+                if not entry or not entry.valid then table.remove(targets, j) end
+            end
+            return
+        end
+        if not target.valid then first_invalid = i end
+    end
+    if not first_invalid then return end
+
+    local write = first_invalid
+    for read = first_invalid + 1, count do
+        local target = targets[read]
+        if target.valid then
+            targets[write] = target
+            write = write + 1
+        end
+    end
+    for i = write, count do targets[i] = nil end
+end
+
+-- Search by each original name to retain Factorio's selection order.
+-- The transient index never replaces the stored array or its intentional duplicates.
+local function collect_artillery_targets(surface, position, lookup)
+    local targets = arty_count.can_attack_table
+    for _, name in pairs(artillery_target_entities) do
+        for _, target in pairs(surface.find_entities_filtered({
+            name = name, position = position, radius = arty_count.radius, force = game.forces.player
+        })) do
+            if target and target.valid then
+                if not lookup then
+                    lookup = {}
+                    for _, existing in pairs(targets) do
+                        if existing and existing.valid then
+                            local number = existing.unit_number
+                            if number then lookup[number] = existing end
+                        end
+                    end
+                end
+                local number = target.unit_number
+                local known = number and lookup[number]
+                local exists = known == target
+                if not number or (known and not exists) then
+                    -- No unit number, or a numeric key collision: retain native equality.
+                    for _, existing in pairs(targets) do
+                        if existing == target then
+                            exists = true
+                            break
+                        end
+                    end
+                end
+                if not exists then
+                    targets[#targets + 1] = target
+                    if number and not known then lookup[number] = target end
+                end
+            end
+        end
+    end
+    return lookup
+end
+
 local function gun_bullet()
     for index = 1, #arty_count.gun do
         local turret = arty_count.gun[index]
@@ -854,48 +923,14 @@ function Public.finish_baolei_construction(baolei_id)
             this.baolei_count = this.baolei_count + 1
         end
         
-        -- 先清理arty_count.attack_table中无效的物体
-        for i = #arty_count.attack_table, 1, -1 do
-            local e = arty_count.attack_table[i]
-            if not e or not e.valid then
-                table.remove(arty_count.attack_table, i)
-            end
-        end
-
-        -- 检测重炮目标
-        local function check_artillery_targets()
+        prune_targets(arty_count.attack_table)
+        if #arty_count.all > 0 then
+            local lookup
             for _, artillery in pairs(arty_count.all) do
                 if artillery and artillery.valid then
-                    local artillery_pos = artillery.position
-                    for _, entity_name in pairs(artillery_target_entities) do
-                        for _, target_entity in pairs(construction.surface.find_entities_filtered({
-                            name = entity_name,
-                            position = artillery_pos,
-                            radius = arty_count.radius,
-                            force = game.forces.player
-                        })) do
-                            if target_entity and target_entity.valid then
-                                -- 如果不在攻击表中，则添加
-                                local already_exists = false
-                                    for _, existing in pairs(arty_count.can_attack_table) do
-                                        if existing == target_entity then
-                                            already_exists = true
-                                            break
-                                        end
-                                    end
-                                    if not already_exists then
-                                        arty_count.can_attack_table[#arty_count.can_attack_table + 1] = target_entity
-                                    end
-                            end
-                        end
-                    end
+                    lookup = collect_artillery_targets(construction.surface, artillery.position, lookup)
                 end
             end
-        end
-        
-        -- 如果有重炮，则检测目标
-        if #arty_count.all > 0 then
-            check_artillery_targets()
         end
 
         -- 添加地雷
@@ -1405,14 +1440,8 @@ local function do_artillery_turrets_targets()
         return
     end
     
-    -- 清理can_attack_table中的无效实体
-    for i = #arty_count.can_attack_table, 1, -1 do
-        local e = arty_count.can_attack_table[i]
-        if not e or not e.valid then
-            table.remove(arty_count.can_attack_table, i)
-        end
-    end
-    
+    prune_targets(arty_count.can_attack_table)
+
     if not arty_count.can_attack_table then
         arty_count.can_attack_table = {}
     end
@@ -1880,29 +1909,7 @@ local function on_robot_built_entity(event)
             arty_count.all[#arty_count.all + 1] = e
             arty_count.fire[#arty_count.fire + 1] = 0
             arty_count.count = arty_count.count + 1
-            -- 立即搜索攻击范围内的目标
-            local artillery_pos = e.position
-            for _, entity_name in pairs(artillery_target_entities) do
-                for _, target_entity in pairs(e.surface.find_entities_filtered({
-                    name = entity_name,
-                    position = artillery_pos,
-                    radius = arty_count.radius,
-                    force = game.forces.player
-                })) do
-                    if target_entity and target_entity.valid then
-                        local already_exists = false
-                        for _, existing in pairs(arty_count.can_attack_table) do
-                            if existing == target_entity then
-                                already_exists = true
-                                break
-                            end
-                        end
-                        if not already_exists then
-                            arty_count.can_attack_table[#arty_count.can_attack_table + 1] = target_entity
-                        end
-                    end
-                end
-            end
+            collect_artillery_targets(e.surface, e.position)
         end
 
         if e.name ~= "land-mine" then

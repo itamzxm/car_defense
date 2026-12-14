@@ -143,19 +143,14 @@ function Missions.send_allies(kill_forces)
     local group = surface.create_unit_group({position = position, force = 'player'})
 
     -- 只计这次抽到的前五只五足虫，找不到落点也占名额。
-    local selected = {}
+    local units = {}
     local pentapods = 0
     for _, info in ipairs(roster) do
         local pentapod = string.find(info.unit_name, 'pentapod', 1, true)
         if pentapod then pentapods = pentapods + 1 end
         if not pentapod or pentapods <= 5 then
-            selected[#selected + 1] = info
+            add_ally(surface, position, group, units, info, has_quality)
         end
-    end
-
-    local units = {}
-    for _, info in ipairs(selected) do
-        add_ally(surface, position, group, units, info, has_quality)
     end
 
     if not group.valid then return end
