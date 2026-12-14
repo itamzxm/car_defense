@@ -127,16 +127,7 @@ local function terrain_generator(surface, position, seed, get_tile, set_tiles, e
             else
                 if w <= -150 then
                     Helpers.ywjz(surface, position, 5000, maxs * 2)
-                    if math.random(1, 90) == 1 then
-                        local spawner_name = Helpers.spawner[math.random(1, 2)]
-                        if Helpers.rand_worm(surface, position) then
-                            surface.create_entity({
-                                name = spawner_name,
-                                position = position,
-                                force = game.forces.enemy,
-                            })
-                        end
-                    end
+                    Helpers.roll_nest(surface, position, 90)
                 end
             end
         end

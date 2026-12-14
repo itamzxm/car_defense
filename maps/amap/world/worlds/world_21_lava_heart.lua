@@ -443,16 +443,7 @@ local function terrain_generator(surface, position, seed, get_tile, set_tiles, e
     elseif math.abs(px) <= DARK_HALF and py < CHANNEL_TOP then
         -- 虫巢通道（208 宽，无限向上）：地球草地地形；虫子/虫巢/沙虫与世界11失落之城完全一致
         set_tiles({{name = pick_grass_tile(), position = position}})
-        if math.random(1, 90) == 1 then
-            local spawner_name = Helpers.spawner[math.random(1, 2)]
-            if Helpers.rand_worm(surface, position) then
-                surface.create_entity({
-                    name = spawner_name,
-                    position = position,
-                    force = game.forces.enemy,
-                })
-            end
-        end
+        Helpers.roll_nest(surface, position, 90)
     else
         -- 岩浆区：全部岩浆（含虫巢通道两侧——不生成方块矿/市场块，见 on_chunk_generated 排除）
         set_tiles({{name = 'lava', position = position}})

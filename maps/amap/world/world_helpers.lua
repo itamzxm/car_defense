@@ -434,6 +434,61 @@ function Public.clone_area(surface_name, position, area, clear_destination_entit
   end
 end
 
+-- Keep the same two draws, then perform the original optional placement check before worm setup.
+function Public.roll_nest(surface, position, odds, check_placement)
+    if math.random(1, odds) ~= 1 then return end
+    local name = Public.spawner[math.random(1, 2)]
+    if check_placement and not surface.can_place_entity({name = name, position = position, force = game.forces.enemy}) then
+        return
+    end
+    if Public.rand_worm(surface, position) then
+        surface.create_entity({name = name, position = position, force = game.forces.enemy})
+    end
+end
+
+-- Worlds 7 and 13 share the same planet selection. Only their southern safe margin differs.
+function Public.generate_planet_belt(surface, position, seed, get_tile, q, w, x, y, area, safe_margin)
+    if w >= -50 then return end
+    local distance = math.abs(w)
+    local remainder = distance % 992
+    if remainder >= 32 and remainder <= 64 then return true end
+
+    local nearest_base = math.floor((w + 496) / 992) * 992
+    local base_y, end_y = nearest_base - safe_margin, nearest_base + 150
+    if q >= -100 and q <= 100 and w >= base_y and w <= end_y then return end
+
+    local band = math.floor(distance / 992) % 5
+    local wave = WD.get('wave_number')
+    local configs = Public.world_7_terrain_config
+    local config = configs[band]
+    if config then
+        if config.min_wave and wave < config.min_wave then
+            config = nil
+            local next_band = (band + 1) % 5
+            while next_band ~= band do
+                local candidate = configs[next_band]
+                if candidate and (not candidate.min_wave or wave >= candidate.min_wave) then
+                    config = candidate
+                    break
+                end
+                next_band = (next_band + 1) % 5
+            end
+        end
+        if config and config.generators then
+            for _, generator in ipairs(config.generators) do
+                generator(surface, position, seed, get_tile)
+            end
+        end
+        if config.clone_area_name and x == 0 and y == 0 and not (w + 31 >= base_y and w <= end_y) then
+            Public.clone_area(config.clone_area_name, position, area, false)
+        end
+        if config.rock_generator and math.random(1, 3) == 1 then
+            config.rock_generator(surface, position, seed, get_tile)
+        end
+    end
+    Public.roll_nest(surface, position, wave >= 700 and 440 or 220)
+end
+
 function Public.create_planet_surface(planet_name, active_surface_index, ziyuan, world_type)
   if game.planets[planet_name] and not game.surfaces[planet_name] then
     local map_gen_settings = table.deepcopy(game.planets[planet_name].prototype.map_gen_settings)

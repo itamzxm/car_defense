@@ -30,18 +30,7 @@ local function terrain_generator(surface, position, seed, get_tile, set_tiles, e
         end
 
         if w <= -180 then
-            if math.random(1, 60) == 1 then
-                local spawner_name = Helpers.spawner[math.random(1, 2)]
-                if surface.can_place_entity({name = spawner_name, position = position, force = game.forces.enemy}) then
-                    if Helpers.rand_worm(surface, position) then
-                        surface.create_entity({
-                            name = spawner_name,
-                            position = position,
-                            force = game.forces.enemy,
-                        })
-                    end
-                end
-            end
+            Helpers.roll_nest(surface, position, 60, true)
         end
     end
 end

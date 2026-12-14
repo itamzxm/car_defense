@@ -25,64 +25,8 @@ local function terrain_generator(surface, position, seed, get_tile, set_tiles, e
     area.left_top = {x = -100, y = area.left_top.y}
     area.right_bottom = {x = 100, y = area.right_bottom.y}
     if maxs >= 64 then
-        if w < -50 then
-            local mod_w = math.abs(w) % 992
-            if mod_w >= 32 and mod_w <= 64 then
-                return
-            end
-            local nearest_base = math.floor((w + 496) / 992) * 992
-            local base_y = nearest_base - 30
-            local end_y = nearest_base + 150
-
-            if not (q >= -100 and q <= 100 and w >= base_y and w <= end_y) then
-                local y_range = math.floor((math.abs(w)) / 992) % 5
-                local wave_number = WD.get('wave_number')
-                local config = Helpers.world_7_terrain_config[y_range]
-
-                if config then
-                    if config.min_wave and wave_number < config.min_wave then
-                        config = nil
-                        local check_range = (y_range + 1) % 5
-                        while check_range ~= y_range do
-                            local check_config = Helpers.world_7_terrain_config[check_range]
-                            if check_config and (not check_config.min_wave or wave_number >= check_config.min_wave) then
-                                config = check_config
-                                break
-                            end
-                            check_range = (check_range + 1) % 5
-                        end
-                    end
-
-                    if config and config.generators then
-                        for _, gen in ipairs(config.generators) do
-                            gen(surface, position, seed, get_tile)
-                        end
-                    end
-
-                    if config.clone_area_name and x == 0 and y == 0 then
-                        local chunk_w_end = w + 31
-                        if not (chunk_w_end >= base_y and w <= end_y) then
-                            Helpers.clone_area(config.clone_area_name, position, area, false)
-                        end
-                    end
-
-                    if config.rock_generator and math.random(1, 3) == 1 then
-                        config.rock_generator(surface, position, seed, get_tile)
-                    end
-                end
-
-                local spawn_chance_13 = (wave_number >= 700) and 440 or 220
-                if math.random(1, spawn_chance_13) == 1 then
-                    local spawner_name = Helpers.spawner[math.random(1, 2)]
-                    if Helpers.rand_worm(surface, position) then
-                        surface.create_entity({
-                            name = spawner_name,
-                            position = position,
-                            force = game.forces.enemy,
-                        })
-                    end
-                end
-            end
+        if Helpers.generate_planet_belt(surface, position, seed, get_tile, q, w, x, y, area, 30) then
+            return
         end
 
         -- 世界13：每992米生成3个堡垒；堡垒全部死亡后由轮询函数生成车厢+火箭发射井

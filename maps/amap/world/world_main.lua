@@ -160,27 +160,19 @@ end
 
   if map.world ~= 3 then
     local generator = world_def and world_def.terrain_generator
-    for x = 0, 31, 1 do
-      for y = 0, 31, 1 do
-        position = {x = left_top_x + x, y = left_top_y + y}
-        local q =position.x
-        local w =position.y
-        local maxs =math.abs(q+w)+math.abs(q-w)
-
+    if not generator then return end
+    for x = 0, 31 do
+      local q = left_top_x + x
+      for y = 0, 31 do
+        local w = left_top_y + y
+        local maxs = math.abs(q + w) + math.abs(q - w)
         if maxs >= 64 then
-          if map.world == 7 and math.abs(q) >= 130 then
-            return
-          end
-          if map.world == 13 and math.abs(q) >= 130 then
-            return
-          end
-
-          if generator then
-            generator(surface, position, seed, get_tile, set_tiles, event, maxs, q, w, x, y,area)
-          end
+          if (map.world == 7 or map.world == 13) and math.abs(q) >= 130 then return end
+          generator(surface, {x = q, y = w}, seed, get_tile, set_tiles, event, maxs, q, w, x, y, area)
         end
       end
-    end  end
+    end
+  end
 
   -- 史诗木箱生成已合并到 ywjz 权重体系（weight_epic_box = weight_box）
   -- 由 on_chunk_generated 调用 ywjz 时按权重随机生成，不再单独判断概率
