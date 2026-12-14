@@ -88,6 +88,42 @@ function Public.get()
     return this
 end
 
+-- The active roster is authoritative. nil means its maximum must be rebuilt;
+-- false represents an empty roster. Old saves can rebuild without a migration.
+function Public.force_protected(tick)
+    local latest = this.shencizhishou_latest
+    if latest == nil then
+        latest = false
+        for _, record in pairs(this.shencizhishou_active or {}) do
+            local deadline = record and record.end_tick
+            if deadline and (not latest or deadline > latest) then latest = deadline end
+        end
+        this.shencizhishou_latest = latest
+    end
+    return latest and tick < latest
+end
+
+function Public.set_force_protection(index, record)
+    local active = this.shencizhishou_active
+    if not active then
+        if not record then return false end
+        active = {}
+        this.shencizhishou_active = active
+    end
+    local prior = active[index]
+    active[index] = record
+    local latest = this.shencizhishou_latest
+    local deadline = record and record.end_tick
+    if latest ~= nil then
+        if deadline and (not latest or deadline >= latest) then
+            this.shencizhishou_latest = deadline
+        elseif latest and prior and prior.end_tick == latest then
+            this.shencizhishou_latest = nil
+        end
+    end
+    return prior
+end
+
 -- ===== 天赋执行索引契约（唯一写入点）=====
 -- 一张天赋卡在运行时是否会被调用，由四张表共同决定：
 --   WPT.skill[玩家名][id]                学习表（含品质）——图鉴/GUI 读取

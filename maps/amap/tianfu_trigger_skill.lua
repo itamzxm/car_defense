@@ -1568,9 +1568,7 @@ end
 
 -- 注册神赐之手效果结束的Token
 local remove_shencizhishou_effect = Token.register(function(player_index)
-    local this = TPT.get()
-    if this.shencizhishou_active and this.shencizhishou_active[player_index] then
-        this.shencizhishou_active[player_index] = nil
+    if TPT.set_force_protection(player_index, nil) then
         local player = game.players[player_index]
         if player and player.valid then
             game.print({ 'tianfu.shencizhishou_deactivated' })
@@ -1609,7 +1607,6 @@ end)
 
 -- 神赐之手天赋：使用红图后10秒内（此处代码设定为16秒），我方所有单位受伤后立即回复所有血量
 function Public.shencizhishou(player, event_data, q_idx)
-    local this = TPT.get()
     local player_index = player.index
     
     -- 1. 检查冷却时间
@@ -1617,18 +1614,12 @@ function Public.shencizhishou(player, event_data, q_idx)
         return false
     end
     
-    -- 2. 初始化/激活状态
-    if not this.shencizhishou_active then
-        this.shencizhishou_active = {}
-    end
-    
-    local duration_seconds = GRADES.shencizhishou[q_idx or 1] -- 持续秒数随品质(11223类)
-    
-    this.shencizhishou_active[player_index] = {
+    local duration_seconds = GRADES.shencizhishou[q_idx or 1]
+    TPT.set_force_protection(player_index, {
         end_tick = game.tick + 60 * duration_seconds,
         player_name = player.name
-    }
-    
+    })
+
     -- 3. 全局广播激活消息
     game.print({ 'tianfu.shencizhishou_activated' })
     

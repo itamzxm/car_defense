@@ -1193,18 +1193,9 @@ local function on_entity_damaged(event)
     local entity = event.entity
     if not entity or not entity.valid then return end
     -- 神赐之手的阵营保护优先，命中时不消耗个人护盾。
-    if entity.force == game.forces.player then
-        local this = TPT.get()
-        local active_skills = this.shencizhishou_active
-        if active_skills then
-            local current_tick = game.tick
-            for _, data in pairs(active_skills) do
-                if data and data.end_tick and current_tick < data.end_tick then
-                    entity.health = entity.max_health
-                    return -- 如果已经无敌，直接返回，不再计算后续受伤逻辑
-                end
-            end
-        end
+    if entity.force == game.forces.player and TPT.force_protected(game.tick) then
+        entity.health = entity.max_health
+        return
     end
 
     if entity.name ~= 'character' then return end
