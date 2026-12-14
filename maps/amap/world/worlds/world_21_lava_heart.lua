@@ -211,30 +211,16 @@ local function ensure_area_generated(surface, min_x, min_y, max_x, max_y)
     return false
 end
 
--- 扩张占地判定：与方块矿（含油井）/ 市场 / 堡垒地基重叠的格子不生成新土地
-local function world21_tile_blocked(surface, x, y)
-    local pos = {x = x, y = y}
-    local res = surface.find_entities_filtered({type = 'resource', position = pos, limit = 1})
-    if res and #res > 0 then
-        return true
-    end
-    local mkt = surface.find_entities_filtered({name = 'market', position = pos, radius = 2, limit = 1})
-    if mkt and #mkt > 0 then
-        return true
-    end
-    local arty = enemy_arty.get('arty')
-    if arty then
-        for _, data in pairs(arty) do
-            local rp = data and data.roboport
-            if rp and rp.valid then
-                local p = rp.position
-                if math.abs(x - p.x) <= 22 and math.abs(y - p.y) <= 22 then
-                    return true
-                end
-            end
+-- 铺地统一在筛查之后，筛查期间只读，因此每次扩张只读取一遍堡垒坐标。
+local function fortress_positions()
+    local positions = {}
+    for _, data in pairs(enemy_arty.get('arty') or {}) do
+        local rp = data and data.roboport
+        if rp and rp.valid then
+            positions[#positions + 1] = rp.position
         end
     end
-    return false
+    return positions
 end
 
 --==============================================================================
@@ -573,17 +559,49 @@ local function world21_get_surface(this)
     return this.active_surface_index and game.surfaces[this.active_surface_index]
 end
 
--- 在一列/一行上铺草地（跳过被矿/市场/堡垒占据的格子）
-local function world21_place_land_line(surface, tiles, fixed, from_v, to_v, horizontal)
-    for v = from_v, to_v do
-        local x, y
-        if horizontal then
-            x, y = v, fixed
-        else
-            x, y = fixed, v
+-- 只对确定查无占地的长条跳过逐格查询。条带有潜在命中时仍以原点/圆查询为准。
+local function place_land_line(surface, tiles, fortresses, fixed, from_v, to_v, horizontal)
+    local radius = 2
+    local pos = {}
+    local resource = {type = 'resource', position = pos, limit = 1}
+    local market = {name = 'market', position = pos, radius = radius, limit = 1}
+    local first, last = {}, {}
+    local area = {first, last}
+    local broad_resource = {type = 'resource', area = area, limit = 1}
+    local market_center = {}
+    local broad_market = {name = 'market', position = market_center, limit = 1}
+    for from = from_v, to_v, 32 do
+        local to = math.min(from + 31, to_v)
+        local may_have_resource, may_have_market = true, true
+        if to - from >= 7 then
+            local x0, y0, x1, y1 = fixed, from, fixed, to
+            if horizontal then x0, y0, x1, y1 = from, fixed, to, fixed end
+            -- 点查碰撞盒；包含所有点的面积稍加余量（也避免零宽/高）。
+            first[1], first[2], last[1], last[2] = x0 - 1, y0 - 1, x1 + 1, y1 + 1
+            may_have_resource = surface.count_entities_filtered(broad_resource) > 0
+            -- 中点外扩半段长度覆盖所有逐点搜索圆；保持按实体中心查市场。
+            market_center.x, market_center.y = (x0 + x1) / 2, (y0 + y1) / 2
+            broad_market.radius = (to - from) / 2 + radius + 1
+            may_have_market = surface.count_entities_filtered(broad_market) > 0
         end
-        if not world21_tile_blocked(surface, x, y) then
-            tiles[#tiles + 1] = {name = 'grass-1', position = {x = x, y = y}}
+        for v = from, to do
+            local x, y = fixed, v
+            if horizontal then x, y = v, fixed end
+            pos.x, pos.y = x, y
+            if (not may_have_resource or #surface.find_entities_filtered(resource) == 0)
+                and (not may_have_market or #surface.find_entities_filtered(market) == 0) then
+                local blocked = false
+                for i = 1, #fortresses do
+                    local p = fortresses[i]
+                    if math.abs(x - p.x) <= 22 and math.abs(y - p.y) <= 22 then
+                        blocked = true
+                        break
+                    end
+                end
+                if not blocked then
+                    tiles[#tiles + 1] = {name = 'grass-1', position = {x = x, y = y}}
+                end
+            end
         end
     end
 end
@@ -602,15 +620,16 @@ local function world21_expand_base(tiles_count, kill_player_name)
 
     -- 先左 N 列、再右 N 列（每列高度=当时基地高度）
     local tiles = {}
+    local fortresses = fortress_positions()
     for i = 1, n do
-        world21_place_land_line(surface, tiles, b.min_x - 1, b.min_y, b.max_y, false)
+        place_land_line(surface, tiles, fortresses, b.min_x - 1, b.min_y, b.max_y, false)
         b.min_x = b.min_x - 1
-        world21_place_land_line(surface, tiles, b.max_x + 1, b.min_y, b.max_y, false)
+        place_land_line(surface, tiles, fortresses, b.max_x + 1, b.min_y, b.max_y, false)
         b.max_x = b.max_x + 1
     end
     -- 后下 N 行（每行宽度=当时基地宽度，已包含刚扩张的左右新列）
     for i = 1, n do
-        world21_place_land_line(surface, tiles, b.max_y + 1, b.min_x, b.max_x, true)
+        place_land_line(surface, tiles, fortresses, b.max_y + 1, b.min_x, b.max_x, true)
         b.max_y = b.max_y + 1
     end
 
