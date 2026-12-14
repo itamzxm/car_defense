@@ -4,6 +4,7 @@ local WD = require 'modules.wave_defense.table'
 local WPT = require 'maps.amap.table'
 local Task = require 'utils.task'
 local Routes = require 'modules.wave_defense.routes'
+local Book = require 'modules.wave_defense.mission_book'
 
 local Missions = {}
 
@@ -59,12 +60,7 @@ local function attempt_regroup_and_restart(surface, search_position, target_posi
 
     local this = WPT.get()
     if not this[mission_key] then this[mission_key] = {} end
-    this[mission_key][group.unique_id] = {
-        target_pos = target_position,
-        created_tick = game.tick,
-        retry_count = retry_count + 1,
-        active = true
-    }
+    Book.record(this, mission_key, group.unique_id, target_position, game.tick, retry_count + 1)
 end
 
 local function distribute_allied_gold(values)
@@ -159,32 +155,15 @@ function Missions.send_allies(kill_forces)
         member.ai_settings.allow_try_return_to_spawner = false
     end
     allied_attack(group, target)
-    WPT.get().allied_missions[group.unique_id] = {
-        target_pos = target,
-        created_tick = game.tick,
-        retry_count = 0,
-        active = true
-    }
+    Book.record(WPT.get(), 'allied_missions', group.unique_id, target, game.tick, 0)
     Task.set_timeout_in_ticks(60 * 60 * 2, kill_forces, units)
-end
-
-local function clean_missions(missions)
-    if not missions then return end
-    local current_time = game.tick
-    for id, mission in pairs(missions) do
-        -- 旧档没有创建时间，从首次清扫开始计时。组编号与任务年龄无关。
-        if mission.created_tick == nil then
-            mission.created_tick = current_time
-        elseif current_time - mission.created_tick > 36000 then
-            missions[id] = nil
-        end
-    end
 end
 
 function Missions.clean()
     local this = WPT.get()
-    clean_missions(this.allied_missions)
-    clean_missions(this.enemy_missions)
+    local tick = game.tick
+    Book.clean(this, 'allied_missions', tick)
+    Book.clean(this, 'enemy_missions', tick)
 end
 
 local function complete(this, key, id, group, search_pos, mission, result, force)

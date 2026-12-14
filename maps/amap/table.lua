@@ -191,6 +191,7 @@ this.gun_turret={}
     this.gongchengche_count={}
     this.gongchengche_index={}
     this.allied_missions={}
+    if this.wave_mission_deadlines then this.wave_mission_deadlines.allied_missions = nil end
     this.bonus_multiplier_cache={}
   this.enemy_damage_modifier = 0
   this.damage_multiplier=1

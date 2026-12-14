@@ -1,5 +1,6 @@
 local WD = require 'modules.wave_defense.table'
 local WPT = require 'maps.amap.table'
+local Book = require 'modules.wave_defense.mission_book'
 local math_floor = math.floor
 local math_sqrt = math.sqrt
 
@@ -243,12 +244,7 @@ function Routes.attack(group)
 
         local target = WD.get('target')
         if valid(target) then
-            this.enemy_missions[group.unique_id] = {
-                target_pos = target.position,
-                created_tick = game.tick,
-                retry_count = 0,
-                active = true
-            }
+            Book.record(this, 'enemy_missions', group.unique_id, target.position, game.tick, 0)
         end
     end
 end
