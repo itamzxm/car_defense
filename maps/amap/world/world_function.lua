@@ -116,87 +116,44 @@ function Public.crate_water(surface,position,abc)
   end
   end
 
-function Public.crate_uore(surface,position,abc,size)
-	local ores = {'uranium-ore', 'uranium-ore', 'crude-oil', 'crude-oil'}
-  local dist = 3
-  local k =1
-  if not size then size = 20 end
+-- Each quad stores {name, x direction, y direction, spacing, amount per cell}.
+local uranium_quadrants = {
+    {'uranium-ore',  1,  1, 1, 250},
+    {'uranium-ore', -1,  1, 1, 250},
+    {'crude-oil',    1, -1, 5, 300000},
+    {'crude-oil',   -1, -1, 5, 300000},
+}
+local starter_quadrants = {
+    {'iron-ore',   1,  1, 1, 250},
+    {'copper-ore',-1,  1, 1, 250},
+    {'stone',      1, -1, 1, 250},
+    {'coal',      -1, -1, 1, 250},
+}
 
-  if not abc then abc = 1 end
-   for a=1,size do
-	 for b=1,size do
-	 local p = {position.x + a+dist, position.y + b+dist}
-		   surface.create_entity({name = ores[k], position = p, amount = 250*abc})
-	 end
-   end
-  k =2
-	for a=1,size do
-	  for b=1,size do
-	  local p = {position.x - a-dist, position.y + b+dist}
-  
-			surface.create_entity({name = ores[k], position = p, amount = 250*abc})
-	  end
-	end
-   k =3
-	 for a=1,size,5 do
-	   for b=1,size,5 do
-	   local p = {position.x + a+dist, position.y - b-dist}
-  
-			 surface.create_entity({name = ores[k], position = p, amount = 300000*abc})
-  
-	   end
-	 end
-   k =4
-	  for a=1,size,5 do
-		for b=1,size,5 do
-		local p = {position.x - a-dist, position.y - b-dist}
-  
-			  surface.create_entity({name = ores[k], position = p, amount = 300000*abc})
-  
-		end
-	  end
-  end
+local function create_ore_quadrants(surface, position, units, size, quadrants)
+    size, units = size or 20, units or 1
+    for _, quad in ipairs(quadrants) do
+        local name, sx, sy, step, per_cell = table.unpack(quad)
+        for a = 1, size, step do
+            local x = position.x + sx * a + sx * 3
+            for row = 1, size, step do
+                surface.create_entity({
+                    name = name,
+                    position = {x, position.y + sy * row + sy * 3},
+                    amount = per_cell * units
+                })
+            end
+        end
+    end
+end
 
-function Public.crate_ore(surface,position,abc,size)
-	local ores = {'iron-ore', 'copper-ore', 'stone', 'coal'}
-  local dist = 3
-  local k =1
-  if not size then size = 20 end
+function Public.crate_uore(surface, position, units, size)
+    create_ore_quadrants(surface, position, units, size, uranium_quadrants)
+end
 
-  if not abc then abc = 1 end
-   for a=1,size do
-	 for b=1,size do
-	 local p = {position.x + a+dist, position.y + b+dist}
-		   surface.create_entity({name = ores[k], position = p, amount = 250*abc})
-	 end
-   end
-  k =2
-	for a=1,size do
-	  for b=1,size do
-	  local p = {position.x - a-dist, position.y + b+dist}
-  
-			surface.create_entity({name = ores[k], position = p, amount = 250*abc})
-	  end
-	end
-   k =3
-	 for a=1,size do
-	   for b=1,size do
-	   local p = {position.x + a+dist, position.y - b-dist}
-  
-			 surface.create_entity({name = ores[k], position = p, amount = 250*abc})
-  
-	   end
-	 end
-   k =4
-	  for a=1,size do
-		for b=1,size do
-		local p = {position.x - a-dist, position.y - b-dist}
-  
-			  surface.create_entity({name = ores[k], position = p, amount = 250*abc})
-  
-		end
-	  end
-  end
+function Public.crate_ore(surface, position, units, size)
+    create_ore_quadrants(surface, position, units, size, starter_quadrants)
+end
 
 function Public.world_cave(surface,position,seed,get_tile)
 	if math.random(1, 5)<=2 then
@@ -224,152 +181,28 @@ function Public.world_cave_buff(surface,position,seed,get_tile)
 		end
 end
 
--- 生成雪地石头
-function Public.snowy_rock_generator(surface,position,seed,get_tile)
-	local tile = get_tile(position)
-	local can_place = true
-	
-	-- 检查是否可以放置资源
-	can_place = not tile.collides_with("resource")
-	
-	if can_place then
-		local noise = get_noise("scrapyard", position, seed)
-		if is_scrap_area_buff(noise) then
-			if math.random(1, 3) == 1 then
-				surface.create_entity({
-					name = aquilo_rock_raffle[math.random(1, #aquilo_rock_raffle)], 
-					position = position, 
-					force = "neutral"
-				})
-			end
-		end
-	end
+local function rock_generator(raffle, check_noise)
+    return function(surface, position, seed, get_tile)
+        if check_noise then
+            if get_tile(position).collides_with('resource') then return end
+            if not is_scrap_area_buff(get_noise('scrapyard', position, seed)) then return end
+            if math.random(1, 3) ~= 1 then return end
+        end
+        surface.create_entity({
+            name = raffle[math.random(1, #raffle)], position = position, force = 'neutral'
+        })
+    end
 end
 
--- 生成冰山石头
-function Public.aquilo_rock_generator(surface,position,seed,get_tile)
-	local tile = get_tile(position)
-	local can_place = true
-	
-	-- 检查是否可以放置资源
-	can_place = not tile.collides_with("resource")
-	
-	if can_place then
-		local noise = get_noise("scrapyard", position, seed)
-		if is_scrap_area_buff(noise) then
-			if math.random(1, 3) == 1 then
-				surface.create_entity({
-					name = aquilo_rock_raffle[math.random(1, #aquilo_rock_raffle)], 
-					position = position, 
-					force = "neutral"
-				})
-			end
-		end
-	end
-end
-
--- 生成生物层石头
-function Public.gleba_rock_generator(surface,position,seed,get_tile)
-	local tile = get_tile(position)
-	local can_place = true
-	
-	-- 检查是否可以放置资源
-	can_place = not tile.collides_with("resource")
-	
-	if can_place then
-		local noise = get_noise("scrapyard", position, seed)
-		if is_scrap_area_buff(noise) then
-			if math.random(1, 3) == 1 then
-				surface.create_entity({
-					name = gleba_rock_raffle[math.random(1, #gleba_rock_raffle)], 
-					position = position, 
-					force = "neutral"
-				})
-			end
-		end
-	end
-end
-
--- 生成火山石头
-function Public.vulcanus_rock_generator(surface,position,seed,get_tile)
-	local tile = get_tile(position)
-	local can_place = true
-	
-	-- 检查是否可以放置资源
-	can_place = not tile.collides_with("resource")
-	
-	if can_place then
-		local noise = get_noise("scrapyard", position, seed)
-		if is_scrap_area_buff(noise) then
-			if math.random(1, 3) == 1 then
-				surface.create_entity({
-					name = vulcanus_rock_raffle[math.random(1, #vulcanus_rock_raffle)], 
-					position = position, 
-					force = "neutral"
-				})
-			end
-		end
-	end
-end
-
--- 生成废墟石头
-function Public.fulgora_rock_generator(surface,position,seed,get_tile)
-	local tile = get_tile(position)
-	local can_place = true
-	
-	-- 检查是否可以放置资源
-	can_place = not tile.collides_with("resource")
-	
-	if can_place then
-		local noise = get_noise("scrapyard", position, seed)
-		if is_scrap_area_buff(noise) then
-			if math.random(1, 3) == 1 then
-				surface.create_entity({
-					name = fulgora_rock_raffle[math.random(1, #fulgora_rock_raffle)], 
-					position = position, 
-					force = "neutral"
-				})
-			end
-		end
-	end
-end
-
--- 复制版本：直接生成石头，不加判断
-function Public.aquilo_rock_generator2(surface,position,seed,get_tile)
-	surface.create_entity({
-		name = aquilo_rock_raffle[math.random(1, #aquilo_rock_raffle)], 
-		position = position, 
-		force = "neutral"
-	})
-end
-
--- 复制版本：直接生成石头，不加判断
-function Public.gleba_rock_generator2(surface,position,seed,get_tile)
-	surface.create_entity({
-		name = gleba_rock_raffle[math.random(1, #gleba_rock_raffle)], 
-		position = position, 
-		force = "neutral"
-	})
-end
-
--- 复制版本：直接生成石头，不加判断
-function Public.vulcanus_rock_generator2(surface,position,seed,get_tile)
-	surface.create_entity({
-		name = vulcanus_rock_raffle[math.random(1, #vulcanus_rock_raffle)], 
-		position = position, 
-		force = "neutral"
-	})
-end
-
--- 复制版本：直接生成石头，不加判断
-function Public.fulgora_rock_generator2(surface,position,seed,get_tile)
-	surface.create_entity({
-		name = fulgora_rock_raffle[math.random(1, #fulgora_rock_raffle)], 
-		position = position, 
-		force = "neutral"
-	})
-end
-
+Public.snowy_rock_generator   = rock_generator(aquilo_rock_raffle, true)
+Public.aquilo_rock_generator  = rock_generator(aquilo_rock_raffle, true)
+Public.gleba_rock_generator   = rock_generator(gleba_rock_raffle, true)
+Public.vulcanus_rock_generator = rock_generator(vulcanus_rock_raffle, true)
+Public.fulgora_rock_generator  = rock_generator(fulgora_rock_raffle, true)
+Public.aquilo_rock_generator2  = rock_generator(aquilo_rock_raffle, false)
+Public.gleba_rock_generator2   = rock_generator(gleba_rock_raffle, false)
+Public.vulcanus_rock_generator2 = rock_generator(vulcanus_rock_raffle, false)
+Public.fulgora_rock_generator2  = rock_generator(fulgora_rock_raffle, false)
 
 local function is_spawn_wall(p)
 	if p.x >= base_size - wall_thickness then return true end
