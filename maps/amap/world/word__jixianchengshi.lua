@@ -3,6 +3,7 @@
 -- 加载位置：require 'maps.amap.world.word__jixianchengshi'＝world_helpers.lua（转出口）、worlds/world_11_jixianchengshi.lua。
 -- 危险面：事件注册 2 处——on_entity_damaged 带第三参 filters＝存量冻结面，不许增删过滤器；on_nth_tick(60) 能量网络心跳。
 local WPT = require 'maps.amap.table'
+local RecipeValue = require 'maps.amap.recipe_value'
 local diff = require 'maps.amap.diff'
 local Task = require 'utils.task'
 local Event = require 'utils.event'
@@ -15,47 +16,7 @@ local ENERGY_DECAY_RATE = 1
 local ENERGY_UPDATE_INTERVAL = 60
 local RECYCLER_EFFICIENCY = 3 -- 回收箱效率（原为4，下调1使该世界更难）
 
-local function get_recycler_crafting_time(item_name, depth)
-    local this = WPT.get()
-    if not this.recycler_time_cache then
-        this.recycler_time_cache = {}
-    end
-    
-    
-    depth = depth or 0
-    if depth > 10 then return 1 end
-    
-    if this.recycler_time_cache[item_name] then
-        return this.recycler_time_cache[item_name]
-    end
-
-    local recipe = prototypes.recipe[item_name]
-    
-    if not recipe then
-        this.recycler_time_cache[item_name] = 0
-        return 0
-    end
-
-    local total_time = recipe.energy
-    
-    local product_amount = 1
-    for _, product in pairs(recipe.products) do
-        if product.name == item_name then
-            product_amount = product.amount or product.amount_min or 1
-            break
-        end
-    end
-    
-    for _, ingredient in pairs(recipe.ingredients) do
-        if ingredient.type == "item" then
-            local sub_time = get_recycler_crafting_time(ingredient.name, depth + 1)
-            total_time = total_time + (sub_time * ingredient.amount / product_amount)
-        end
-    end
-
-    this.recycler_time_cache[item_name] = total_time
-    return total_time
-end
+local get_recycler_crafting_time = RecipeValue.bind(WPT.get, 'recycler_time_cache', 0, true)
 
 local function update_laser_turrets()
     local this = WPT.get()

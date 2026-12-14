@@ -18,6 +18,7 @@ local RPG_spee = require 'modules.rpg.core'
 local functions = require 'maps.amap.functions'
 local TPT = require 'maps.amap.tianfu_table'
 local WPT = require 'maps.amap.table'
+local RecipeValue = require 'maps.amap.recipe_value'
 local BiterPets = require 'maps.amap.biter_pets'
 local BiterClass = require 'maps.amap.biter_class'
 local EntityCache = require 'maps.amap.entity_cache'
@@ -75,45 +76,7 @@ local un_wudi = Token.register(function(player)
 end)
 
 
-local function get_total_crafting_time(item_name, depth, q_idx)
-    local this=WPT.get()
-    depth = depth or 0
-    if depth > 10 then return 1 end
-    
-    if not this.time_cache then
-        this.time_cache = {}
-    end
-    if this.time_cache[item_name] then
-        return this.time_cache[item_name]
-    end
-
-    local recipe =prototypes.recipe[item_name]
-    
-    if not recipe then
-        this.time_cache[item_name] = 1
-        return 1
-    end
-
-    local total_time = recipe.energy
-    
-    local product_amount = 1
-    for _, product in pairs(recipe.products) do
-        if product.name == item_name then
-            product_amount = product.amount or product.amount_min or 1
-            break
-        end
-    end
-    
-    for _, ingredient in pairs(recipe.ingredients) do
-        if ingredient.type == "item" then
-            local sub_time = get_total_crafting_time(ingredient.name, depth + 1)
-            total_time = total_time + (sub_time * ingredient.amount / product_amount)
-        end
-    end
-
-    this.time_cache[item_name] = total_time
-    return total_time
-end
+local get_total_crafting_time = RecipeValue.bind(WPT.get, 'time_cache', 1)
 
 local T3B_AMMO_SET = {
     ['firearm-magazine'] = true,

@@ -1,4 +1,5 @@
 local WPT = require 'maps.amap.table'
+local RecipeValue = require 'maps.amap.recipe_value'
 local Event = require 'utils.event'
 local enemy_arty = require 'maps.amap.enemy_arty'
 local rpgtable = require 'modules.rpg.table'
@@ -130,45 +131,7 @@ local construction_items = {
 }
 
 -- 计算物品的基础价值（基于配方递归计算所需原材料）
-local function calculate_base_item_value(item_name, depth)
-    local this=WPT.get()
-    depth = depth or 0
-    if depth > 10 then return 1 end
-    
-    if not this.time_cache then
-        this.time_cache = {}
-    end
-    if this.time_cache[item_name] then
-        return this.time_cache[item_name]
-    end
-
-    local recipe =prototypes.recipe[item_name]
-    
-    if not recipe then
-        this.time_cache[item_name] = 1
-        return 1
-    end
-
-    local total_time = recipe.energy
-    
-    local product_amount = 1
-    for _, product in pairs(recipe.products) do
-        if product.name == item_name then
-            product_amount = product.amount or product.amount_min or 1
-            break
-        end
-    end
-    
-    for _, ingredient in pairs(recipe.ingredients) do
-        if ingredient.type == "item" then
-            local sub_time = calculate_base_item_value(ingredient.name, depth + 1)
-            total_time = total_time + (sub_time * ingredient.amount / product_amount)
-        end
-    end
-
-    this.time_cache[item_name] = total_time
-    return total_time
-end
+local calculate_base_item_value = RecipeValue.bind(WPT.get, 'time_cache', 1)
 
 
 

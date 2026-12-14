@@ -5,6 +5,7 @@ local Ui = require 'utils.gui_theme'
 -- 世界13奖励：达4000波后，任何世界放置汽车送传说木箱
 ----------------------------------------------------------------
 local WPT = require 'maps.amap.table'
+local RecipeValue = require 'maps.amap.recipe_value'
 local Event = require 'utils.event'
 local Gui = require 'utils.gui'
 local World = require 'maps.amap.world.framework'
@@ -89,35 +90,7 @@ end
 ----------------------------------------------------------------
 -- 计算物品价值
 ----------------------------------------------------------------
-function Public.calculate_item_value(item_name, depth)
-    local this = G()
-    depth = depth or 0
-    if depth > 10 then return 1 end
-    if not this.mw_time_cache then this.mw_time_cache = {} end
-    if this.mw_time_cache[item_name] then return this.mw_time_cache[item_name] end
-
-    local recipe = prototypes.recipe[item_name]
-    if not recipe then
-        this.mw_time_cache[item_name] = 1
-        return 1
-    end
-
-    local total_time = recipe.energy
-    local product_amount = 1
-    for _, product in pairs(recipe.products) do
-        if product.name == item_name then
-            product_amount = product.amount or product.amount_min or 1
-            break
-        end
-    end
-    for _, ingredient in pairs(recipe.ingredients) do
-        if ingredient.type == "item" then
-            total_time = total_time + (Public.calculate_item_value(ingredient.name, depth + 1) * ingredient.amount / product_amount)
-        end
-    end
-    this.mw_time_cache[item_name] = total_time
-    return total_time
-end
+Public.calculate_item_value = RecipeValue.bind(G, 'mw_time_cache', 1)
 
 ----------------------------------------------------------------
 -- 表面检查
