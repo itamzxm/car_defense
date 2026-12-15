@@ -37,7 +37,7 @@ local World = require 'maps.amap.world.framework'  -- 世界框架
 local Settle = require 'maps.amap.settle_screen'  -- 局末结算屏（开局基线＋局末快照）
 
 local Collapse = require 'modules.collapse'
-local global = require 'utils.global'
+require 'utils.global'
 local Instance = require 'maps.amap.instance.instance'  -- 史诗木箱 spawn API
 
 require "maps.amap.vote_choise_map"
@@ -588,34 +588,16 @@ function Public.reset_map()
     
     setting()
     
-    if world_number == 6 then
-        game.difficulty_settings.technology_price_multiplier = 1
-    else
-        game.difficulty_settings.technology_price_multiplier = 1
-    end
+    game.difficulty_settings.technology_price_multiplier = 1
 
     IC.reset()
     IC.allowed_surface(game.surfaces[this.active_surface_index].name)
     ICW.reset()
     ICW.allowed_surface(game.surfaces[this.active_surface_index].name)
 
-      -- 注意：这里的 global 是 utils.global 模块表（不是引擎 storage）——本处写入无人读取＝无效写，
--- 真实初始化在 world_main.lua 的 storage 同名字段，消费方 rocks_yield_ore.lua / word_water_world 读 storage。
-global.rocks_yield_ore_maximum_amount = 999
-  global.rocks_yield_ore_base_amount = 100
-  global.rocks_yield_ore_distance_modifier = 0.020
-  global.watery_world_fishes = {}
-  
-game.forces.player.technologies['atomic-bomb'].enabled=false
+    game.forces.player.technologies['atomic-bomb'].enabled = false
 -- 2026-08-27 星岩科技仅世界14解锁：advanced-asteroid-processing（高级星岩处理）/ asteroid-reprocessing（星岩再处理）
 -- 均由 world_14 def.unlocked_technologies 控制，其他世界开局不再自动送（手动研究）
-  -- 初始化WPT表中的捕鱼车数据
-  for _, prototype in pairs(prototypes.entity) do
-    if prototype.type == "fish" then
-      table.insert(global.watery_world_fishes, prototype.name)
-    end
-  end
-
 
     game.surfaces["nauvis"].ignore_surface_conditions = false
     diff.apply_world_bonuses()
