@@ -364,8 +364,7 @@ local function draw_integration_frame(player)
         direction = 'vertical'
     })
 
-    main_frame.auto_center = false
-    main_frame.location = {x = math.min(475, math.max(0, player.display_resolution.width - 460 * player.display_scale)), y = 62 * player.display_scale}
+    main_frame.location = Ui.top_left(player)
     local main_frame_style = main_frame.style
     main_frame_style.width = 450
     main_frame_style.use_header_filler = false

@@ -23,6 +23,7 @@ local State = require 'modules.rpg.player_state'
 
 --RPG Settings
 local Panel = require 'modules.rpg.panel'
+local Ui = require 'utils.gui_theme'
 local WPT = require 'maps.amap.table'
 local experience_levels = Public.experience_levels
 
@@ -288,12 +289,9 @@ local function draw_main_frame(player, location)
     local rpg_t = Public.get_value_from_player(player.index)
     local scale, screen = player.display_scale, player.display_resolution
     local width = math.min(914, floor(screen.width/scale)-16)
-    local height = math.min(562, floor(screen.height/scale)-24)
-    location = location or {
-        x=floor((screen.width-width*scale)/2), y=floor((screen.height-height*scale)/2)
-    }
-    local main_frame = Panel.frame(player,main_frame_name,width,height,location)
-    Panel.separate(player,main_frame,player.gui.screen[spell_gui_frame_name])
+    local anchor = Ui.top_left(player)
+    local height = math.min(562, floor((screen.height-anchor.y)/scale)-24)
+    local main_frame = Panel.frame(player,main_frame_name,width,height,location or anchor)
     local data = {}
     Gui.set_data(main_frame,data)
     local bar = Panel.title(main_frame,{'rpg_gui.ui_title'},width-244)

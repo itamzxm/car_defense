@@ -65,7 +65,7 @@ function Panel.fill(bar, current, maximum)
     end
 end
 
--- Keep user placement when possible. Only move a window when the two overlap.
+-- Place a newly opened casting strip without moving the RPG window.
 function Panel.separate(player, main, dock)
     if not main or not dock then return end
     local a,b = main.location,dock.location
@@ -78,8 +78,8 @@ function Panel.separate(player, main, dock)
     if a.x+mw<=b.x or b.x+dw<=a.x or a.y+ah*s<=b.y or b.y+bh*s<=a.y then return end
     if w>=mw+dw+8 then
         local gap = math.min(14,math.floor((w-mw-dw)/3))
-        main.location = {x=math.min(a.x,w-dw-mw-2*gap),y=a.y}
-        dock.location = {x=w-dw-gap,y=b.y}
+        local right = w-dw-gap
+        if right >= a.x+mw then dock.location = {x=right,y=b.y} end
     end
 end
 

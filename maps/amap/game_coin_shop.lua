@@ -51,7 +51,6 @@ local XP_COST = 1        -- 每次兑换耗币
 local XP_PER_COIN = 15   -- 每枚换得经验（兑换率不改）
 local RESET_FEE = 3      -- 重置已购手续费（永久扣除、不计入任何购物账）
 
-local PANEL_POS = { x = 0, y = 62 }  -- 贴左锚：x 恒 0 不按屏宽估算；只在建帧那次写
 local WAVES_PER_COIN = 100           -- 店头展示值；结算真值在 diff.settle_game_coin，禁作逻辑源
 
 local SHELF_COLS = 8       -- 货架列数（已确认形态）
@@ -738,7 +737,7 @@ function M.open_or_refresh(player)
         return
     end
     frame = player.gui.screen.add({ type = 'frame', name = MAIN_FRAME, direction = 'vertical' })
-    frame.location = { x = PANEL_POS.x, y = PANEL_POS.y }  -- 贴左锚只写这一次；面板内重建不重设＝不跳位
+    frame.location = Ui.top_left(player)  -- 贴左锚只写这一次；面板内重建不重设＝不跳位
     draw_everything(player, frame)
     player.opened = frame  -- 挂 ESC 关闭（引擎把关闭回调送 on_gui_closed）；只写不读
 end

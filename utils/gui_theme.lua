@@ -49,4 +49,9 @@ function Ui.fit(player, count, maximum)
     return math.min(maximum,math.max(116,math.floor((available-(count-1)*8)/count)))
 end
 
+-- Screen positions are pixels; the top bar scales with the interface.
+function Ui.top_left(player)
+    return {x = 0, y = math.ceil(62 * player.display_scale)}
+end
+
 return Ui

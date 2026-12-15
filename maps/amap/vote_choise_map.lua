@@ -77,10 +77,9 @@ end
 local function gui_open(player)
     local WPT = WPT.get()
     
-    -- 防止重复创建
-    if player.gui.screen[main_frame_name] then
-        player.gui.screen[main_frame_name].destroy()
-    end
+    local existing = player.gui.screen[main_frame_name]
+    local location = existing and existing.location or Ui.top_left(player)
+    if existing then existing.destroy() end
 
     local frame = player.gui.screen.add {
         type = 'frame',
@@ -88,7 +87,7 @@ local function gui_open(player)
         caption = {'amap.next_map'},
         direction = 'vertical'
     }
-    frame.auto_center = true
+    frame.location = location
     local choices = frame.add{type='table', name='world_grid', column_count=3}
     choices.style.horizontal_spacing = 6
     choices.style.vertical_spacing = 6
