@@ -69,6 +69,21 @@ local function is_scrap_area_buff(noise)
 end
 
 
+local SCRAP_CHUNK = {}
+
+-- on_chunk_generated creates the individual positions and passes the same
+-- seed to each. Validate that domain once without persistent state.
+function Public.scrap_chunk_context_for(own_generator)
+    return function(x, y, generator, seed)
+        if generator == own_generator and type(x) == 'number' and type(y) == 'number' and type(seed) == 'number'
+            and x >= -0x80000000 and x + 31 <= 0x80000000 and x % 32 == 0
+            and y >= -0x80000000 and y + 31 <= 0x80000000 and y % 32 == 0
+            and seed >= 0 and seed <= 0xffffffff and seed % 1 == 0 then
+            return SCRAP_CHUNK
+        end
+    end
+end
+
 local function place_entity(surface, position)
 	if math.random(1, 3) == 1 then
 		surface.create_entity({name = roll_ground_rock(), position = position, force = "neutral"})
@@ -142,30 +157,28 @@ function Public.crate_ore(surface, position, units, size)
     create_ore_quadrants(surface, position, units, size, starter_quadrants)
 end
 
-function Public.world_cave(surface,position,seed,get_tile)
-	if math.random(1, 5)<=2 then
-		if not get_tile(position).collides_with("resource") then
-		local noise = get_noise("scrapyard", position, seed)
-			if is_scrap_area(noise) then
-				place_entity(surface, position)
-			end
-		end
-	end
+function Public.world_cave(surface, position, seed, get_tile, _, context)
+    if math.random(1, 5) <= 2 and not get_tile(position).collides_with("resource") then
+        local allowed
+        if context == SCRAP_CHUNK then
+            allowed = get_noise('scrapyard', position, seed, 0.63, false, true)
+        else
+            allowed = is_scrap_area(get_noise('scrapyard', position, seed))
+        end
+        if allowed then place_entity(surface, position) end
+    end
 end
 
-function Public.world_cave_buff(surface,position,seed,get_tile)
-		local tile = get_tile(position)
-		local can_place = true
-		
-		-- 检查是否可以放置资源
-		can_place = not tile.collides_with("resource")
-		
-		if can_place then
-			local noise = get_noise("scrapyard", position, seed)
-			if is_scrap_area_buff(noise) then
-				place_entity(surface, position)
-			end
-		end
+function Public.world_cave_buff(surface, position, seed, get_tile, _, context)
+    if not get_tile(position).collides_with("resource") then
+        local allowed
+        if context == SCRAP_CHUNK then
+            allowed = get_noise('scrapyard', position, seed, 0.8, false, true)
+        else
+            allowed = is_scrap_area_buff(get_noise('scrapyard', position, seed))
+        end
+        if allowed then place_entity(surface, position) end
+    end
 end
 
 local function rock_generator(raffle, check_noise)

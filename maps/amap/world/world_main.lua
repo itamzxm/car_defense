@@ -199,7 +199,7 @@ end
     end
 
     local prepare_context = world_def.terrain_chunk_context
-    local context = prepare_context and prepare_context(left_top_x, left_top_y, generator)
+    local context = prepare_context and prepare_context(left_top_x, left_top_y, generator, seed)
 
     if row_distances == nil then row_distances = chunk_row_distances(left_top_x, left_top_y) end
     for x = 0, 31 do

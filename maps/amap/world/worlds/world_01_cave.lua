@@ -18,9 +18,9 @@ local world_function = require 'maps.amap.world.world_function'
 -- 地形生成器（原 world_main.lua 第 454-458 行 world_generators[1]）
 --==============================================================================
 
-local function terrain_generator(surface, position, seed, get_tile, set_tiles, event, maxs, q, w, x, y)
+local function terrain_generator(surface, position, seed, get_tile, set_tiles, event, maxs, q, w, x, y, area, context)
     if maxs >= 64 then
-        world_function.world_cave(surface, position, seed, get_tile)
+        world_function.world_cave(surface, position, seed, get_tile, set_tiles, context)
     end
 end
 
@@ -51,6 +51,7 @@ World.register(1, {
 
     -- 区块地形生成函数
     terrain_generator = terrain_generator,
+    terrain_chunk_context = world_function.scrap_chunk_context_for(terrain_generator),
 
     --==========================================================================
     -- 战斗规则

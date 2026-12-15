@@ -166,9 +166,10 @@ local window_bounds = {
 -- and at least one is above .21 (the mean square reaches 2/9 at the centre).
 -- The radial factor decays after 1/18, giving scaled contributions at most
 -- .911 + .530 + .321 < 1.8. The gaps cover rounding in the corner offsets.
+local SIMPLEX_SAMPLE_BOUND = 1.8
 local numeric_window_bounds = {
-    watery_world = remaining_octave_bound(noises.watery_world, 1.8),
-    water_dungeon_caves = remaining_octave_bound(noises.water_dungeon_caves, 1.8),
+    watery_world = remaining_octave_bound(noises.watery_world, SIMPLEX_SAMPLE_BOUND),
+    water_dungeon_caves = remaining_octave_bound(noises.water_dungeon_caves, SIMPLEX_SAMPLE_BOUND),
 }
 
 local absolute = math.abs
@@ -192,6 +193,39 @@ local function in_window(template, bounds, total, pos, seed, radius, strict)
     return not (value > radius or value < -radius)
 end
 
+local scrap = noises.scrapyard
+local scrap_octaves = #scrap
+local scrap_total = weight_totals.scrapyard
+local last_scrap = scrap[scrap_octaves]
+local scrap_unseen = SIMPLEX_SAMPLE_BOUND * last_scrap.weight + 1e-9
+
+local function scrap_limits(inner, outer)
+    local lo, hi = inner * scrap_total, outer * scrap_total
+    return {inner = inner, outer = outer, low_out = lo - scrap_unseen, high_out = hi + scrap_unseen,
+        low_in = lo + scrap_unseen, high_in = hi - scrap_unseen}
+end
+local scrap_bands = {[0.63] = scrap_limits(0.33, 0.63), [0.8] = scrap_limits(0.2, 0.8)}
+
+-- An annulus has two edges. Testing every octave costs more than it saves:
+-- take only one look before the final (smallest weight) sample.
+local function in_scrap_band(pos, seed, band)
+    local x, y = pos.x, pos.y
+    local noise = 0
+    for i = 1, scrap_octaves - 1 do
+        local octave = scrap[i]
+        local m = octave.modifier
+        noise = noise + simplex_noise(x * m, y * m, seed) * octave.weight
+        seed = seed + 10000
+    end
+    local magnitude = absolute(noise)
+    if magnitude < band.low_out or magnitude > band.high_out then return end
+    if magnitude > band.low_in and magnitude < band.high_in then return true end
+    local m = last_scrap.modifier
+    local value = (noise + simplex_noise(x * m, y * m, seed) * last_scrap.weight) / scrap_total
+    if value > band.outer or value < -band.outer then return end
+    if value > band.inner or value < -band.inner then return true end
+end
+
 -- Keep the original addition, seed progression and final division for
 -- all value callers. Two terrain windows may request a boolean instead.
 local function get_noise(name, pos, seed, radius, strict, finite_tile)
@@ -200,6 +234,9 @@ local function get_noise(name, pos, seed, radius, strict, finite_tile)
         local bounds = (finite_tile and numeric_window_bounds or window_bounds)[name]
         if bounds then
             return in_window(template, bounds, weight_totals[name], pos, seed, radius, strict)
+        end
+        if finite_tile and name == 'scrapyard' and scrap_bands[radius] then
+            return in_scrap_band(pos, seed, scrap_bands[radius])
         end
     end
     local noise = 0
