@@ -142,9 +142,53 @@ for name, template in pairs(noises) do
     weight_totals[name] = total
 end
 
--- Keep the original addition, seed progression and final division.
-local function get_noise(name, pos, seed)
+-- A terrain window needs a yes/no result, not all octave values. With the
+-- existing gradient lengths, each simplex corner is at most
+-- sqrt(2)*r*(0.5-r^2)^4. Its maximum at r^2=1/18 gives total < 3.
+-- The remaining weights below are positive. The margin also covers the
+-- floating additions/multiplications and the final division near equality.
+local function remaining_octave_bound(template)
+    local result, tail = {}, 0
+    for i = #template, 1, -1 do
+        if i < #template then result[i] = 3 * tail + 1e-9 end
+        tail = tail + template[i].weight
+    end
+    return result
+end
+
+local window_bounds = {
+    watery_world = remaining_octave_bound(noises.watery_world),
+    water_dungeon_caves = remaining_octave_bound(noises.water_dungeon_caves),
+}
+
+local absolute = math.abs
+local function in_window(template, bounds, total, pos, seed, radius, strict)
+    local weighted_radius = total * radius
+    local noise = 0
+    for i = 1, #template do
+        local octave = template[i]
+        local modifier = octave.modifier
+        noise = noise + simplex_noise(pos.x * modifier, pos.y * modifier, seed) * octave.weight
+        seed = seed + 10000
+        local unseen = bounds[i]
+        if unseen then
+            local magnitude = absolute(noise)
+            if magnitude < weighted_radius - unseen then return true end
+            if magnitude > weighted_radius + unseen then return false end
+        end
+    end
+    local value = noise / total
+    if strict then return value > -radius and value < radius end
+    return not (value > radius or value < -radius)
+end
+
+-- Keep the original addition, seed progression and final division for
+-- all value callers. Two terrain windows may request a boolean instead.
+local function get_noise(name, pos, seed, radius, strict)
     local template = noises[name]
+    if radius and window_bounds[name] then
+        return in_window(template, window_bounds[name], weight_totals[name], pos, seed, radius, strict)
+    end
     local noise = 0
     for i = 1, #template do
         local octave = template[i]

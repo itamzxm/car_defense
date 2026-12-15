@@ -311,7 +311,11 @@ local function water_chunk_form(area, seed)
 end
 
 local function is_water(position, seed, open_chunk)
-	if not open_chunk and (math.abs(position.y) <= spawn_check or math.abs(position.x) <= spawn_check) then
+	if open_chunk then
+		if get_noise('watery_world', position, seed, 0.55) then return true end
+		return
+	end
+	if math.abs(position.y) <= spawn_check or math.abs(position.x) <= spawn_check then
 		local border_noise = get_noise("cave_ponds", position, seed)
 		if math.abs(position.x) + border_noise * 10 < spawn_size and math.abs(position.y) + border_noise * 10 < spawn_size then return false end
 		if math.abs(position.x) + border_noise * 10 < spawn_size + 32 and math.abs(position.y) + border_noise * 10 < spawn_size + 32 then return true end
@@ -485,15 +489,19 @@ end
 
 function Public.water_dungle(surface, position, seed)
     if surface.get_tile(position).collides_with('resource') then return end
-    local cave = get_noise('water_dungeon_caves', position, seed)
-    local can_skip = type(cave) == 'number' and is_numeric_water_tile(position, seed)
-    if can_skip and not (cave > -0.05 and cave < 0.05) then return end
+    local can_skip = is_numeric_water_tile(position, seed)
+    local cave
+    if can_skip then
+        if not get_noise('water_dungeon_caves', position, seed, 0.05, true) then return end
+    else
+        cave = get_noise('water_dungeon_caves', position, seed)
+    end
 
     local river = get_noise('water_dungeon_rivers', position, seed)
     if can_skip and type(river) == 'number' and not (river < 0.25) then return end
 
     local water = get_noise('watery_world', position, seed)
-    if cave > -0.05 and cave < 0.05 and river < 0.25 then
+    if (can_skip or (cave > -0.05 and cave < 0.05)) and river < 0.25 then
         surface.set_tiles({{name = waters[math.floor(water * 10 % 2 + 1)], position = position}}, true)
         if math.random(1, 128) == 1 then
             surface.create_entity({
