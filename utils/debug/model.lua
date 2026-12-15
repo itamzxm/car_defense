@@ -149,4 +149,93 @@ function Public.dump_text(text, player)
     return true, dvar
 end
 
+-- Shared presentation for the two indexes. The original pages still own
+-- their UID calls, data sources, selection paths and filters.
+function Public.attach_index_view(page, names, Color, fill_headers, selection_path, selection_dump, dump_text)
+    function page.show(container)
+        local main_flow = container.add {type = 'flow', direction = 'horizontal'}
+        local left_panel = main_flow.add {type = 'scroll-pane', name = names.left}
+        local left_panel_style = left_panel.style
+        left_panel_style.width = 300
+        fill_headers(left_panel)
+
+        local right_flow = main_flow.add {type = 'flow', direction = 'vertical'}
+        local right_top_flow = right_flow.add {type = 'flow', direction = 'horizontal'}
+        local input_text_box = right_top_flow.add {type = 'text-box', name = names.input}
+        local input_text_box_style = input_text_box.style
+        input_text_box_style.horizontally_stretchable = true
+        input_text_box_style.height = 32
+        input_text_box_style.maximal_width = 1000
+
+        local refresh_button = right_top_flow.add {
+            type = 'sprite-button',
+            name = names.refresh,
+            sprite = 'utility/reset',
+            tooltip = {'amap.debug_refresh'}
+        }
+        local refresh_button_style = refresh_button.style
+        refresh_button_style.width = 32
+        refresh_button_style.height = 32
+
+        local right_panel = right_flow.add {type = 'text-box', name = names.right}
+        right_panel.read_only = true
+        right_panel.selectable = true
+        local right_panel_style = right_panel.style
+        right_panel_style.vertically_stretchable = true
+        right_panel_style.horizontally_stretchable = true
+        right_panel_style.maximal_width = 1000
+        right_panel_style.maximal_height = 1000
+
+        local data = {
+            right_panel = right_panel,
+            input_text_box = input_text_box,
+            selected_header = nil
+        }
+        Gui.set_data(input_text_box, data)
+        Gui.set_data(left_panel, data)
+        Gui.set_data(refresh_button, data)
+    end
+
+    Gui.on_click(names.header, function(event)
+        local element = event.element
+        local key = Gui.get_data(element)
+        local left_panel = element.parent.parent
+        local data = Gui.get_data(left_panel)
+        if not data then return end
+
+        local right_panel = data.right_panel
+        local selected_header = data.selected_header
+        local input_text_box = data.input_text_box
+        if selected_header then selected_header.style.font_color = Color.white end
+        element.style.font_color = Color.orange
+        data.selected_header = element
+        input_text_box.text = selection_path(key)
+        input_text_box.style.font_color = Color.black
+        right_panel.text = selection_dump(key)
+    end)
+
+    local function update_dump(text_input, data, player)
+        local suc, output = dump_text(text_input.text, player)
+        if not suc then
+            text_input.style.font_color = Color.red
+        else
+            text_input.style.font_color = Color.black
+            data.right_panel.text = output
+        end
+    end
+
+    Gui.on_text_changed(names.input, function(event)
+        local element = event.element
+        local data = Gui.get_data(element)
+        update_dump(element, data, event.player)
+    end)
+
+    Gui.on_click(names.refresh, function(event)
+        local element = event.element
+        local data = Gui.get_data(element)
+        if not data then return end
+        update_dump(data.input_text_box, data, event.player)
+    end)
+end
+
 return Public
