@@ -11,7 +11,6 @@ local Public = {}
 
 local table_shuffle_table = table.shuffle_table
 local table_insert = table.insert
-local table_remove = table.remove
 local math_floor = math.floor
 
 local item_worths = {
@@ -485,8 +484,7 @@ for k, v in pairs(item_worths) do
 end
 local size_of_item_names = #item_names
 
-local function get_raffle_keys()
-    local raffle_keys = {}
+local function get_raffle_keys(raffle_keys)
     for i = 1, size_of_item_names, 1 do
         raffle_keys[i] = i
     end
@@ -494,11 +492,11 @@ local function get_raffle_keys()
     return raffle_keys
 end
 
-function Public.roll_item_stack(remaining_budget, blacklist)
+local function roll_item_stack(remaining_budget, blacklist, workspace)
     if remaining_budget <= 0 then
         return
     end
-    local raffle_keys = get_raffle_keys()
+    local raffle_keys = get_raffle_keys(workspace or {})
     local item_name = false
     local item_worth = 0
     for _, index in pairs(raffle_keys) do
@@ -509,27 +507,32 @@ function Public.roll_item_stack(remaining_budget, blacklist)
         end
     end
 
-    if not item_name or not prototypes.item[item_name] then
-        return nil
-    end
+    local prototype = item_name and prototypes.item[item_name]
+    if not prototype then return nil end
 
-    local stack_size = prototypes.item[item_name].stack_size
-
+    -- 保留原来的一次件数抽签及保底1件。只消掉从1试到上限的价格重算。
+    local rolled = math.random(1, prototype.stack_size)
     local item_count = 1
-
-    for c = 1, math.random(1, stack_size), 1 do
-        local price = c * item_worth
-        if price <= remaining_budget then
-            item_count = c
-        else
-            break
+    if rolled * item_worth <= remaining_budget then
+        item_count = rolled
+    elseif item_worth <= remaining_budget then
+        item_count = math_floor(remaining_budget / item_worth)
+        -- 浮点边界以旧版的乘法比较为准。
+        if item_count * item_worth > remaining_budget then item_count = item_count - 1 end
+        local next_count = item_count + 1
+        if next_count <= rolled and next_count * item_worth <= remaining_budget then
+            item_count = next_count
         end
     end
 
     return {name = item_name, count = item_count}
 end
 
-local function roll_item_stacks(remaining_budget, max_slots, blacklist)
+function Public.roll_item_stack(remaining_budget, blacklist)
+    return roll_item_stack(remaining_budget, blacklist)
+end
+
+local function roll_item_stacks(remaining_budget, max_slots, blacklist, workspace)
     local item_stack_set = {}
     local item_stack_set_worth = 0
 
@@ -537,11 +540,12 @@ local function roll_item_stacks(remaining_budget, max_slots, blacklist)
         if remaining_budget <= 0 then
             break
         end
-        local item_stack = Public.roll_item_stack(remaining_budget, blacklist)
+        local item_stack = roll_item_stack(remaining_budget, blacklist, workspace)
         if item_stack then
             item_stack_set[i] = item_stack
-            remaining_budget = remaining_budget - item_stack.count * item_worths[item_stack.name]
-            item_stack_set_worth = item_stack_set_worth + item_stack.count * item_worths[item_stack.name]
+            local worth = item_stack.count * item_worths[item_stack.name]
+            remaining_budget = remaining_budget - worth
+            item_stack_set_worth = item_stack_set_worth + worth
         else
             break
         end
@@ -550,7 +554,7 @@ local function roll_item_stacks(remaining_budget, max_slots, blacklist)
     return item_stack_set, item_stack_set_worth
 end
 
--- roll：抽样至多 5 轮取总价值最高的一组；单栈在剩余预算内按 stack_size 拉满数量
+-- roll：抽样至多 5 轮取总价值最高的一组；按旧随机件数与预算上限取数量
 function Public.roll(budget, max_slots, blacklist)
     if not budget then
         return
@@ -574,8 +578,10 @@ function Public.roll(budget, max_slots, blacklist)
     local final_stack_set
     local final_stack_set_worth = 0
 
+    -- 只复用本轮的抽签工作表：每栈仍重置原顺序、独立完整洗牌。
+    local workspace = {}
     for attempt = 1, 5, 1 do
-        local item_stack_set, item_stack_set_worth = roll_item_stacks(budget, max_slots, b)
+        local item_stack_set, item_stack_set_worth = roll_item_stacks(budget, max_slots, b, workspace)
         if item_stack_set_worth > final_stack_set_worth or item_stack_set_worth == budget then
             final_stack_set = item_stack_set
             final_stack_set_worth = item_stack_set_worth
