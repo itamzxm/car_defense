@@ -59,7 +59,7 @@ function ScienceTalents.bind(WPT, tianfu, tianfu_table, world, on_research)
         entry.total = entry.total + count
     end
 
-    local function grant(pack, count)
+    local function grant(pack, count, online)
         local this = WPT.get()
         local granted = this[granted_key]
         if not granted then
@@ -71,12 +71,14 @@ function ScienceTalents.bind(WPT, tianfu, tianfu_table, world, on_research)
             players = {}
             granted[pack] = players
         end
-        for _, player in pairs(game.connected_players) do
+        online = online or game.connected_players
+        for _, player in pairs(online) do
             if player and player.valid and player.force.name == 'player' and not players[player.name] then
                 players[player.name] = true
                 enqueue(player.index, count)
             end
         end
+        return online
     end
 
     function hooks.research_finished(event)
@@ -92,9 +94,12 @@ function ScienceTalents.bind(WPT, tianfu, tianfu_table, world, on_research)
         local proto = tech.prototype
         local ingredients = proto and proto.research_unit_ingredients
         if not ingredients then return end
+        -- Keep pack-first ordering and live player checks. No host action
+        -- can change the connections between this event's grants.
+        local online
         for _, ing in ipairs(ingredients) do
             local count = PACK_TALENTS[ing.name]
-            if count then grant(ing.name, count) end
+            if count then online = grant(ing.name, count, online) end
         end
     end
 
