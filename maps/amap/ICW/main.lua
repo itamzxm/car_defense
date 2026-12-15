@@ -1,8 +1,8 @@
 -- ICW/main.lua —— 世界13 火车内部空间的事件层：进出火车（on_player_driving_changed_state）把玩家搬进/搬出车厢内部面、
 -- 车厢实体死亡/被拆的清理、每 tick 车内系统推进（物品转运/健康检查）。
 -- 加载位置：仅被 maps/amap/main.lua require（副作用 require＝ICW 子系统激活入口）。
--- 危险面：事件注册 8 处（on_init / on_tick / on_player_driving_changed_state / on_entity_died /
---   on_player_mined_entity＋on_robot_mined_entity 共用 on_mined_entity（无 filters）/ on_built_entity / on_train_created）；
+-- 危险面：事件注册 8 处（on_init / on_tick / on_player_driving_changed_state /
+--   on_entity_died／on_player_mined_entity／on_robot_mined_entity 共用车厢移除处理（无 filters）/ on_built_entity / on_train_created）；
 --   零 Token.register / 零 Global.register（状态在 ICW.table）。
 local Event = require 'utils.event'
 local Functions = require 'maps.amap.ICW.functions'
@@ -80,36 +80,21 @@ local function on_player_driving_changed_state(event)
                 player.character.driving = false
             end
         else
-            -- 玩家在内部 -> 传送到外部
-            if entity.type == 'locomotive' then
-                local x_vector = (entity.position.x / math.abs(entity.position.x)) * 2
-                if entity.position.x == 0 then
-                    x_vector = 2
-                end
-                local position = {entity.position.x + x_vector, entity.position.y}
-                local p = entity_surface.find_non_colliding_position('character', position, 128, 0.5)
-                if p then
-                    player.teleport(p, entity_surface)
-                else
-                    player.teleport(position, entity_surface)
-                end
-                -- 恢复驾驶状态
-                if player.character and player.character.valid then
-                    player.character.driving = true
-                end
+            -- 两种车厢共用离开位置，只有火车头恢复驾驶。
+            local restore_driving = entity.type == 'locomotive'
+            local x_vector = (entity.position.x / math.abs(entity.position.x)) * 2
+            if entity.position.x == 0 then
+                x_vector = 2
+            end
+            local position = {entity.position.x + x_vector, entity.position.y}
+            local p = entity_surface.find_non_colliding_position('character', position, 128, 0.5)
+            if p then
+                player.teleport(p, entity_surface)
             else
-                -- cargo-wagon：传送到外部，不驾驶
-                local x_vector = (entity.position.x / math.abs(entity.position.x)) * 2
-                if entity.position.x == 0 then
-                    x_vector = 2
-                end
-                local position = {entity.position.x + x_vector, entity.position.y}
-                local p = entity_surface.find_non_colliding_position('character', position, 128, 0.5)
-                if p then
-                    player.teleport(p, entity_surface)
-                else
-                    player.teleport(position, entity_surface)
-                end
+                player.teleport(position, entity_surface)
+            end
+            if restore_driving and player.character and player.character.valid then
+                player.character.driving = true
             end
         end
         return
@@ -122,9 +107,9 @@ local function on_player_driving_changed_state(event)
 end
 
 ------------------------------------------------------------
--- 实体被摧毁 - 仅处理火车相关
+-- 车厢被摧毁或由玩家／机器人挖走
 ------------------------------------------------------------
-local function on_entity_died(event)
+local function on_wagon_removed(event)
     local this = WPT.get()
     if this.world_number ~= 13 then
         return
@@ -144,7 +129,7 @@ local function on_entity_died(event)
         Functions.kill_wagon(entity)
     end
 
-    -- 火车头被摧毁 = 游戏结束
+    -- 保留旧处理在拆除后的火车头状态读取。
     if entity.type == 'locomotive' then
         local icw = ICW.get()
         if icw.locomotive and icw.locomotive.valid and icw.locomotive.unit_number == entity.unit_number then
@@ -205,38 +190,6 @@ local function on_init()
 end
 
 ------------------------------------------------------------
--- 实体被挖掘（玩家/机器人）- 清理内部空间
-------------------------------------------------------------
-local function on_mined_entity(event)
-    local this = WPT.get()
-    if this.world_number ~= 13 then
-        return
-    end
-
-    local entity = event.entity
-    if not entity or not entity.valid then
-        return
-    end
-
-    if entity.type ~= 'locomotive' and entity.type ~= 'cargo-wagon' and entity.type ~= 'fluid-wagon' then
-        return
-    end
-
-    local wagons = ICW.get('wagons')
-    if wagons[entity.unit_number] then
-        Functions.kill_wagon(entity)
-    end
-
-    -- 火车头被挖掘 = 游戏结束
-    if entity.type == 'locomotive' then
-        local icw = ICW.get()
-        if icw.locomotive and icw.locomotive.valid and icw.locomotive.unit_number == entity.unit_number then
-
-        end
-    end
-end
-
-------------------------------------------------------------
 -- 新车厢被建造 - 检测是否连接到我们的火车
 ------------------------------------------------------------
 local function on_built_entity(event)
@@ -282,9 +235,9 @@ end
 Event.on_init(on_init)
 Event.add(defines.events.on_tick, on_tick)
 Event.add(defines.events.on_player_driving_changed_state, on_player_driving_changed_state)
-Event.add(defines.events.on_entity_died, on_entity_died)
-Event.add(defines.events.on_player_mined_entity, on_mined_entity)
-Event.add(defines.events.on_robot_mined_entity, on_mined_entity)
+Event.add(defines.events.on_entity_died, on_wagon_removed)
+Event.add(defines.events.on_player_mined_entity, on_wagon_removed)
+Event.add(defines.events.on_robot_mined_entity, on_wagon_removed)
 Event.add(defines.events.on_built_entity, on_built_entity)
 Event.add(defines.events.on_train_created, on_train_created)
 
