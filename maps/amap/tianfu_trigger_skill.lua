@@ -229,14 +229,7 @@ function Public.jika(player, q_idx)
     local magic = max_magicka * 2 * COEFF_REG[q_idx or 1] -- 抽奖力度基于最大法力值
 
     -- 创建宝箱并填充物品
-    Loot.cool_with_quality(player.physical_surface, player.physical_surface
-        .find_non_colliding_position("steel-chest", player.physical_position, 20, 1, true) or player.physical_position,
-        'steel-chest',
-        magic, player)
-
-    -- 显示消息
-    local msg = { 'amap.whatopen' }
-    Alert.alert_player(player, 5, msg)
+    Effects.award_steel_treasure(Loot, Alert, player, magic)
 
     new_print(player, { 'tianfu.jika_over' })
     return true
@@ -1046,13 +1039,7 @@ function Public.hyll(player, q_idx)
         local rpg_t = rpgtable.get('rpg_t')
         local luck = math.min(rpg_t[player.index].magicka, 1000)
         local magic = (luck * 4 + 100) * COEFF_REG[q_idx or 1]
-        Loot.cool_with_quality(player.physical_surface, player.physical_surface
-            .find_non_colliding_position("steel-chest", player.physical_position, 20, 1, true) or
-            player.physical_position, 'steel-chest',
-            magic, player)
-
-        local msg = { 'amap.whatopen' }
-        Alert.alert_player(player, 5, msg)
+        Effects.award_steel_treasure(Loot, Alert, player, magic)
         new_print(player, { 'tianfu.hyll_over' })
     end
 end

@@ -302,6 +302,15 @@ function Effects.expire_protection(state, data)
     end
 end
 
+-- Periodic and triggered treasure use one chest handoff. Callers keep
+-- their own luck roll, cooldown, quality input and success message.
+function Effects.award_steel_treasure(Loot, Alert, player, magic)
+    Loot.cool_with_quality(player.physical_surface, player.physical_surface
+        .find_non_colliding_position('steel-chest', player.physical_position, 20, 1, true) or
+        player.physical_position, 'steel-chest', magic, player)
+    Alert.alert_player(player, 5, {'amap.whatopen'})
+end
+
 -- A summoned unit is owned by its cast batch before its visible label is drawn.
 -- Non-unit summons still get a label and expiry, but never join a unit group.
 function Effects.enrol_summon(player, unit, batch, group)

@@ -1739,13 +1739,7 @@ function Public.smlw(player, q_idx)
     local luck = rpg_t[player.index].magicka
     if luck > 1000 then luck = 1000 end
     local magic = math.floor(luck * 3 * COEFF_REG[q_idx])
-    Loot.cool_with_quality(player.physical_surface, player.physical_surface
-        .find_non_colliding_position("steel-chest", player.physical_position, 20, 1, true) or
-        player.physical_position, 'steel-chest',
-        magic, player)
-
-    local msg = { 'amap.whatopen' }
-    Alert.alert_player(player, 5, msg)
+    Effects.award_steel_treasure(Loot, Alert, player, magic)
 
     new_print(player, { 'tianfu.smlw_over' })
     return true
