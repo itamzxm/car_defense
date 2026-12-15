@@ -350,4 +350,34 @@ function Effects.select_facing_targets(candidates, origin, direction)
     return selected
 end
 
+-- 两条激光技能共用齐射机制，数量、目标白名单和旧 Token 仍由各入口负责。
+function Effects.schedule_laser_volley(task, token, player, count)
+    for i = 1, count do
+        task.set_timeout_in_ticks(i * 15, token, player)
+    end
+end
+
+function Effects.fire_laser_volley(cache, player, goal)
+    local entities = cache.find_entities_cached(player.physical_surface, {
+        position = player.physical_position,
+        type = goal,
+        radius = 16,
+        force = game.forces.enemy,
+        limit = 20
+    })
+    for i = 1, 5 do
+        if #entities ~= 0 and i <= #entities then
+            player.physical_surface.create_entity({
+                name = 'laser',
+                position = player.physical_position,
+                force = 'player',
+                source = player.character,
+                target = entities[i],
+                speed = 1,
+                player = player
+            })
+        end
+    end
+end
+
 return Effects

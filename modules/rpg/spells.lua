@@ -121,26 +121,7 @@ local jx_timeout = Token.register(function(player)
 end)
 
 local jgq_work = Token.register(function(player)
-    local entities = EntityCache.find_entities_cached(player.physical_surface, {
-        position = player.physical_position,
-        type = goal,
-        radius = 16,
-        force = game.forces.enemy,
-        limit = 20
-    })
-    for i = 1, 5, 1 do
-        if #entities ~= 0 and i <= #entities then
-            local e = player.physical_surface.create_entity({
-                name = 'laser',
-                position = player.physical_position,
-                force = 'player',
-                source = player.character,
-                target = entities[i],
-                speed = 1,
-                player = player
-            })
-        end
-    end
+    Effects.fire_laser_volley(EntityCache, player, goal)
 end)
 
 local kill_forces = Token.register(function(data)
@@ -505,9 +486,7 @@ end
 function Public.jgq(position, surface, player, times)
     local count = times + 7
     if count > 17 then count = 17 end
-    for i = 1, count do
-        Task.set_timeout_in_ticks(i * 15, jgq_work, player)
-    end
+    Effects.schedule_laser_volley(Task, jgq_work, player, count)
     return true
 end
 
