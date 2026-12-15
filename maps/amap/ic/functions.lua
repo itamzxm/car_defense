@@ -11,6 +11,7 @@ local Task = require 'utils.task'
 local Token = require 'utils.token'
 local IC = require 'maps.amap.ic.table'
 local WPT = require 'maps.amap.table'
+local InteriorDoors = require 'maps.amap.interior_doors'
 
 local Public = {}
 local main_tile_name = 'black-refined-concrete'
@@ -635,32 +636,7 @@ local function construct_doors(car)
 
     local doors = IC.get('doors')
 
-    for _, x in pairs({area.left_top.x - 1.5, area.right_bottom.x + 1.5}) do
-        local p = {x = x, y = area.left_top.y + ((area.right_bottom.y - area.left_top.y) * 0.5)}
-        if p.x < 0 then
-            surface.set_tiles({{name = main_tile_name, position = {x = p.x + 0.5, y = p.y}}}, true)
-        else
-            surface.set_tiles({{name = main_tile_name, position = {x = p.x - 1, y = p.y}}}, true)
-        end
-        local e =
-            surface.create_entity(
-            {
-                name = 'car',
-                position = {x, area.left_top.y + ((area.right_bottom.y - area.left_top.y) * 0.5)},
-                force = 'neutral',
-                create_build_effect_smoke = false
-            }
-        )
-        e.destructible = false
-        e.minable_flag = false
-        e.operable = false
-        e.get_inventory(defines.inventory.fuel).insert({name = 'coal', count = 1})
-        if type(car.entity) == 'boolean' then
-            return
-        end
-        doors[e.unit_number] = car.entity.unit_number
-        car.doors[#car.doors + 1] = e
-    end
+    InteriorDoors.place_pair(surface, area, car, doors, main_tile_name)
 end
 
 local function get_player_data(player)
