@@ -282,6 +282,49 @@ local function create_dungeon_surface(surface_name)
     return surface
 end
 
+-- 矿与水的四邻格扩张。出生格、限额和引擎判定由玩法决定。
+-- 有格数硬上限时以硬上限裁剪本批（休息室矿）；否则按剩余规模裁剪。
+function Public.grow_cardinal_patch(cells, occupied, size, attempts, make_cell, accepts, remaining_tiles, stop_when_empty)
+    local vectors = {{0,-1},{-1,0},{1,0},{0,1}}
+    local patch_half = 50 -- 矿水边界不随房间尺寸设置变更。
+    local count = size
+    local limit = remaining_tiles
+    for _ = 1, attempts do
+        if (limit and limit <= 0) or (stop_when_empty and #cells == 0) then break end
+        local c = math.random(math.floor(size * 0.25) + 1, size)
+        local budget = limit or count
+        if budget < c then c = budget end
+        local before = #cells
+
+        for _ = 1, c do
+            if #cells == 0 then break end
+            local p0 = cells[math.random(1, #cells)].position
+            local x, y = p0.x, p0.y
+            -- 每步延续上次的排列，不能重置方向或跳过随机抽取。
+            table.shuffle_table(vectors)
+            for i = 1, 4 do
+                local nx, ny = x + vectors[i][1], y + vectors[i][2]
+                if nx >= -patch_half and nx <= patch_half
+                    and ny >= -patch_half and ny <= patch_half then
+                    local key = nx .. "_" .. ny
+                    if not occupied[key] then
+                        local p = {x = nx, y = ny}
+                        if not accepts or accepts(p) then
+                            occupied[key] = true
+                            cells[#cells + 1] = make_cell(p)
+                            break
+                        end
+                    end
+                end
+            end
+        end
+        local added = #cells - before
+        if limit then limit = limit - added end
+        count = count - added
+        if count <= 0 then break end
+    end
+end
+
 -- 益智副本共用场地。按原顺序逐格铺地，再围墙、常昼、开图。
 function Public.build_puzzle_room(surface, player)
     local position = {}

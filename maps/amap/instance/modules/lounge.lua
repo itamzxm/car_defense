@@ -110,119 +110,50 @@ local function get_unlocked_ore_pool()
     return pool
 end
 
--- 随机游走收集矿脉格子（参考 coin_mine generate_ore_vein，但不立即创建实体）
--- 区别：
---   - 目标格已有 resource 实体 / 已被占用 / 在中心禁区 / 水域 → 跳过（防脉间重叠）
---   - 格数达上限立即停止，返回实际收集的格子数组 [{position = {...}}, ...]
---   - 每格 amount 由调用方按总储量均摊（先收集完再统一创建，保证总量精确）
+-- 休息室先收集合法矿格，再由调用方按总储量均摊；不在扩张中创建实体。
 local function collect_ore_vein(surface, center_pos, size, max_tiles, occupied)
-    local vectors = {{0,-1},{-1,0},{1,0},{0,1}}
     local entities = {}
-
     local start = {x = center_pos.x, y = center_pos.y}
     if is_center_zone(start.x, start.y) then
         start = random_outside_center(CENTER_EXCLUDE)
     end
 
+    local function allows_ore(p)
+        return not is_center_zone(p.x, p.y)
+            and not is_position_on_resource(surface, p)
+            and surface.get_tile(p).name ~= "water"
+    end
+    local function ore_cell(p)
+        return {position = p}
+    end
     local start_key = start.x .. "_" .. start.y
-    if not occupied[start_key] and not is_center_zone(start.x, start.y)
-       and not is_position_on_resource(surface, start)
-       and surface.get_tile(start).name ~= "water" then
+    if not occupied[start_key] and allows_ore(start) then
         occupied[start_key] = true
-        entities[#entities + 1] = {position = start}
+        entities[#entities + 1] = ore_cell(start)
     end
 
-    local count = size
-    local max = max_tiles - #entities
-
-    for _ = 1, 128 do
-        if max <= 0 then break end
-
-        local c = math.random(math.floor(size * 0.25) + 1, size)
-        if c > max then c = max end
-
-        local placed_count = #entities
-
-        for _ = 1, c do
-            if #entities == 0 or max <= 0 then break end
-
-            local r = math.random(1, #entities)
-            local position = {x = entities[r].position.x, y = entities[r].position.y}
-
-            table.shuffle_table(vectors)
-            for i = 1, 4 do
-                local p = {x = position.x + vectors[i][1], y = position.y + vectors[i][2]}
-                if p.x >= -50 and p.x <= 50 and p.y >= -50 and p.y <= 50 then
-                    local pk = p.x .. "_" .. p.y
-                    if not occupied[pk] and not is_center_zone(p.x, p.y)
-                       and not is_position_on_resource(surface, p)
-                       and surface.get_tile(p).name ~= "water" then
-                        position.x = p.x
-                        position.y = p.y
-                        occupied[pk] = true
-                        entities[#entities + 1] = {position = p}
-                        break
-                    end
-                end
-            end
-        end
-
-        local added = #entities - placed_count
-        max = max - added
-        count = count - added
-        if count <= 0 then break end
-    end
-
+    Instance.grow_cardinal_patch(entities, occupied, size, 128, ore_cell, allows_ore, max_tiles - #entities)
     return entities
 end
 
--- 不规则水域（参考 coin_mine generate_water_vein，避开中心禁区）
+local function allows_water(p)
+    return not is_center_zone(p.x, p.y)
+end
+
+local function water_tile(position)
+    return {name = "water", position = position}
+end
+
 local function generate_water_vein(surface, center_pos, size)
-    local vectors = {{0,-1},{-1,0},{1,0},{0,1}}
-    local water_positions = {}
+    local occupied = {}
     local water_tiles = {}
 
     if not is_center_zone(center_pos.x, center_pos.y) then
-        water_tiles[#water_tiles + 1] = {name = "water", position = center_pos}
-        water_positions[center_pos.x .. "_" .. center_pos.y] = true
+        water_tiles[#water_tiles + 1] = water_tile(center_pos)
+        occupied[center_pos.x .. "_" .. center_pos.y] = true
     end
 
-    local count = size
-
-    for _ = 1, 64 do
-        if #water_tiles == 0 then break end
-
-        local c = math.random(math.floor(size * 0.25) + 1, size)
-        if count < c then c = count end
-
-        local placed_water_count = #water_tiles
-
-        for _ = 1, c do
-            if #water_tiles == 0 then break end
-
-            local r = math.random(1, #water_tiles)
-            local position = {x = water_tiles[r].position.x, y = water_tiles[r].position.y}
-
-            table.shuffle_table(vectors)
-            for i = 1, 4 do
-                local p = {x = position.x + vectors[i][1], y = position.y + vectors[i][2]}
-                if p.x >= -50 and p.x <= 50 and p.y >= -50 and p.y <= 50 then
-                    local pk = p.x .. "_" .. p.y
-                    if not water_positions[pk] and not is_center_zone(p.x, p.y) then
-                        position.x = p.x
-                        position.y = p.y
-                        water_positions[pk] = true
-                        water_tiles[#water_tiles + 1] = {name = "water", position = p}
-                        break
-                    end
-                end
-            end
-        end
-
-        count = count - (#water_tiles - placed_water_count)
-        if count <= 0 then break end
-    end
-
+    Instance.grow_cardinal_patch(water_tiles, occupied, size, 64, water_tile, allows_water, nil, true)
     if #water_tiles > 0 then
         surface.set_tiles(water_tiles)
     end

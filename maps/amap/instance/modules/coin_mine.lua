@@ -200,150 +200,33 @@ end
 --==============================================================================
 
 local function generate_ore_vein(surface, center_pos, ore_type, size)
-    local vectors = {{0,-1},{-1,0},{1,0},{0,1}}
-    local ore_positions = {}
-    local ore_entities = {}
-
-    local amount = 500 + math.random(0, 500)
-    ore_entities[#ore_entities + 1] = {name = ore_type, position = center_pos, amount = amount}
-    ore_positions[center_pos.x .. "_" .. center_pos.y] = true
-
-    local count = size
-
-    for _ = 1, 128 do
-        local c = math.random(math.floor(size * 0.25) + 1, size)
-        if count < c then c = count end
-
-        local placed_ore_count = #ore_entities
-
-        for _ = 1, c do
-            if #ore_entities == 0 then break end
-
-            local r = math.random(1, #ore_entities)
-            local position = {x = ore_entities[r].position.x, y = ore_entities[r].position.y}
-
-            table.shuffle_table(vectors)
-            for i = 1, 4 do
-                local p = {x = position.x + vectors[i][1], y = position.y + vectors[i][2]}
-                if p.x >= -50 and p.x <= 50 and p.y >= -50 and p.y <= 50 then
-                    if not ore_positions[p.x .. "_" .. p.y] then
-                        position.x = p.x
-                        position.y = p.y
-                        ore_positions[p.x .. "_" .. p.y] = true
-                        local new_amount = 500 + math.random(0, 500)
-                        ore_entities[#ore_entities + 1] = {name = ore_type, position = p, amount = new_amount}
-                        break
-                    end
-                end
-            end
-        end
-
-        count = count - (#ore_entities - placed_ore_count)
-        if count <= 0 then break end
+    local function ore(position)
+        return {name = ore_type, position = position, amount = 500 + math.random(0, 500)}
     end
-
+    local ore_entities = {ore(center_pos)}
+    local occupied = {[center_pos.x .. "_" .. center_pos.y] = true}
+    Instance.grow_cardinal_patch(ore_entities, occupied, size, 128, ore)
     for _, e in pairs(ore_entities) do
         surface.create_entity(e)
     end
 end
 
+local function water_tile(position)
+    return {name = "water", position = position}
+end
+
 local function generate_water_vein(surface, center_pos, size)
-    local vectors = {{0,-1},{-1,0},{1,0},{0,1}}
-    local water_positions = {}
-    local water_tiles = {}
-
-    water_tiles[#water_tiles + 1] = {name = "water", position = center_pos}
-    water_positions[center_pos.x .. "_" .. center_pos.y] = true
-
-    local count = size
-
-    for _ = 1, 64 do
-        local c = math.random(math.floor(size * 0.25) + 1, size)
-        if count < c then c = count end
-
-        local placed_water_count = #water_tiles
-
-        for _ = 1, c do
-            if #water_tiles == 0 then break end
-
-            local r = math.random(1, #water_tiles)
-            local position = {x = water_tiles[r].position.x, y = water_tiles[r].position.y}
-
-            table.shuffle_table(vectors)
-            for i = 1, 4 do
-                local p = {x = position.x + vectors[i][1], y = position.y + vectors[i][2]}
-                if p.x >= -50 and p.x <= 50 and p.y >= -50 and p.y <= 50 then
-                    if not water_positions[p.x .. "_" .. p.y] then
-                        position.x = p.x
-                        position.y = p.y
-                        water_positions[p.x .. "_" .. p.y] = true
-                        water_tiles[#water_tiles + 1] = {name = "water", position = p}
-                        break
-                    end
-                end
-            end
-        end
-
-        count = count - (#water_tiles - placed_water_count)
-        if count <= 0 then break end
-    end
-
+    local water_tiles = {water_tile(center_pos)}
+    local occupied = {[center_pos.x .. "_" .. center_pos.y] = true}
+    Instance.grow_cardinal_patch(water_tiles, occupied, size, 64, water_tile)
     surface.set_tiles(water_tiles)
 end
 
-local function generate_oil_patch(surface, center_pos, size)
-    local vectors = {{0,-1},{-1,0},{1,0},{0,1},{-1,-1},{1,-1},{-1,1},{1,1}}
-    local oil_positions = {}
-    local oil_entities = {}
-
+local function generate_oil_patch(surface, center_pos)
+    -- 唯一一口油井原本就是种子；保留根坐标检查、储量抽签和原生提交顺序。
     local amount = 100000 + math.random(0, 66667)
-    oil_entities[#oil_entities + 1] = {name = "crude-oil", position = center_pos, amount = amount}
-    oil_positions[center_pos.x .. "_" .. center_pos.y] = true
-
-    local count = size
-    local max_oil_wells = 1
-
-    for _ = 1, 16 do
-        if #oil_entities >= max_oil_wells then break end
-
-        local c = math.random(math.floor(size * 0.25) + 1, size)
-        if count < c then c = count end
-
-        local placed_oil_count = #oil_entities
-
-        for _ = 1, c do
-            if #oil_entities >= max_oil_wells then break end
-            if #oil_entities == 0 then break end
-
-            local r = math.random(1, #oil_entities)
-            local position = {x = oil_entities[r].position.x, y = oil_entities[r].position.y}
-
-            table.shuffle_table(vectors)
-            for i = 1, 8 do
-                local p = {x = position.x + vectors[i][1], y = position.y + vectors[i][2]}
-                if p.x >= -50 and p.x <= 50 and p.y >= -50 and p.y <= 50 then
-                    if not oil_positions[p.x .. "_" .. p.y] then
-                        local tile = surface.get_tile(p.x, p.y)
-                        if tile.name ~= "water" then
-                            position.x = p.x
-                            position.y = p.y
-                            oil_positions[p.x .. "_" .. p.y] = true
-                            local new_amount = 100000 + math.random(0, 66667)
-                            oil_entities[#oil_entities + 1] = {name = "crude-oil", position = p, amount = new_amount}
-                            break
-                        end
-                    end
-                end
-            end
-        end
-
-        count = count - (#oil_entities - placed_oil_count)
-        if count <= 0 then break end
-    end
-
-    for _, e in pairs(oil_entities) do
-        surface.create_entity(e)
-    end
+    local _ = center_pos.x .. "_" .. center_pos.y
+    surface.create_entity({name = "crude-oil", position = center_pos, amount = amount})
 end
 
 -- 创建市场 + 回收箱（与原 dungeon.lua create_dungeon_market 一致）
@@ -559,8 +442,9 @@ function M.on_surface_init(surface, player, data, difficulty)
     -- 3 处油井
     for i = 1, 3 do
         local pos = {x = math.random(-40, 40), y = math.random(-40, 40)}
-        local size = math.random(8, 15)
-        generate_oil_patch(surface, pos, size)
+        -- 原来的一口油井也会消耗这次地块规模抽签，后续地形依赖其随机流。
+        math.random(8, 15)
+        generate_oil_patch(surface, pos)
     end
 
     -- 市场 + 回收箱
