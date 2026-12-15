@@ -134,8 +134,8 @@ Public.clear_registered_car = clear_registered_car
 Public.sync_online_car_registry = sync_online_car_registry
 
 local function get_car_index()
-    local all_cars = {}
-    local spider_cars = {}
+    local indices, weights = {}, {}
+    local spider_indices, spider_weights
     local rpg_t = RPG.get('rpg_t')
     local this = WPT.get()
     local active_surface_index = this.active_surface_index
@@ -182,40 +182,24 @@ local function get_car_index()
             local all_weight = base_weight + time_weight + rpg_weight + nest_wegiht
             --   game.print("总权重为: " .. all_weight .. '')
 
-            local id = #all_cars + 1
-            all_cars[id] = {}
-            all_cars[id].index = player.index
-            all_cars[id].weight = all_weight
-            local sipder_id = #spider_cars + 1
+            -- Write the raffle columns in the same dense candidate order
+            -- as the old record list, without allocating a second record for spiders.
+            indices[#indices + 1] = player.index
+            weights[#weights + 1] = all_weight
             if this.had_sipder[player.index] then
-                spider_cars[sipder_id] = {}
-                spider_cars[sipder_id].index = player.index
-                spider_cars[sipder_id].weight = all_weight
+                if not spider_indices then spider_indices, spider_weights = {}, {} end
+                spider_indices[#spider_indices + 1] = player.index
+                spider_weights[#spider_weights + 1] = all_weight
             end
         end
         
         ::continue::
     end
 
-    if #spider_cars ~= 0 then
-        local k_rand
-        k_rand = math.random(1, 3)
-        if k_rand == 1 then
-            all_cars = spider_cars
-        end
-
+    if spider_indices and math.random(1, 3) == 1 then
+        return Rand.raffle(spider_indices, spider_weights)
     end
-
-    local choices = {
-        indexs = {},
-        weights = {}
-    }
-    for _, car in pairs(all_cars) do
-        table.insert(choices.indexs, car.index)
-        table.insert(choices.weights, car.weight)
-    end
-    --  game.print("总随机成员 " .. #all_cars .. '')
-    return Rand.raffle(choices.indexs, choices.weights)
+    return Rand.raffle(indices, weights)
 end
 
 function Public.get_random_car(print)
