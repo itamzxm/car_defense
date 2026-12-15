@@ -302,6 +302,17 @@ function Effects.expire_protection(state, data)
     end
 end
 
+-- Recovery after a base teleport or a summon. Other worlds keep their own
+-- relocation rules; the queried surface is the one used for teleport.
+function Effects.unstuck_nauvis(index)
+    local player = game.get_player(index)
+    local surface = player.physical_surface
+    if player.physical_surface.name ~= 'nauvis' then return end
+    local position = surface.find_non_colliding_position('character', player.physical_position, 32, 0.5)
+    if not position then return end
+    player.teleport(position, surface)
+end
+
 -- Periodic and triggered treasure use one chest handoff. Callers keep
 -- their own luck roll, cooldown, quality input and success message.
 function Effects.award_steel_treasure(Loot, Alert, player, magic)

@@ -8,6 +8,8 @@ local RPG = require 'modules.rpg.table'
 local Alert = require 'utils.alert'
 local Effects = require 'maps.amap.tianfu_effects'
 
+Public.unstuck_player = Effects.unstuck_nauvis
+
 local car_weiht = {
     ["car"] = 10,
     ["tank"] = 60,

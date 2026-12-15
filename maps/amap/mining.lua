@@ -14,16 +14,7 @@ local ent_to_create = {'biter-spawner', 'spitter-spawner'}
 
 
 
-local function unstuck_player(index)
-  local player = game.get_player(index)
-  local surface = player.physical_surface
-  if player.physical_surface.name ~= 'nauvis' then return end
-  local position = surface.find_non_colliding_position('character', player.physical_position, 32, 0.5)
-  if not position then
-    return
-  end
-  player.teleport(position, surface)
-end
+local unstuck_player = Functions.unstuck_player
 
 local do_biter =
 Token.register(

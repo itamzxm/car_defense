@@ -92,14 +92,7 @@ local function deal_damage_with_floating_text(target_entity, player, damage_amou
     return true
 end
 
-local function unstuck_player(index)
-    local player = game.get_player(index)
-    local surface = player.physical_surface
-    if player.physical_surface.name ~= 'nauvis' then return end
-    local position = surface.find_non_colliding_position('character', player.physical_position, 32, 0.5)
-    if not position then return end
-    player.teleport(position, surface)
-end
+local unstuck_player = Effects.unstuck_nauvis
 
 -- 五处法术（huo_dun/shui_long_dan/lightning_chain/huanxing_huoshan_penfa/leizhenyu）共用的法强伤害系数：
 -- 读玩家 magicka 封顶 3000，与原先五处内联块逐行等价（数值未动）。

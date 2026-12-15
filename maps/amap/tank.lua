@@ -63,16 +63,7 @@ local entities_that_earn_coins = {
     ['flamethrower-turret'] = true
 }
 
-local function unstuck_player(index)
-  local player = game.get_player(index)
-  local surface = player.physical_surface
-  if player.physical_surface.name ~= 'nauvis' then return end
-  local position = surface.find_non_colliding_position('character', player.physical_position, 32, 0.5)
-  if not position then
-    return
-  end
-  player.teleport(position, surface)
-end
+local unstuck_player = Functions.unstuck_player
 
 -- Token 1/3（zysc）：市场搬迁仪式——拆旧商店、silo 上方重建 market、刷新货架、清火车组装机、全员解卡；
 -- 由 tpshop（世界7，每 5 分钟轮询）延迟 1 分钟投递。
