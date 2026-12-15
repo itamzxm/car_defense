@@ -9,6 +9,7 @@ local RecipeValue = require 'maps.amap.recipe_value'
 local Event = require 'utils.event'
 local Gui = require 'utils.gui'
 local World = require 'maps.amap.world.framework'
+local Effects = require 'maps.amap.tianfu_effects'
 
 local Public = {}
 
@@ -196,14 +197,7 @@ local function new_print(player, text)
     if not this.mw_print_cooldown then this.mw_print_cooldown = {} end
     if this.mw_print_cooldown[player.index] and tick - this.mw_print_cooldown[player.index] < 30 then return end
     this.mw_print_cooldown[player.index] = tick
-    for _, p in pairs(game.connected_players) do
-        if player.physical_surface == p.surface then
-            p.create_local_flying_text{
-                text = text, color = player.color,
-                position = player.physical_position, speed = 0.8
-            }
-        end
-    end
+    Effects.flying_text_nearby(player, text, false)
 end
 
 ----------------------------------------------------------------

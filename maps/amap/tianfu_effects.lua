@@ -380,4 +380,41 @@ function Effects.fire_laser_volley(cache, player, goal)
     end
 end
 
+-- Do not cache the origin surface: emitting to one recipient can change
+-- what the next recipient sees. Only once-talents test the viewed surface.
+function Effects.flying_text_nearby(player, text, viewed_surface)
+    for _, target_player in pairs(game.connected_players) do
+        local origin_surface
+        if viewed_surface then
+            origin_surface = player.surface
+        else
+            origin_surface = player.physical_surface
+        end
+        if origin_surface == target_player.surface then
+            target_player.create_local_flying_text{
+                text = text,
+                color = player.color,
+                position = player.physical_position,
+                speed = 0.8
+            }
+        end
+    end
+end
+
+function Effects.talent_notice(WPT, player, text, viewed_surface)
+    local this = WPT.get()
+    local tick = game.tick
+    local player_index = player.index
+    if not this.print_cooldown then
+        this.print_cooldown = {}
+    end
+
+    if this.print_cooldown[player_index] and tick - this.print_cooldown[player_index] < 30 then
+        return
+    end
+
+    this.print_cooldown[player_index] = tick
+    Effects.flying_text_nearby(player, text, viewed_surface)
+end
+
 return Effects

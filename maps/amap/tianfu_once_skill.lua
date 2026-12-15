@@ -5,6 +5,7 @@ local Alert = require 'utils.alert'
 local rpgtable = require 'modules.rpg.table'
 local TPT = require 'maps.amap.tianfu_table'
 local WPT = require 'maps.amap.table'
+local Effects = require 'maps.amap.tianfu_effects'
 local TianfuQuality = require 'maps.amap.tianfu_quality'  -- 天赋品质系统 helper（方案 D）
 
 local Public = {}
@@ -16,30 +17,7 @@ local QUALITY_NAMES = TianfuQuality.item_names
 
 -- 辅助函数
 local function new_print(player, text, q_idx)
-    local this = WPT.get()
-    local tick = game.tick
-    local player_index = player.index
-
-    if not this.print_cooldown then
-        this.print_cooldown = {}
-    end
-
-    if this.print_cooldown[player_index] and tick - this.print_cooldown[player_index] < 30 then
-        return
-    end
-
-    this.print_cooldown[player_index] = tick
-
-    for _, target_player in pairs(game.connected_players) do
-        if player.surface == target_player.surface then
-            target_player.create_local_flying_text{
-                text = text,
-                color = player.color,
-                position = player.physical_position,
-                speed = 0.8
-            }
-        end
-    end
+    Effects.talent_notice(WPT, player, text, true)
 end
 
 -- 一次性技能函数定义

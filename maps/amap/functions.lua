@@ -6,6 +6,7 @@ local Rand = require 'maps.amap.random'
 local WD = require 'modules.wave_defense.table'
 local RPG = require 'modules.rpg.table'
 local Alert = require 'utils.alert'
+local Effects = require 'maps.amap.tianfu_effects'
 
 local car_weiht = {
     ["car"] = 10,
@@ -60,32 +61,9 @@ function Public.talent_item_recipient(player, item_name, count)
     return target
 end
 
--- 物理地表上的浮字广播，共用玩家冷却。一次性天赋按视角地表筛选，单独处理。
+-- 普通天赋按物理地表筛选，共用玩家提示冷却。
 function Public.print_nearby(player, text)
-    local this = WPT.get()
-    local tick = game.tick
-    local player_index = player.index
-
-    if not this.print_cooldown then
-        this.print_cooldown = {}
-    end
-
-    if this.print_cooldown[player_index] and tick - this.print_cooldown[player_index] < 30 then
-        return
-    end
-
-    this.print_cooldown[player_index] = tick
-
-    for _, target_player in pairs(game.connected_players) do
-        if player.physical_surface == target_player.surface then
-            target_player.create_local_flying_text{
-                text = text,
-                color = player.color,
-                position = player.physical_position,
-                speed = 0.8
-            }
-        end
-    end
+    Effects.talent_notice(WPT, player, text, false)
 end
 
 function Public.is_highest_attribute(player, attribute_name)
