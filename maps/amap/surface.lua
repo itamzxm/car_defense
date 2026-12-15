@@ -4,11 +4,11 @@ local Reset = require 'maps.amap.soft_reset'
 local diff=require 'maps.amap.diff'
 local Event = require 'utils.event'
 local WorldTable = require 'maps.amap.world.world_table'
+local WPT = require 'maps.amap.table'
 local World = require 'maps.amap.world.framework'  -- 世界框架
 local Public = {apply_earth_gleba = Reset.apply_earth_gleba}
 
 local this = {
-    active_surface_index = nil,
     surface_name = surface_name,
 }
 
@@ -27,7 +27,7 @@ local starting_items = {
 }
 
 
-function Public.create_yiciyuan_surface()
+local function create_yiciyuan_surface()
    local map_gen_settings
   if script.active_mods["space-age"] then
     map_gen_settings = game.planets["nauvis"].prototype.map_gen_settings
@@ -66,7 +66,7 @@ local new_surface = game.create_surface(this.old_name .. '_' .. tostring(this.yi
 end
  
  
-function Public.create_surface()
+local function reset_nauvis()
   local map=diff.get()
   local surface_configs = WorldTable.get('surface_configs')
   local map_gen_settings={}
@@ -112,9 +112,92 @@ function Public.create_surface()
 	end
 
     
-  this.active_surface_index = Reset.soft_reset_map(game.surfaces['nauvis'], map_gen_settings, starting_items, map.world).index
+    return Reset.soft_reset_map(game.surfaces['nauvis'], map_gen_settings, starting_items, map.world)
+end
 
-    return this.active_surface_index
+local function create_ore(surface, position)
+    local ores = {'iron-ore', 'copper-ore', 'stone', 'coal'}
+    local dist = 5
+    local amount_multiplier = 2
+    local directions = {{1, 1}, {-1, 1}, {1, -1}, {-1, -1}}
+
+    for quadrant, dir in ipairs(directions) do
+        for a = 1, 40 do
+            for b = 1, 40 do
+                local p = {
+                    position.x + (a + dist) * dir[1],
+                    position.y + (b + dist) * dir[2]
+                }
+                surface.create_entity({
+                    name = ores[quadrant],
+                    position = p,
+                    amount = 250 * amount_multiplier
+                })
+            end
+        end
+    end
+end
+local function create_water(surface, position)
+    for i = 1, 3 do
+        for b = 1, 3 do
+            local p = {
+                x = position.x - b + 2,
+                y = position.y - i - 2
+            }
+            if surface.can_place_entity {
+                name = "steel-chest",
+                position = p
+            } then
+                surface.set_tiles({{
+                    name = "water",
+                    position = p
+                }})
+            end
+        end
+    end
+    local entities = surface.find_entities_filtered {
+        position = {
+            x = position.x,
+            y = position.y + 4
+        },
+        name = "crude-oil",
+        radius = 25
+    }
+    if #entities == 0 then
+        surface.create_entity({
+            name = "crude-oil",
+            position = {
+                x = position.x,
+                y = position.y + 4
+            }
+        })
+    end
+
+end
+
+-- Native surface callbacks can run during clearing or generation. Publish to
+-- the live round only after the Nauvis reset, before creating the auxiliary.
+function Public.replace_round_surfaces(round, world)
+    local previous = round.yiciyuan_surface
+    if previous and previous.valid then
+        game.delete_surface(previous.name)
+        round.yiciyuan_surface = nil
+    end
+
+    round.active_surface_index = reset_nauvis().index
+    if world ~= 7 and world ~= 8 and world ~= 13 then return end
+
+    round.yiciyuan_surface = create_yiciyuan_surface()
+    local chest = round.yiciyuan_surface.create_entity{
+        name = 'linked-chest', position = {x = 0, y = 0},
+        force = 'player', create_build_effect_smoke = false
+    }
+    chest.destructible = false
+    chest.minable_flag = false
+    local surface = round.yiciyuan_surface
+    local position = {x = 0, y = 0}
+    create_ore(surface, position)
+    create_water(surface, position)
 end
 
 function Public.get_surface_name()
@@ -122,6 +205,7 @@ function Public.get_surface_name()
 end
 
 function Public.get(key)
+    if key == 'active_surface_index' then return WPT.get(key) end
     if key then
         return this[key]
     else

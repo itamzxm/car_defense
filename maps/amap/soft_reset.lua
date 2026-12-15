@@ -173,11 +173,9 @@ local function clear_linked_chest_inventories()
         end
     end
 end
-function Public.soft_reset_map(old_surface, map_gen_settings, player_starting_items, world_number)
+function Public.soft_reset_map(new_surface, map_gen_settings, player_starting_items, world_number)
 
     local this = WPT.get()
-
-    local new_surface = game.surfaces["nauvis"]
 
     if map_gen_settings then
         -- 确保我们有一个新的随机种子，除非传入参数指定了旧种子
