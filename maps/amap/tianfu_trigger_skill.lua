@@ -815,9 +815,7 @@ function Public.mijingzhang(player, q_idx)
         type = goal
     })
     if enemies and #enemies > 0 then
-        Effects.sort_nearest(enemies, player)
-        
-        local target = enemies[1]
+        local target = Effects.nearest(enemies, player)
         local target_position = target.position
         if target.valid then
             

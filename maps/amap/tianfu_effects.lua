@@ -146,6 +146,10 @@ function Effects.sort_lowest_health(enemies)
 end
 -- 排序原地改变查询结果。沿用 table.sort 的比较和同距次序，不能改成只取前几个。
 -- 排序中没有技能回调。仅在这一次排序内共享原点与距离，少量目标免建索引。
+local function squared_distance(pos, origin)
+    return (pos.x - origin.x) ^ 2 + (pos.y - origin.y) ^ 2
+end
+
 function Effects.sort_nearest(enemies, player)
     if #enemies < 2 then return end
     local origin
@@ -154,7 +158,7 @@ function Effects.sort_nearest(enemies, player)
         if not entity or not entity.valid then return math.huge end
         local pos = entity.position
         origin = origin or player.physical_position
-        local d = (pos.x - origin.x) ^ 2 + (pos.y - origin.y) ^ 2
+        local d = squared_distance(pos, origin)
         if distances then distances[entity] = d end
         return d
     end
@@ -164,6 +168,38 @@ function Effects.sort_nearest(enemies, player)
         end
         return distance(a) < distance(b)
     end)
+end
+-- 只用于一次性结果、且调用者只需第一名。最小值同距时保留旧排序的选择。
+function Effects.nearest(enemies, player)
+    local count = #enemies
+    if count <= 1 then return enemies[1] end
+    if count <= 3 then
+        Effects.sort_nearest(enemies, player)
+        return enemies[1]
+    end
+    local origin, best
+    local distances, best_distance, tied = {}, math.huge, false
+    for i = 1, count do
+        local entity = enemies[i]
+        local d = math.huge
+        if entity.valid then
+            local pos = entity.position
+            origin = origin or player.physical_position
+            d = squared_distance(pos, origin)
+        end
+        distances[entity] = d
+        if d < best_distance then
+            best, best_distance, tied = entity, d, false
+        elseif d == best_distance then
+            tied = true
+        end
+    end
+    if tied or not best then
+        -- Same input order, distances and strict comparator as the legacy sort.
+        table.sort(enemies, function(a, b) return distances[a] < distances[b] end)
+        return enemies[1]
+    end
+    return best
 end
 -- 空区只做存在性检查，非空时仍完整取回，保留引擎返回的次序。
 -- filter 仅供本次查询使用，不能把计数上限带进 find。
