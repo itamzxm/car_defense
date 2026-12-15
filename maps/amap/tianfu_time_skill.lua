@@ -3645,68 +3645,34 @@ function Public.lidazhuanfei(player, q_idx)
     return true
 end
 
--- 物品按名称直接查。候选顺序来自背包格，不遍历此配置，也不合并同名不同品质。
+-- 宝物白名单只决定哪些物品可升品质，顺序仍由背包格决定。
+-- 共同条目一次读取市场的基准价与稀有度，不读取随机报价。
+local treasure_market_items = {
+    'submachine-gun', 'shotgun', 'tank-machine-gun', 'combat-shotgun',
+    'rocket-launcher', 'land-mine', 'firearm-magazine', 'piercing-rounds-magazine',
+    'uranium-rounds-magazine', 'shotgun-shell', 'piercing-shotgun-shell', 'cannon-shell',
+    'explosive-cannon-shell', 'uranium-cannon-shell', 'explosive-uranium-cannon-shell', 'artillery-shell',
+    'rocket', 'explosive-rocket', 'atomic-bomb', 'flamethrower-ammo',
+    'grenade', 'slowdown-capsule', 'defender-capsule', 'distractor-capsule',
+    'light-armor', 'heavy-armor', 'modular-armor', 'power-armor',
+    'power-armor-mk2', 'solar-panel-equipment', 'energy-shield-equipment', 'energy-shield-mk2-equipment',
+    'battery-equipment', 'battery-mk2-equipment', 'personal-laser-defense-equipment', 'discharge-defense-equipment',
+    'belt-immunity-equipment', 'exoskeleton-equipment', 'personal-roboport-equipment', 'personal-roboport-mk2-equipment',
+    'night-vision-equipment', 'stone-wall', 'gate', 'gun-turret',
+    'laser-turret', 'artillery-turret', 'tesla-turret', 'rocket-turret',
+}
+-- 宝物独有的平衡定价不跟随市场。
 local treasure_items = {
-    -- 【weapons表】枪械类武器
-    ['submachine-gun'] = {value = 50, rarity = 2},
-    ['shotgun'] = {value = 40, rarity = 2},
-    ['tank-machine-gun'] = {value = 600, rarity = 3},
-    ['combat-shotgun'] = {value = 400, rarity = 5},
-    ['rocket-launcher'] = {value = 500, rarity = 5},
-    ['land-mine'] = {value = 10, rarity = 4},
-    -- 【ammo表】弹药类
-    ['firearm-magazine'] = {value = 3, rarity = 1},
-    ['piercing-rounds-magazine'] = {value = 6, rarity = 4},
-    ['uranium-rounds-magazine'] = {value = 20, rarity = 8},
-    ['shotgun-shell'] = {value = 3, rarity = 1},
-    ['piercing-shotgun-shell'] = {value = 8, rarity = 5},
-    ['cannon-shell'] = {value = 8, rarity = 4},
-    ['explosive-cannon-shell'] = {value = 12, rarity = 5},
-    ['uranium-cannon-shell'] = {value = 16, rarity = 7},
-    ['explosive-uranium-cannon-shell'] = {value = 20, rarity = 8},
-    ['artillery-shell'] = {value = 64, rarity = 300},
-    ['rocket'] = {value = 45, rarity = 7},
-    ['explosive-rocket'] = {value = 50, rarity = 7},
-    ['atomic-bomb'] = {value = 15000, rarity = 10},
-    ['flamethrower-ammo'] = {value = 20, rarity = 6},
-    -- 【caspules表】投掷类和胶囊类
-    ['grenade'] = {value = 16, rarity = 2},
     ['cluster-grenade'] = {value = 55, rarity = 5},
     ['poison-capsule'] = {value = 28, rarity = 6},
-    ['slowdown-capsule'] = {value = 8, rarity = 1},
-    ['defender-capsule'] = {value = 10, rarity = 1},
-    ['distractor-capsule'] = {value = 30, rarity = 3},
     ['destroyer-capsule'] = {value = 70, rarity = 5},
-    -- 【armor表】护甲类（战斗相关）
-    ['light-armor'] = {value = 25, rarity = 1},
-    ['heavy-armor'] = {value = 250, rarity = 4},
-    ['modular-armor'] = {value = 750, rarity = 5},
-    ['power-armor'] = {value = 5000, rarity = 6},
-    ['power-armor-mk2'] = {value = 35000, rarity = 10},
-    -- 【equipment表】装备模块（战斗相关）
-    ['solar-panel-equipment'] = {value = 240, rarity = 3},
     ['fission-reactor-equipment'] = {value = 9000, rarity = 7},
-    ['energy-shield-equipment'] = {value = 400, rarity = 6},
-    ['energy-shield-mk2-equipment'] = {value = 4000, rarity = 8},
-    ['battery-equipment'] = {value = 160, rarity = 2},
-    ['battery-mk2-equipment'] = {value = 5000, rarity = 8},
-    ['personal-laser-defense-equipment'] = {value = 4000, rarity = 7},
-    ['discharge-defense-equipment'] = {value = 7000, rarity = 8},
-    ['belt-immunity-equipment'] = {value = 200, rarity = 1},
-    ['exoskeleton-equipment'] = {value = 1000, rarity = 3},
-    ['personal-roboport-equipment'] = {value = 1000, rarity = 3},
-    ['personal-roboport-mk2-equipment'] = {value = 5000, rarity = 8},
-    ['night-vision-equipment'] = {value = 250, rarity = 1},
-    -- 【defense表】防御建筑（战斗相关）
-    ['stone-wall'] = {value = 4, rarity = 1},
-    ['gate'] = {value = 8, rarity = 1},
-    ['gun-turret'] = {value = 64, rarity = 1},
-    ['laser-turret'] = {value = 1024, rarity = 6},
     ['flamethrower-turret'] = {value = 10048, rarity = 6},
-    ['artillery-turret'] = {value = 15192, rarity = 8},
-    ['tesla-turret'] = {value = 30750, rarity = 8},
-    ['rocket-turret'] = {value = 10000, rarity = 8},
 }
+for _, name in ipairs(treasure_market_items) do
+    local value, rarity = BasicMarkets.get_item_value(name), BasicMarkets.get_item_rarity(name)
+    treasure_items[name] = {value = value, rarity = rarity}
+end
 
 local quality_rank = {}
 for rank, name in ipairs(QUALITY_NAMES) do
