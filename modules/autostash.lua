@@ -460,17 +460,6 @@ local function auto_stash(player, event)
 
     this.floating_text_y_offsets = {}
 
-    local hotbar_items = {}
-    local quick_bar_width = player.quick_bar_width or 10
-    for i = 1, 100, 1 do
-        local page = math.floor((i-1) / quick_bar_width) + 1
-        local slot_index = ((i-1) % quick_bar_width) + 1
-        local prototype = player.get_quick_bar_slot(page, slot_index)
-        if prototype and prototype.name then
-            hotbar_items[prototype.name] = true
-        end
-    end
-
     local furnaceList = {
         ['coal'] = 0,
         ['iron-ore'] = 0,
