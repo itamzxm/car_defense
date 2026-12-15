@@ -289,8 +289,29 @@ local spawn_check = spawn_size + 96
 --blue-refined-concrete
 local waters = {"water-shallow","water"}
 
-local function is_water(position, seed)
-	if math.abs(position.y) <= spawn_check or math.abs(position.x) <= spawn_check then
+local normal_water_abs, normal_water_random, normal_water_insert = math.abs, math.random, table.insert
+
+-- A simplex corner is bounded by sqrt(2)*r*(0.5-r^2)^4, maximized
+-- at r^2=1/18. The three corners times 70 and the positive normalized
+-- cave_ponds weights stay below 3: the border moves by under 30 tiles.
+-- Classify only whole ordinary chunks outside a 32-tile guard band.
+local function water_chunk_form(area, seed)
+    if type(area) ~= 'table' or getmetatable(area) ~= nil
+        or math.abs ~= normal_water_abs or math.random ~= normal_water_random or table.insert ~= normal_water_insert
+        or type(seed) ~= 'number' or not (seed >= 0 and seed <= 0xffffffff) or seed % 1 ~= 0 then return end
+    local first, last = area.left_top, area.right_bottom
+    if type(first) ~= 'table' or getmetatable(first) ~= nil or type(last) ~= 'table' or getmetatable(last) ~= nil then return end
+    local x0, y0, x1, y1 = first.x, first.y, last.x, last.y
+    if type(x0) ~= 'number' or type(y0) ~= 'number' or type(x1) ~= 'number' or type(y1) ~= 'number'
+        or not (x0 >= -0x80000000 and x1 <= 0x80000000 and y0 >= -0x80000000 and y1 <= 0x80000000)
+        or x0 % 32 ~= 0 or y0 % 32 ~= 0 or x0 + 32 ~= x1 or y0 + 32 ~= y1 then return end
+    local xmax, ymax = x1 - 1, y1 - 1
+    if x0 >= -128 and xmax <= 128 and y0 >= -128 and ymax <= 128 then return 'dry' end
+    if x0 >= 224 or y0 >= 224 or xmax <= -224 or ymax <= -224 then return 'open' end
+end
+
+local function is_water(position, seed, open_chunk)
+	if not open_chunk and (math.abs(position.y) <= spawn_check or math.abs(position.x) <= spawn_check) then
 		local border_noise = get_noise("cave_ponds", position, seed)
 		if math.abs(position.x) + border_noise * 10 < spawn_size and math.abs(position.y) + border_noise * 10 < spawn_size then return false end
 		if math.abs(position.x) + border_noise * 10 < spawn_size + 32 and math.abs(position.y) + border_noise * 10 < spawn_size + 32 then return true end
@@ -328,13 +349,17 @@ function Public.water(surface, area, seed)
 	local fish_entities = {}
 
 	-- 3. 地形与鱼生成 (标准流程)
-	for x = area.left_top.x, area.right_bottom.x - 1 do
-		for y = area.left_top.y, area.right_bottom.y - 1 do
-			local position = {x = x, y = y}
-			if is_water(position, seed) then
-				insert(water_tiles, {name = "water", position = position})
-				if random(1, 200) == 1 then
-					insert(fish_entities, position)
+	local form = water_chunk_form(area, seed)
+	if form ~= 'dry' then
+		local open_chunk = form == 'open'
+		for x = area.left_top.x, area.right_bottom.x - 1 do
+			for y = area.left_top.y, area.right_bottom.y - 1 do
+				local position = {x = x, y = y}
+				if is_water(position, seed, open_chunk) then
+					insert(water_tiles, {name = "water", position = position})
+					if random(1, 200) == 1 then
+						insert(fish_entities, position)
+					end
 				end
 			end
 		end
