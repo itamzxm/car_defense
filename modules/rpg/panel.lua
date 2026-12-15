@@ -70,8 +70,12 @@ function Panel.separate(player, main, dock)
     if not main or not dock then return end
     local a,b = main.location,dock.location
     local s,w = player.display_scale,player.display_resolution.width
-    local mw,dw = math.ceil(main.style.minimal_width*s),math.ceil(dock.style.minimal_width*s)
-    if a.x+mw<=b.x or b.x+dw<=a.x or a.y+main.style.minimal_height*s<=b.y or b.y+dock.style.minimal_height*s<=a.y then return end
+    local aw,ah = main.style.minimal_width,main.style.minimal_height
+    local bw,bh = dock.style.minimal_width,dock.style.minimal_height
+    -- Older saved frames may not have explicit minimum dimensions. Keep their placement.
+    if not (aw and ah and bw and bh) then return end
+    local mw,dw = math.ceil(aw*s),math.ceil(bw*s)
+    if a.x+mw<=b.x or b.x+dw<=a.x or a.y+ah*s<=b.y or b.y+bh*s<=a.y then return end
     if w>=mw+dw+8 then
         local gap = math.min(14,math.floor((w-mw-dw)/3))
         main.location = {x=math.min(a.x,w-dw-mw-2*gap),y=a.y}
