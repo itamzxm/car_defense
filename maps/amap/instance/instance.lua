@@ -1723,6 +1723,32 @@ local function transfer_inventory_to_original(data)
 end
 
 -- 退出副本主流程
+-- These leases belong to the stored session. Valid-player exit consumes them
+-- in its original order; orphaned sessions must never enter gameplay/UI hooks.
+local function release_original_force(player, data)
+    if not data.original_force then return end
+    local force = game.forces[data.original_force]
+    player.force = force and force.valid and force or game.forces.player
+end
+
+local function release_original_body(data)
+    local character = data.original_character
+    if character and character.valid then
+        character.destructible = true
+        return character
+    end
+end
+
+local function release_instance_force(data)
+    if data.dungeon_force then cleanup_force(data.dungeon_force) end
+end
+
+local function abandon_session(this, index, data, release_surface)
+    release_instance_force(data)
+    if release_surface and data.surface_name then game.delete_surface(data.surface_name) end
+    this.dungeons[index] = nil
+end
+
 -- reason: "manual" / "timeout" / "error" / "victory" / "defeat"
 function Public.exit(player, reason)
     if not player or not player.valid then return end
@@ -1761,9 +1787,8 @@ function Public.exit(player, reason)
     end
 
     -- 切回原角色
-    if data.original_character and data.original_character.valid then
-        data.original_character.destructible = true
-
+    local original_character = release_original_body(data)
+    if original_character then
         if data.original_surface then
             local original_surface = game.surfaces[data.original_surface]
             if original_surface then
@@ -1785,19 +1810,8 @@ function Public.exit(player, reason)
     end
 
     -- 无条件还原阵营：不依赖原角色/原表面/原 force 是否有效。
-    if data.original_force then
-        local original_force = game.forces[data.original_force]
-        if original_force and original_force.valid then
-            player.force = original_force
-        else
-            player.force = game.forces.player
-        end
-    end
-
-    -- 清理 force
-    if data.dungeon_force then
-        cleanup_force(data.dungeon_force)
-    end
+    release_original_force(player, data)
+    release_instance_force(data)
 
     -- 框架级钩子：on_surface_about_to_delete
     -- 在 surface 删除前触发，让玩法模块抢救数据（如统计产出、记录成就）
@@ -1949,25 +1963,9 @@ function Public.destroy_lounge(unit_number)
             if player and player.valid then
                 Public.exit(player, 'lounge_destroyed')
             else
-                -- 玩家不在线：强制清理（还原 force / destructible 仅在玩家对象有效时执行，同 timeout 分支）
-                if player and player.valid then
-                    if data.original_force then
-                        local original_force = game.forces[data.original_force]
-                        if original_force and original_force.valid then
-                            player.force = original_force
-                        else
-                            player.force = game.forces.player
-                        end
-                    end
-                    -- 还原原角色可摧毁
-                    if data.original_character and data.original_character.valid then
-                        data.original_character.destructible = true
-                    end
-                end
-                if data.dungeon_force then
-                    cleanup_force(data.dungeon_force)
-                end
-                this.dungeons[player_index] = nil
+                -- The outer validity gate already excluded a usable player.
+                -- This surface is shared and belongs to the binding, not the orphan.
+                abandon_session(this, player_index, data, false)
             end
         end
     end
@@ -2245,28 +2243,12 @@ local function on_nth_tick_timeout()
                 if player and player.valid then
                     Public.exit(player, "timeout")
                 else
-                    -- 玩家不在线，强制清理
+                    -- Keep the historical cleanup attempt for a non-nil invalid player object.
                     if player then
-                        if data.original_force then
-                            local original_force = game.forces[data.original_force]
-                            if original_force and original_force.valid then
-                                player.force = original_force
-                            else
-                                player.force = game.forces.player
-                            end
-                        end
-                        -- 还原原角色可摧毁
-                        if data.original_character and data.original_character.valid then
-                            data.original_character.destructible = true
-                        end
+                        release_original_force(player, data)
+                        release_original_body(data)
                     end
-                    if data.dungeon_force then
-                        cleanup_force(data.dungeon_force)
-                    end
-                    if data.surface_name then
-                        game.delete_surface(data.surface_name)
-                    end
-                    this.dungeons[player_index] = nil
+                    abandon_session(this, player_index, data, true)
                 end
             end
         end
