@@ -88,12 +88,6 @@ end
 --==============================================================================
 
 -- gain_xp 玩家级钩子：跟踪 baolei_y（原 main.lua 行 1013-1017）
-local function on_gain_xp(this, player, wave_number)
-    if player.physical_position.y < this.baolei_y and player.physical_surface == this.shop.surface then
-        this.baolei_y = player.physical_position.y
-    end
-end
-
 --==============================================================================
 -- 注册到框架
 --==============================================================================
@@ -209,7 +203,7 @@ World.register(12, {
     --==========================================================================
     on_car_buff = nil,
     on_car_buff_player = nil,
-    on_gain_xp = on_gain_xp,
+    on_gain_xp = Helpers.track_north_front,
     on_gain_xp_global = nil,
     on_tick = nil,
 })

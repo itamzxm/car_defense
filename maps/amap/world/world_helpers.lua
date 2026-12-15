@@ -634,4 +634,50 @@ end
 Public.jixianchengshi = jixianchengshi
 Public.beishuiyizhan = beishuiyizhan
 
+-- World progress is shared by route type; the trigger stays in the world registry.
+function Public.track_expedition_front(this, player, wave_number)
+    if not this.max_pos then
+        this.max_pos = 0
+    end
+    if math.abs(player.physical_position.y) >= math.abs(this.max_pos) then
+        this.max_pos = player.physical_position.y
+        this.baolei_y = player.physical_position.y
+    end
+end
+
+
+function Public.track_north_front(this, player, wave_number)
+    if player.physical_position.y < this.baolei_y and player.physical_surface == this.shop.surface then
+        this.baolei_y = player.physical_position.y
+    end
+end
+
+
+function Public.update_expedition_collapse(this, wave_number, Collapse)
+    if wave_number >= 100 then
+        Collapse.start_now(true)
+    end
+
+    local now_pos = Collapse.get_position()
+    local speed = math.abs(this.max_pos) - math.abs(now_pos.y)
+    speed = math.floor(speed / 350)
+    if speed < 2 then
+        speed = 2
+    end
+    Collapse.set_amount(speed)
+
+    for _, player in pairs(game.connected_players) do
+        local index = player.index
+
+        if not this.now_pos[index] then
+            this.now_pos[index] = this.shop.position
+        end
+
+        if this.now_pos[index].y > now_pos.y then
+            this.now_pos[index] = this.shop.position
+        end
+    end
+end
+
+
 return Public

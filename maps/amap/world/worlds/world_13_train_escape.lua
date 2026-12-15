@@ -101,43 +101,10 @@ local function on_car_buff_player(this, player, rpg_t)
 end
 
 -- gain_xp 玩家级钩子：跟踪 max_pos 和 baolei_y（原 main.lua 行 1021-1029，与世界 7 共用逻辑）
-local function on_gain_xp(this, player, wave_number)
-    if not this.max_pos then
-        this.max_pos = 0
-    end
-    if math.abs(player.physical_position.y) >= math.abs(this.max_pos) then
-        this.max_pos = player.physical_position.y
-        this.baolei_y = player.physical_position.y
-    end
-end
-
 -- gain_xp 全局钩子：启动 Collapse + 调整速度（原 main.lua 行 1035-1059，与世界 7 共用逻辑）
 local function on_gain_xp_global(this, wave_number)
-    if wave_number >= 100 then
-        Collapse.start_now(true)
-    end
-
-    local now_pos = Collapse.get_position()
-    local speed = math.abs(this.max_pos) - math.abs(now_pos.y)
-    speed = math.floor(speed / 350)
-    if speed < 2 then
-        speed = 2
-    end
-    Collapse.set_amount(speed)
-
-    for _, player in pairs(game.connected_players) do
-        local index = player.index
-
-        if not this.now_pos[index] then
-            this.now_pos[index] = this.shop.position
-        end
-
-        if this.now_pos[index].y > now_pos.y then
-            this.now_pos[index] = this.shop.position
-        end
-    end
+    Helpers.update_expedition_collapse(this, wave_number, Collapse)
 end
-
 --==============================================================================
 -- 注册到框架
 --==============================================================================
@@ -247,7 +214,7 @@ World.register(13, {
     -- car_buff 玩家级钩子：检查火车光圈（70 格半径）
     on_car_buff_player = on_car_buff_player,
     -- gain_xp 玩家级钩子：跟踪 max_pos 和 baolei_y
-    on_gain_xp = on_gain_xp,
+    on_gain_xp = Helpers.track_expedition_front,
     -- gain_xp 全局钩子：启动 Collapse + 调整速度
     on_gain_xp_global = on_gain_xp_global,
     -- on_tick 钩子：世界 13 无独立定时器
