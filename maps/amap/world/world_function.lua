@@ -300,12 +300,14 @@ local spawn_check = spawn_size + 96
 --blue-refined-concrete
 local waters = {"water-shallow","water"}
 
-local function is_water(position, noise, seed)
+local function is_water(position, seed)
 	if math.abs(position.y) <= spawn_check or math.abs(position.x) <= spawn_check then
 		local border_noise = get_noise("cave_ponds", position, seed)
 		if math.abs(position.x) + border_noise * 10 < spawn_size and math.abs(position.y) + border_noise * 10 < spawn_size then return false end
 		if math.abs(position.x) + border_noise * 10 < spawn_size + 32 and math.abs(position.y) + border_noise * 10 < spawn_size + 32 then return true end
 	end
+	-- The spawn rules may decide the tile without sampling open-water noise.
+	local noise = get_noise("watery_world", position, seed)
 	if noise > 0.55 then return end
 	if noise < -0.55 then return end
 	if noise > 0.55 then return true end
@@ -340,9 +342,7 @@ function Public.water(surface, area, seed)
 	for x = area.left_top.x, area.right_bottom.x - 1 do
 		for y = area.left_top.y, area.right_bottom.y - 1 do
 			local position = {x = x, y = y}
-			local noise = get_noise("watery_world", position, seed)
-			
-			if is_water(position, noise, seed) then
+			if is_water(position, seed) then
 				insert(water_tiles, {name = "water", position = position})
 				if random(1, 200) == 1 then
 					insert(fish_entities, position)
@@ -398,9 +398,7 @@ function Public.water(surface, area, seed)
 				
 				-- 开始搜索：先看中心点
 				local center_pos = {x = center_x, y = center_y}
-				local noise = get_noise("watery_world", center_pos, seed)
-				
-				if not is_water(center_pos, noise, seed) then
+				if not is_water(center_pos, seed) then
 					valid_market_pos = center_pos
 				else
 					-- 如果中心点是水，向四周扩散搜索陆地 (十字型或螺旋型)
@@ -415,9 +413,7 @@ function Public.water(surface, area, seed)
 						
 						for _, offset in ipairs(offsets) do
 							local check_pos = {x = center_x + offset[1], y = center_y + offset[2]}
-							local check_noise = get_noise("watery_world", check_pos, seed)
-							
-							if not is_water(check_pos, check_noise, seed) then
+							if not is_water(check_pos, seed) then
 								valid_market_pos = check_pos
 								found = true
 								break
