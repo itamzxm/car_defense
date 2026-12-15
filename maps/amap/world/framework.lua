@@ -210,4 +210,27 @@ function Public.get_surface_config(name)
     return surface_configs[name]
 end
 
+-- The common frontier and the mechanical canyon use the same obstacle
+-- vocabulary. Search radii, directions, and fallback policies live with them.
+local frontier_structures = {
+    'steam-turbine', 'assembling-machine-1', 'assembling-machine-2', 'assembling-machine-3',
+    'oil-refinery', 'chemical-plant', 'car', 'spidertron', 'tank', 'character', 'gun-turret',
+    'electric-mining-drill', 'laser-turret', 'steam-engine', 'big-mining-drill', 'foundry',
+    'recycler', 'electromagnetic-plant', 'heating-tower', 'rail-support',
+}
+
+function Public.count_frontier_structures(surface, position, radius, force)
+    return surface.count_entities_filtered({
+        position = position, radius = radius, name = frontier_structures,
+        force = force or game.forces.player, limit = 1
+    })
+end
+
+function Public.find_frontier_structures(surface, position, radius)
+    return surface.find_entities_filtered({
+        position = position, radius = radius, name = frontier_structures,
+        force = game.forces.player
+    })
+end
+
 return Public

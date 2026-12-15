@@ -60,21 +60,6 @@ WorldTable.reset_table = function()
     end
 end
 
--- 石头抽奖（与 world_function.rock_raffle 保持一致）
-local ROCK_RAFFLE = {
-    'big-sand-rock', 'big-sand-rock',
-    'big-rock', 'big-rock', 'big-rock', 'big-rock', 'big-rock', 'big-rock', 'big-rock',
-    'huge-rock',
-}
-
--- 生成点避让用的玩家建筑列表（与 main.lua get_biter_point 的 player_build 一致）
-local PLAYER_BUILD = {
-    'steam-turbine', 'assembling-machine-1', 'assembling-machine-2', 'assembling-machine-3',
-    'oil-refinery', 'chemical-plant', 'car', 'spidertron', 'tank', 'character', 'gun-turret',
-    'electric-mining-drill', 'laser-turret', 'steam-engine', 'big-mining-drill', 'foundry',
-    'recycler', 'electromagnetic-plant', 'heating-tower', 'rail-support',
-}
-
 --==============================================================================
 -- 地形生成器
 --==============================================================================
@@ -95,7 +80,7 @@ local function terrain_generator(surface, position, seed, get_tile, set_tiles, e
         -- （挖掉石头后露出矿脉，挖矿与扩张绑定）。
         if math.random(1, 100) <= 16 then
             surface.create_entity({
-                name = ROCK_RAFFLE[math.random(1, #ROCK_RAFFLE)],
+                name = world_function.roll_ground_rock(),
                 position = position,
                 force = 'neutral',
             })
@@ -223,13 +208,7 @@ local function world19_refresh_spawn_positions()
         local y = ty + dir * WAVE_SPAWN_DISTANCE
         local guard = 0
         while guard < 40 do
-            local n = surface.count_entities_filtered({
-                position = {x = tx, y = y},
-                radius = 24,
-                name = PLAYER_BUILD,
-                force = 'player',
-                limit = 1,
-            })
+            local n = World.count_frontier_structures(surface, {x = tx, y = y}, 24, 'player')
             if n == 0 then break end
             y = y + dir * 32
             guard = guard + 1

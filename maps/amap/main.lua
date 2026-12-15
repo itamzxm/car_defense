@@ -63,13 +63,6 @@ local collapse_kill = {
 }
 
 
--- 「玩家建筑」类型清单：get_biter_point 判定建成区外缘的探测依据（改防线判定先改这里）。
-local player_build = {'steam-turbine', 'assembling-machine-1', 'assembling-machine-2', 'assembling-machine-3',
-                      'oil-refinery', 'chemical-plant', 'car', 'spidertron', 'tank', 'character', 'gun-turret',
-                      'electric-mining-drill', 'laser-turret', 'steam-engine', 'big-mining-drill'    ,'foundry'
-  ,'recycler'
-  ,'electromagnetic-plant'
-  ,'heating-tower','rail-support'}
 local tianfu = require 'maps.amap.tianfu'
 
 -- 以下为副作用 require：模块在加载期自行注册事件/Token/Global（无返回值消费），顺序敏感同头部说明。
@@ -738,13 +731,7 @@ local function get_biter_point()
     
     -- 检查位置附近是否有玩家建筑
     local function has_player_buildings(pos)
-        return surface.count_entities_filtered({
-            position = pos,
-            radius = juli,
-            name = player_build,
-            force = game.forces.player,
-            limit = 1
-        }) > 0
+        return World.count_frontier_structures(surface, pos, juli) > 0
     end
 
     -- 沿原方向找"建成区外缘之外"的第一个空位。取点不变量（邻接式）：
@@ -817,9 +804,7 @@ local function get_biter_point()
     if not surface.is_chunk_generated({math.floor(temp_pos.x / 32), math.floor(temp_pos.y / 32)}) then
         local base = pos_at(math.max(step - 1, 0))
         local far_pos, far_d = nil, -1
-        for _, e in pairs(surface.find_entities_filtered({
-            position = base, radius = juli, name = player_build, force = game.forces.player
-        })) do
+        for _, e in pairs(World.find_frontier_structures(surface, base, juli)) do
             local d = (e.position.x - position.x) ^ 2 + (e.position.y - position.y) ^ 2
             if d > far_d then
                 far_d = d

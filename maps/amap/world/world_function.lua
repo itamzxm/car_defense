@@ -12,6 +12,13 @@ local IslandManager = require 'maps.amap.island_manager'
 
 local rock_raffle = {"big-sand-rock","big-sand-rock", "big-rock","big-rock","big-rock","big-rock","big-rock","big-rock","big-rock","huge-rock"}
 local size_of_rock_raffle = #rock_raffle
+
+local function roll_ground_rock()
+    return rock_raffle[math.random(1, size_of_rock_raffle)]
+end
+
+Public.roll_ground_rock = roll_ground_rock
+
 local ore_raffle = {	"iron-ore", "iron-ore", "iron-ore", "copper-ore", "copper-ore", "coal", "stone"}
 
 
@@ -64,7 +71,7 @@ end
 
 local function place_entity(surface, position)
 	if math.random(1, 3) == 1 then
-		surface.create_entity({name = rock_raffle[math.random(1, size_of_rock_raffle)], position = position, force = "neutral"})
+		surface.create_entity({name = roll_ground_rock(), position = position, force = "neutral"})
 	end
 end
 
