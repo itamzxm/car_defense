@@ -113,6 +113,12 @@ local GRASS_TILES = {
     {'grass-3', 2},
     {'grass-4', 1},
 }
+local grass_draws = {}
+for _, entry in ipairs(GRASS_TILES) do
+    for _ = 1, entry[2] do
+        grass_draws[#grass_draws + 1] = entry[1]
+    end
+end
 
 -- 出生点设施（组装机组 y=-18/-12 上方；矿机朝北，输出口 (0,-27.85) ≈ 红箱 (0,-28)；
 -- 电力由玩家自行接入，场景不提供电线杆/电力接口）
@@ -178,6 +184,10 @@ end
 -- 加权随机草地瓦片
 local function pick_grass_tile()
     local r = math.random(1, 10)
+    local tile = grass_draws[r]
+    if tile then return tile end
+
+    -- 保留非常规抽签器下的旧阈值与错误。
     local acc = 0
     for _, gt in ipairs(GRASS_TILES) do
         acc = acc + gt[2]
