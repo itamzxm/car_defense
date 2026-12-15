@@ -172,6 +172,9 @@ World.register(11, {
 
     -- 区块地形生成函数
     terrain_generator = terrain_generator,
+    terrain_chunk_plan = function(q, w)
+        return Helpers.north_front_chunk_plan(q, w, w < 0)
+    end,
 
     --==========================================================================
     -- 战斗规则

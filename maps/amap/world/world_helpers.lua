@@ -646,6 +646,19 @@ function Public.track_expedition_front(this, player, wave_number)
 end
 
 
+-- The outer wall's southern limit belongs to each world; both share the
+-- starting perimeter and the north-front corridor. Only skip proven no-ops.
+function Public.north_front_chunk_plan(q, w, outer_wall_reaches_chunk)
+    local q1, w1 = q + 31, w + 31
+    -- world_main calls the tile generator only for maxs >= 64.
+    local overlaps_start = q <= 32 and q1 >= -32 and w <= 32 and w1 >= -32
+    local inside_start = q > -32 and q1 < 32 and w > -32 and w1 < 32
+    if overlaps_start and not inside_start then return end
+    if outer_wall_reaches_chunk and (q < -107 or q1 > 107) then return end
+    if w <= -150 and q <= 107 and q1 >= -107 then return end
+    return 'skip'
+end
+
 function Public.track_north_front(this, player, wave_number)
     if player.physical_position.y < this.baolei_y and player.physical_surface == this.shop.surface then
         this.baolei_y = player.physical_position.y

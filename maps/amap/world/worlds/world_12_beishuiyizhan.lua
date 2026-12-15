@@ -19,14 +19,7 @@ local beishuiyizhan = require 'maps.amap.world.word_beishuiyizhan'
 --==============================================================================
 
 local function terrain_chunk_plan(q, w)
-    local q1, w1 = q + 31, w + 31
-    -- maxs = 2 * max(abs(q), abs(w))；保留 |坐标|max = 32 的整条初始边。
-    local overlaps_start = q <= 32 and q1 >= -32 and w <= 32 and w1 >= -32
-    local inside_start = q > -32 and q1 < 32 and w > -32 and w1 < 32
-    if overlaps_start and not inside_start then return end
-    if w <= 96 and (q < -107 or q1 > 107) then return end
-    if w <= -150 and q <= 107 and q1 >= -107 then return end
-    return 'skip'
+    return Helpers.north_front_chunk_plan(q, w, w <= 96)
 end
 
 local function terrain_generator(surface, position, seed, get_tile, set_tiles, event, maxs, q, w, x, y)
