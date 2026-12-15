@@ -103,51 +103,42 @@ local function on_nth_tick_event(event)
     call_handlers(handlers, event)
 end
 
+-- 一个键只挂一个引擎分发器；已有列表删空后再次登记则重新挂载。
+local function append_handler(registry, key, handler)
+    local handlers = registry[key]
+    if not handlers then
+        registry[key] = {handler}
+        return true, true
+    end
+    table.insert(handlers, handler)
+    return #handlers == 1, false
+end
+
 --- Do not use this function, use Event.add instead as it has safety checks.
 function Public.add(event_name, handler, filters)
-    local handlers = event_handlers[event_name]
-    if not handlers then
-        event_handlers[event_name] = {handler}
+    if append_handler(event_handlers, event_name, handler) then
         if filters then
             script_on_event(event_name, on_event, filters)
         else
             script_on_event(event_name, on_event)
-        end
-    else
-        table.insert(handlers, handler)
-        if #handlers == 1 then
-            if filters then
-                script_on_event(event_name, on_event, filters)
-            else
-                script_on_event(event_name, on_event)
-            end
         end
     end
 end
 
 --- Do not use this function, use Event.on_init instead as it has safety checks.
 function Public.on_init(handler)
-    local handlers = event_handlers[init_event_name]
-    if not handlers then
-        event_handlers[init_event_name] = {handler}
+    if append_handler(event_handlers, init_event_name, handler) then
         script.on_init(on_init)
-    else
-        table.insert(handlers, handler)
-        if #handlers == 1 then
-            script.on_init(on_init)
-        end
     end
 end
 
 --- Do not use this function, use Event.on_configuration_changed instead as it has safety checks.
 function Public.on_configuration_changed(handler)
-    local handlers = event_handlers[configuration_changed_name]
-    if not handlers then
-        event_handlers[configuration_changed_name] = {handler}
-        script_on_configuration_changed(configuration_changed)
-    else
-        table.insert(handlers, handler)
-        if #handlers == 1 then
+    local install, first = append_handler(event_handlers, configuration_changed_name, handler)
+    if install then
+        if first then
+            script_on_configuration_changed(configuration_changed)
+        else
             script.on_configuration_changed(configuration_changed)
         end
     end
@@ -155,29 +146,15 @@ end
 
 --- Do not use this function, use Event.on_load instead as it has safety checks.
 function Public.on_load(handler)
-    local handlers = event_handlers[load_event_name]
-    if not handlers then
-        event_handlers[load_event_name] = {handler}
+    if append_handler(event_handlers, load_event_name, handler) then
         script.on_load(on_load)
-    else
-        table.insert(handlers, handler)
-        if #handlers == 1 then
-            script.on_load(on_load)
-        end
     end
 end
 
 --- Do not use this function, use Event.on_nth_tick instead as it has safety checks.
 function Public.on_nth_tick(tick, handler)
-    local handlers = on_nth_tick_event_handlers[tick]
-    if not handlers then
-        on_nth_tick_event_handlers[tick] = {handler}
+    if append_handler(on_nth_tick_event_handlers, tick, handler) then
         script_on_nth_tick(tick, on_nth_tick_event)
-    else
-        table.insert(handlers, handler)
-        if #handlers == 1 then
-            script_on_nth_tick(tick, on_nth_tick_event)
-        end
     end
 end
 

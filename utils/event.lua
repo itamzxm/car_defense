@@ -170,6 +170,62 @@ local function remove(tbl, handler)
     end
 end
 
+-- Token 与代码串仍分存于原来的四份旧档登记，运行分发沿用原有挂载顺序。
+local function attach_token(registry, route, token, install)
+    local tokens = registry[route]
+    if not tokens then
+        registry[route] = {token}
+    else
+        tokens[#tokens + 1] = token
+    end
+    if handlers_added then
+        install(route, Token.get(token))
+    end
+end
+
+local function detach_token(registry, runtime, route, token, unhook)
+    local tokens = registry[route]
+    if not tokens then
+        return
+    end
+    local handler = Token.get(token)
+    local handlers = runtime[route]
+    remove(tokens, token)
+    remove(handlers, handler)
+    if #handlers == 0 then
+        unhook(route, nil)
+    end
+end
+
+local function add_named_entry(registry, name, route_field, route, handler)
+    local entries = registry[name]
+    if not entries then
+        registry[name] = {}
+        entries = registry[name]
+    end
+    entries[#entries + 1] = {[route_field] = route, handler = handler}
+end
+
+local function restore_tokens(registry, install)
+    for route, tokens in pairs(registry) do
+        for i = 1, #tokens do
+            install(route, Token.get(tokens[i]))
+        end
+    end
+end
+
+local function restore_functions(registry, runtime, route_field, install)
+    for name, entries in pairs(registry) do
+        for i = 1, #entries do
+            local route = entries[i][route_field]
+            local source = entries[i].handler
+            local handler = assert(load('return ' .. source))()
+            add_named_entry(runtime, name, route_field, route, handler)
+            install(route, handler)
+        end
+    end
+end
+
 --- Register a handler for the event_name event.
 -- This function must be called in the control stage or in Event.on_init or Event.on_load.
 -- See documentation at top of file for details on using events.
@@ -244,17 +300,7 @@ function Event.add_removable(event_name, token)
         error('cannot call during on_load', 2)
     end
 
-    local tokens = token_handlers[event_name]
-    if not tokens then
-        token_handlers[event_name] = {token}
-    else
-        tokens[#tokens + 1] = token
-    end
-
-    if handlers_added then
-        local handler = Token.get(token)
-        core_add(event_name, handler)
-    end
+    attach_token(token_handlers, event_name, token, core_add)
 end
 
 --- Removes a token handler for the given event_name.
@@ -266,21 +312,7 @@ function Event.remove_removable(event_name, token)
     if _LIFECYCLE == stage_load then
         error('cannot call during on_load', 2)
     end
-    local tokens = token_handlers[event_name]
-
-    if not tokens then
-        return
-    end
-
-    local handler = Token.get(token)
-    local handlers = event_handlers[event_name]
-
-    remove(tokens, token)
-    remove(handlers, handler)
-
-    if #handlers == 0 then
-        script_on_event(event_name, nil)
-    end
+    detach_token(token_handlers, event_handlers, event_name, token, script_on_event)
 end
 
 --- Register a handler that can be safely added and removed at runtime.
@@ -309,21 +341,8 @@ function Event.add_removable_function(event_name, func, name)
         error('func cannot be a closure as that is a desync risk. Consider using Event.add_removable(event, token) instead.', 2)
     end
 
-    local funcs = function_handlers[name]
-    if not funcs then
-        function_handlers[name] = {}
-        funcs = function_handlers[name]
-    end
-
-    funcs[#funcs + 1] = {event_name = event_name, handler = func}
-
-    local func_table = function_table[name]
-    if not func_table then
-        function_table[name] = {}
-        func_table = function_table[name]
-    end
-
-    func_table[#func_table + 1] = {event_name = event_name, handler = f}
+    add_named_entry(function_handlers, name, 'event_name', event_name, func)
+    add_named_entry(function_table, name, 'event_name', event_name, f)
 
     if handlers_added then
         core_add(event_name, f)
@@ -383,17 +402,7 @@ function Event.add_removable_nth_tick(tick, token)
         error('token must be a number', 2)
     end
 
-    local tokens = token_nth_tick_handlers[tick]
-    if not tokens then
-        token_nth_tick_handlers[tick] = {token}
-    else
-        tokens[#tokens + 1] = token
-    end
-
-    if handlers_added then
-        local handler = Token.get(token)
-        core_on_nth_tick(tick, handler)
-    end
+    attach_token(token_nth_tick_handlers, tick, token, core_on_nth_tick)
 end
 
 --- Removes a token handler for the nth tick.
@@ -405,21 +414,7 @@ function Event.remove_removable_nth_tick(tick, token)
     if _LIFECYCLE == stage_load then
         error('cannot call during on_load', 2)
     end
-    local tokens = token_nth_tick_handlers[tick]
-
-    if not tokens then
-        return
-    end
-
-    local handler = Token.get(token)
-    local handlers = on_nth_tick_event_handlers[tick]
-
-    remove(tokens, token)
-    remove(handlers, handler)
-
-    if #handlers == 0 then
-        script_on_nth_tick(tick, nil)
-    end
+    detach_token(token_nth_tick_handlers, on_nth_tick_event_handlers, tick, token, script_on_nth_tick)
 end
 
 --- Register a handler for the nth tick that can be safely added and removed at runtime.
@@ -447,21 +442,8 @@ function Event.add_removable_nth_tick_function(tick, func, name)
         error('func cannot be a closure as that is a desync risk. Consider using Event.add_removable_nth_tick(tick, token) instead.', 2)
     end
 
-    local funcs = function_nth_tick_handlers[name]
-    if not funcs then
-        function_nth_tick_handlers[name] = {}
-        funcs = function_nth_tick_handlers[name]
-    end
-
-    funcs[#funcs + 1] = {tick = tick, handler = func}
-
-    local func_table = function_nth_tick_table[name]
-    if not func_table then
-        function_nth_tick_table[name] = {}
-        func_table = function_nth_tick_table[name]
-    end
-
-    func_table[#func_table + 1] = {tick = tick, handler = f}
+    add_named_entry(function_nth_tick_handlers, name, 'tick', tick, func)
+    add_named_entry(function_nth_tick_table, name, 'tick', tick, f)
 
     if handlers_added then
         core_on_nth_tick(tick, f)
@@ -549,51 +531,10 @@ local function add_handlers()
         function_nth_tick_table = {}
     end
 
-    for event_name, tokens in pairs(token_handlers) do
-        for i = 1, #tokens do
-            local handler = Token.get(tokens[i])
-            core_add(event_name, handler)
-        end
-    end
-
-    for name, funcs in pairs(function_handlers) do
-        for i = 1, #funcs do
-            local e_name = funcs[i].event_name
-            local func = funcs[i].handler
-            local handler = assert(load('return ' .. func))()
-            local func_handler = function_table[name]
-            if not func_handler then
-                function_table[name] = {}
-                func_handler = function_table[name]
-            end
-
-            func_handler[#func_handler + 1] = {event_name = e_name, handler = handler}
-            core_add(e_name, handler)
-        end
-    end
-
-    for tick, tokens in pairs(token_nth_tick_handlers) do
-        for i = 1, #tokens do
-            local handler = Token.get(tokens[i])
-            core_on_nth_tick(tick, handler)
-        end
-    end
-
-    for name, funcs in pairs(function_nth_tick_handlers) do
-        for i = 1, #funcs do
-            local tick = funcs[i].tick
-            local func = funcs[i].handler
-            local handler = assert(load('return ' .. func))()
-            local func_handler = function_nth_tick_table[name]
-            if not func_handler then
-                function_nth_tick_table[name] = {}
-                func_handler = function_nth_tick_table[name]
-            end
-
-            func_handler[#func_handler + 1] = {tick = tick, handler = handler}
-            core_on_nth_tick(tick, handler)
-        end
-    end
+    restore_tokens(token_handlers, core_add)
+    restore_functions(function_handlers, function_table, 'event_name', core_add)
+    restore_tokens(token_nth_tick_handlers, core_on_nth_tick)
+    restore_functions(function_nth_tick_handlers, function_nth_tick_table, 'tick', core_on_nth_tick)
 
     handlers_added = true
 end
