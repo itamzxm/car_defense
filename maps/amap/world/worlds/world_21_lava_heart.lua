@@ -577,6 +577,45 @@ local function world21_get_surface(this)
     return this.active_surface_index and game.surfaces[this.active_surface_index]
 end
 
+local FORTRESS_LAND_RADIUS = 22
+
+local function land_coordinate(value)
+    return type(value) == 'number' and value >= -16777216 and value <= 16777216
+end
+
+-- 每座堡垒在本条带上只有一段闭区间；用起止增量扫一遍，重叠也只封锁一次。
+-- nil 仍走逐点旧规则，false 表示条带上没有堡垒投影。
+local function fortress_land_edges(fortresses, fixed, from_v, to_v, horizontal)
+    if type(fortresses) ~= 'table' or getmetatable(fortresses) ~= nil
+        or not land_coordinate(fixed) or not land_coordinate(from_v) or not land_coordinate(to_v)
+        or from_v % 1 ~= 0 or to_v % 1 ~= 0 or to_v - from_v < 32 then
+        return nil
+    end
+    local edges = false
+    local radius = FORTRESS_LAND_RADIUS
+    for i = 1, #fortresses do
+        local p = fortresses[i]
+        if type(p) ~= 'table' or getmetatable(p) ~= nil or not land_coordinate(p.x) or not land_coordinate(p.y) then
+            return nil
+        end
+        local across, along = p.x, p.y
+        if horizontal then across, along = along, across end
+        if math.abs(fixed - across) <= radius then
+            -- 各加一格再用旧差值校正端点，避免浮点刚好贴边时改变等号。
+            local a = math.max(from_v, math.ceil(along - radius) - 1)
+            local b = math.min(to_v, math.floor(along + radius) + 1)
+            while a <= b and math.abs(a - along) > radius do a = a + 1 end
+            while a <= b and math.abs(b - along) > radius do b = b - 1 end
+            if a <= b then
+                edges = edges or {}
+                edges[a] = (edges[a] or 0) + 1
+                edges[b + 1] = (edges[b + 1] or 0) - 1
+            end
+        end
+    end
+    return edges
+end
+
 -- 只对确定查无占地的长条跳过逐格查询。条带有潜在命中时仍以原点/圆查询为准。
 local function place_land_line(surface, tiles, fortresses, fixed, from_v, to_v, horizontal)
     local radius = 2
@@ -588,6 +627,8 @@ local function place_land_line(surface, tiles, fortresses, fixed, from_v, to_v, 
     local broad_resource = {type = 'resource', area = area, limit = 1}
     local market_center = {}
     local broad_market = {name = 'market', position = market_center, limit = 1}
+    local edges = fortress_land_edges(fortresses, fixed, from_v, to_v, horizontal)
+    local protected = 0
     for from = from_v, to_v, 32 do
         local to = math.min(from + 31, to_v)
         local may_have_resource, may_have_market = true, true
@@ -606,14 +647,18 @@ local function place_land_line(surface, tiles, fortresses, fixed, from_v, to_v, 
             local x, y = fixed, v
             if horizontal then x, y = v, fixed end
             pos.x, pos.y = x, y
+            if edges then protected = protected + (edges[v] or 0) end
             if (not may_have_resource or #surface.find_entities_filtered(resource) == 0)
                 and (not may_have_market or #surface.find_entities_filtered(market) == 0) then
-                local blocked = false
-                for i = 1, #fortresses do
-                    local p = fortresses[i]
-                    if math.abs(x - p.x) <= 22 and math.abs(y - p.y) <= 22 then
-                        blocked = true
-                        break
+                local blocked = protected > 0
+                if edges == nil then
+                    local radius = FORTRESS_LAND_RADIUS
+                    for i = 1, #fortresses do
+                        local p = fortresses[i]
+                        if math.abs(x - p.x) <= radius and math.abs(y - p.y) <= radius then
+                            blocked = true
+                            break
+                        end
                     end
                 end
                 if not blocked then
