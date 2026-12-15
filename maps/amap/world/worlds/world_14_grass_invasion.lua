@@ -34,6 +34,14 @@ local function world14_cross_grass(surface, position, left_top)
     end
 end
 
+local function terrain_chunk_plan(q, w)
+    -- 方框内逐格铺砖/生矿，两臂也逐格，包含它们交点原有的两次铺草。
+    if q >= -96 and q < 96 and w >= -96 and w < 96 then return end
+    if (q > -64 and q < 64) or (w > -64 and w < 64) then return end
+    if math.abs(q + w) + math.abs(q - w) > 300 then return 'origin' end
+    return 'skip'
+end
+
 local function terrain_generator(surface, position, seed, get_tile, set_tiles, event, maxs, q, w, x, y, area)
     if maxs >= 64 then
         -- 保留四季式 stone-path 方框底座（4 矿 + 围墙）
@@ -102,6 +110,7 @@ World.register(14, {
 
     -- 区块地形生成函数
     terrain_generator = terrain_generator,
+    terrain_chunk_plan = terrain_chunk_plan,
 
     -- 世界 14 独有字段：基础星球为 gleba
     -- 用于 surface.lua 中切换基础星球（原 main.lua create_planet_surface 第 188 行

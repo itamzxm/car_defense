@@ -18,6 +18,17 @@ local beishuiyizhan = require 'maps.amap.world.word_beishuiyizhan'
 -- 地形生成器（原 world_main.lua 第 893-954 行 world_generators[12]）
 --==============================================================================
 
+local function terrain_chunk_plan(q, w)
+    local q1, w1 = q + 31, w + 31
+    -- maxs = 2 * max(abs(q), abs(w))；保留 |坐标|max = 32 的整条初始边。
+    local overlaps_start = q <= 32 and q1 >= -32 and w <= 32 and w1 >= -32
+    local inside_start = q > -32 and q1 < 32 and w > -32 and w1 < 32
+    if overlaps_start and not inside_start then return end
+    if w <= 96 and (q < -107 or q1 > 107) then return end
+    if w <= -150 and q <= 107 and q1 >= -107 then return end
+    return 'skip'
+end
+
 local function terrain_generator(surface, position, seed, get_tile, set_tiles, event, maxs, q, w, x, y)
     if maxs <= 64 then
         beishuiyizhan.create_initial_bio_lab(surface)
@@ -116,6 +127,7 @@ World.register(12, {
 
     -- 区块地形生成函数
     terrain_generator = terrain_generator,
+    terrain_chunk_plan = terrain_chunk_plan,
 
     --==========================================================================
     -- 战斗规则

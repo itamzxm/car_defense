@@ -161,6 +161,18 @@ end
   if map.world ~= 3 then
     local generator = world_def and world_def.terrain_generator
     if not generator then return end
+
+    -- 世界只声明确定无动作的区块或只需首格的区块。其余照常逐格、原次序执行。
+    local planner = world_def.terrain_chunk_plan
+    local plan = planner and planner(left_top_x, left_top_y)
+    if plan == 'skip' then return end
+    if plan == 'origin' then
+      local q, w = left_top_x, left_top_y
+      local maxs = math.abs(q + w) + math.abs(q - w)
+      generator(surface, {x = q, y = w}, seed, get_tile, set_tiles, event, maxs, q, w, 0, 0, area)
+      return
+    end
+
     for x = 0, 31 do
       local q = left_top_x + x
       for y = 0, 31 do
