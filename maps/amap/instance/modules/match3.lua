@@ -195,19 +195,22 @@ end
 
 -- 重力下落 + 顶部补充（行 1=底，行 size=顶）
 -- 注：本设计 row 1 为顶部（与 sudoku 一致），故重力向「行号大」方向落
-local function apply_gravity(grid, size, colors)
+local function apply_gravity_with_stack(grid, size, colors, stack)
     for c = 1, size do
-        -- 从底（行 size）向顶（行 1）收集非空
-        local stack = {}
+        -- Reuse one buffer, but never read the previous column's tail.
+        local count = 0
         for r = size, 1, -1 do
             if grid[r][c] ~= 0 then
-                stack[#stack + 1] = grid[r][c]
+                local value = grid[r][c]
+                if value ~= nil then
+                    count = count + 1
+                    stack[count] = value
+                end
             end
         end
-        -- 从底向上填回
         for r = size, 1, -1 do
             local idx = size - r + 1
-            if idx <= #stack then
+            if idx <= count then
                 grid[r][c] = stack[idx]
             else
                 grid[r][c] = math.random(1, colors)
@@ -216,10 +219,15 @@ local function apply_gravity(grid, size, colors)
     end
 end
 
+local function apply_gravity(grid, size, colors)
+    apply_gravity_with_stack(grid, size, colors, {})
+end
+
 -- 完整连锁结算：返回总消除数、combo 数
 local function resolve_chain(grid, size, colors)
     local total_cleared = 0
     local combo = 0
+    local stack
     for _ = 1, 32 do  -- 连锁上限 32
         local matches = find_matches(grid, size)
         local n = count_matches(matches)
@@ -227,7 +235,8 @@ local function resolve_chain(grid, size, colors)
         apply_matches(grid, matches)
         total_cleared = total_cleared + n
         combo = combo + 1
-        apply_gravity(grid, size, colors)
+        if not stack then stack = {} end
+        apply_gravity_with_stack(grid, size, colors, stack)
     end
     return total_cleared, combo
 end
