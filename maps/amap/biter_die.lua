@@ -117,56 +117,52 @@ local function create_entity_params(name, position, surface, target, quality)
   }
 end
 
--- 危险面：Token.register 1 发（do_die）＝原「亡语队列」的延迟执行回调；队列已移除后全库无 Task 派发点＝死 token，
---   但注册即占 Token 序号——Token 序敏感，删/移此发＝其后 func_token 全体移位。文件顶的 utils.task require 也随之空挂。
+-- Both the immediate death effect and old saved jobs use this spawn rule.
+local function spawn_death_rattle(data, legacy_token)
+  local position = data.position
+  local surface = data.surface
+  local source = data.source
+  local name = data.name
+  local should_offset = data.change
+  local this = WPT.get()
+
+  if should_offset and name ~= 'biter-spawner' then
+    source = {
+      x = source.x + math.random(-5, 5),
+      y = source.y + math.random(-5, 5)
+    }
+  end
+
+  if name == 'shachong' then
+    local wave_number = WD.get('wave_number')
+    name = get_worm_name(wave_number)
+  end
+
+  local selected_quality = select_quality_by_chance()
+  local e = surface.create_entity(create_entity_params(name, source, surface, position, selected_quality))
+  -- Old scheduled jobs assumed that creation succeeded. Keep their
+  -- behaviour distinct from the current inline caller's validity guard.
+  if not legacy_token and not (e and e.valid) then return end
+
+  if e.name == 'gun-turret' then
+    local ammo_name = arty.get_ammo()
+    e.insert { name = ammo_name, count = 200 }
+  end
+
+  if e.name == 'laser-turret' then
+    arty.add_laser(e)
+  end
+
+  if e.name == 'biter-spawner' then
+    e.destructible = false
+    this.biter_wudi[#this.biter_wudi + 1] = e
+  end
+end
+
+-- 旧存档 Token 保持原注册位置；新死亡事件不再排队。
 local do_die = Token.register(
   function(data)
-    local position = data.position
-    local surface = data.surface
-    local source = data.source
-    local name = data.name
-    local should_offset = data.change
-    local this = WPT.get()
-    
-    if should_offset and name ~= 'biter-spawner' then
-      source = {
-        x = source.x + math.random(-5, 5),
-        y = source.y + math.random(-5, 5)
-      }
-    end
-    
-    local spawn_multiple_biters = false
-    
-    if name == 'shachong' then
-      local wave_number = WD.get('wave_number')
-      name = get_worm_name(wave_number)
-    end
-    
-    local selected_quality = select_quality_by_chance()
-    local e
-    
-    if not spawn_multiple_biters then
-      e = surface.create_entity(create_entity_params(name, source, surface, position, selected_quality))
-    else
-      for i = 1, 32 do
-        local quality = (selected_quality and i == 1) and selected_quality or nil
-        e = surface.create_entity(create_entity_params('behemoth-biter', source, surface, position, quality))
-      end
-    end
-    
-    if e.name == 'gun-turret' then
-      local ammo_name = arty.get_ammo()
-      e.insert { name = ammo_name, count = 200 }
-    end
-    
-    if e.name == 'laser-turret' then
-      arty.add_laser(e)
-    end
-    
-    if e.name == 'biter-spawner' then
-      e.destructible = false
-      this.biter_wudi[#this.biter_wudi + 1] = e
-    end
+    spawn_death_rattle(data, true)
   end
 )
 
@@ -225,58 +221,6 @@ end
 -- 每被拒 1 次计 1 点溢出，溢出在下一波按每点 +3% 进攻强度结算（见 modules/wave_defense/main.lua）。
 local DEATH_RATTLE_QUOTA_MAX = 20
 local DEATH_RATTLE_REGEN_TICKS = 180
-
--- 生成一条亡语实体（原队列的单条出队逻辑；队列移除后由 loaded_biters 直接调用）
-local function spawn_death_rattle(data)
-  local position = data.position
-  local surface = data.surface
-  local source = data.source
-  local name = data.name
-  local should_offset = data.change
-  local this_local = WPT.get()
-
-  if should_offset and name ~= 'biter-spawner' then
-    source = {
-      x = source.x + math.random(-5, 5),
-      y = source.y + math.random(-5, 5)
-    }
-  end
-
-  local spawn_multiple_biters = false
-
-  if name == 'shachong' then
-    local wave_number = WD.get('wave_number')
-    name = get_worm_name(wave_number)
-  end
-
-  local selected_quality = select_quality_by_chance()
-  local e
-
-  if not spawn_multiple_biters then
-    e = surface.create_entity(create_entity_params(name, source, surface, position, selected_quality))
-  else
-    for i = 1, 32 do
-      local quality = (selected_quality and i == 1) and selected_quality or nil
-      e = surface.create_entity(create_entity_params('behemoth-biter', source, surface, position, quality))
-    end
-  end
-
-  if e and e.valid then
-    if e.name == 'gun-turret' then
-      local ammo_name = arty.get_ammo()
-      e.insert { name = ammo_name, count = 200 }
-    end
-
-    if e.name == 'laser-turret' then
-      arty.add_laser(e)
-    end
-
-    if e.name == 'biter-spawner' then
-      e.destructible = false
-      this_local.biter_wudi[#this_local.biter_wudi + 1] = e
-    end
-  end
-end
 
 -- 亡语主路径：按轮转选类 → 建筑类贴靠落点（与击杀者距离≤18 落原地，>18 朝击杀者偏移至多 3 格）→
 -- 按 spawn_bonus 以波次算数量 → 过额度闸（按死亡事件计，不按产出实体数计）→ 当场逐个生成。
