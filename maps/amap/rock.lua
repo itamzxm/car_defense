@@ -390,43 +390,35 @@ function Public.apply_upgrade_effect(player, offer_index)
     Public.refresh_shop(market)
 end
 
-function Public.ft(surface, y)
-    local this = WPT.get()
-    if this.world_number == 13 then
-        return
-    end
-    local factory = "assembling-machine-2"
-    for key = 1, 20, 1 do
-        if List[key].kind == "furnace" then
-            factory = "electric-furnace"
-        else
-            factory = "assembling-machine-2"
-        end
-        local position = {
-            x = -16 + key * 3,
-            y = -18 + y
+-- Both base layouts build the same train production row; the entry point
+-- owns its y origin and collision policy, not the machine lifecycle.
+local function place_train_assemblers(surface, top_y, bottom_y, skip_missing)
+    for key = 1, 20 do
+        local spec = List[key]
+        local x = (key < 11 and -16 or -46) + key * 3
+        local y = key < 11 and top_y or bottom_y
+        local e = surface.create_entity{
+            name = spec.kind == 'furnace' and 'electric-furnace' or 'assembling-machine-2',
+            force = 'player',
+            position = {x = x, y = y}
         }
-        if (key >= 11) then
-            position = {
-                x = -46 + key * 3,
-                y = -12 + y
-            }
-        end
-        local e = surface.create_entity({
-            name = factory,
-            force = "player",
-            position = position
-        })
-        e.disabled_by_script = true
-        Public.protect(e, false)
-        e.rotatable = false
-        Factories.register_train_assembler(e, key)
-        if List[key].kind == "assembler" or List[key].kind == "fluid-assembler" then
-            e.set_recipe(List[key].recipe_override or List[key].name)
-            e.recipe_locked = true
-            e.direction = defines.direction.south
+        if not skip_missing or (e and e.valid) then
+            e.disabled_by_script = true
+            Public.protect(e, false)
+            e.rotatable = false
+            Factories.register_train_assembler(e, key)
+            if spec.kind == 'assembler' or spec.kind == 'fluid-assembler' then
+                e.set_recipe(spec.recipe_override or spec.name)
+                e.recipe_locked = true
+                e.direction = defines.direction.south
+            end
         end
     end
+end
+
+function Public.ft(surface, y)
+    if WPT.get().world_number == 13 then return end
+    place_train_assemblers(surface, -18 + y, -12 + y, false)
 end
 
 function Public.market(surface)
@@ -638,44 +630,9 @@ function Public.market(surface)
                     -- 世界1相对位置（相对于y=0）：组装机 y=-18/-12，商店 y=-5，水坑 y=-2~1
                     -- 锚点：商店放在 area.left_top.y + 30（车头中间偏上）
                     
-                    -- 组装机（只在车头内部创建一次，位于商店上方）
-                    local factory = "assembling-machine-2"
-                    for key = 1, 20, 1 do
-                        if List[key].kind == "furnace" then
-                            factory = "electric-furnace"
-                        else
-                            factory = "assembling-machine-2"
-                        end
-                        -- 世界1：上排 y=-18，下排 y=-12（相对于商店 y=-5）
-                        -- 换算：上排在商店上方 13 格，下排在商店上方 7 格
-                        local position = {
-                            x = -16 + key * 3,
-                            y = area.left_top.y + 17  -- 商店上方13格 (30-13=17)
-                        }
-                        if (key >= 11) then
-                            position = {
-                                x = -46 + key * 3,
-                                y = area.left_top.y + 23  -- 商店上方7格 (30-7=23)
-                            }
-                        end
-                        local e = wagon_surface.create_entity({
-                            name = factory,
-                            force = "player",
-                            position = position
-                        })
-                        if e and e.valid then
-                            e.disabled_by_script = true
-                            Public.protect(e, false)
-                            e.rotatable = false
-                            Factories.register_train_assembler(e, key)
-                            if List[key].kind == "assembler" or List[key].kind == "fluid-assembler" then
-                                e.set_recipe(List[key].recipe_override or List[key].name)
-                                e.recipe_locked = true
-                                e.direction = defines.direction.south
-                            end
-                        end
-                    end
-                    
+                    -- 组装机放在车头商店上方；阻挡某槽不影响其余槽位。
+                    place_train_assemblers(wagon_surface, area.left_top.y + 17, area.left_top.y + 23, true)
+
                     -- 商店（中间）
                     local market = wagon_surface.create_entity({
                         name = "market",
