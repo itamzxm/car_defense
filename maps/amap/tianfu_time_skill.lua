@@ -1584,6 +1584,16 @@ function Public.tann(player, q_idx)
     return true
 end
 
+-- Both smelting talents use these inputs. Body smelting walks this order;
+-- the vehicle still uses nearby deposits to weight its independent lottery.
+local smelting_recipes = {
+    {'iron-ore', 'iron-plate'},
+    {'copper-ore', 'copper-plate'},
+    {'stone', 'stone-brick'}
+}
+local smelted_product_of = {}
+for _, recipe in ipairs(smelting_recipes) do smelted_product_of[recipe[1]] = recipe[2] end
+
 function Public.rsrl(player, q_idx)
     if player.force.name ~= "player" then
         return
@@ -1592,41 +1602,16 @@ function Public.rsrl(player, q_idx)
     local count = math.floor(math.max(rpg_t[player.index].strength, rpg_t[player.index].dexterity) * COEFF_LOW[q_idx])
     local smelted_items = {}
 
-    local iron = player.character.get_item_count('iron-ore')
-    if iron > 0 and count > 0 then
-        local smelt_count = math.min(iron, count)
-        player.remove_item {
-            name = 'iron-ore',
-            count = smelt_count
-        }
-        player.insert({name = 'iron-plate', count = smelt_count})
-
-        count = count - smelt_count
-        smelted_items['iron-plate'] = smelt_count
-    end
-
-    local copper = player.character.get_item_count('copper-ore')
-    if copper > 0 and count > 0 then
-        local smelt_count = math.min(copper, count)
-        player.remove_item {
-            name = 'copper-ore',
-            count = smelt_count
-        }
-        player.insert({name = 'copper-plate', count = smelt_count})
-        count = count - smelt_count
-        smelted_items['copper-plate'] = smelt_count
-    end
-
-    local stone = player.character.get_item_count('stone')
-    if stone > 0 and count > 0 then
-        local smelt_count = math.min(stone, count)
-        player.remove_item {
-            name = 'stone',
-            count = smelt_count
-        }
-        player.insert({name = 'stone-brick', count = smelt_count})
-        count = count - smelt_count
-        smelted_items['stone-brick'] = smelt_count
+    for _, recipe in ipairs(smelting_recipes) do
+        local ore, product = recipe[1], recipe[2]
+        local available = player.character.get_item_count(ore)
+        if available > 0 and count > 0 then
+            local smelt_count = math.min(available, count)
+            player.remove_item {name = ore, count = smelt_count}
+            player.insert({name = product, count = smelt_count})
+            count = count - smelt_count
+            smelted_items[product] = smelt_count
+        end
     end
 
     -- 显示获得的物品悬浮文字
@@ -4269,12 +4254,6 @@ function Public.yelianche(player, q_idx)
     -- 查找附近的矿物
     local position = car.position
     local surface = car.surface
-    -- 定义矿物与对应冶炼成品的映射
-    local resource_to_product = {
-        ['iron-ore'] = 'iron-plate',
-        ['copper-ore'] = 'copper-plate',
-        ['stone'] = 'stone-brick'
-    }
     -- 查找附近的矿物（范围设为20格）
     local nearby_resources = surface.find_entities_filtered({
         position = position,
@@ -4287,8 +4266,8 @@ function Public.yelianche(player, q_idx)
     -- 收集所有可用的产品
     local available_products = {}
     for _, entity in pairs(nearby_resources) do
-        if entity.valid and resource_to_product[entity.name] then
-            table.insert(available_products, resource_to_product[entity.name])
+        if entity.valid and smelted_product_of[entity.name] then
+            table.insert(available_products, smelted_product_of[entity.name])
         end
     end
     -- 如果没有可用的产品
