@@ -325,14 +325,54 @@ local shot_hd = Token.register(function(entity)
     })
     game.print('虫子已经发射核弹，并在重新装弹，下一发核弹将在3分钟后发射', {255, 0, 0})
 end)
+local unit_order = {'gun-turret', 'laser-turret', 'flamethrower-turret', 'tesla-turret', 'rocket-turret'}
+local unit_lists = {
+    ["gun-turret"] = "gun",
+    ["laser-turret"] = "laser",
+    ["flamethrower-turret"] = "flame",
+    ["tesla-turret"] = "tesla",
+    ["rocket-turret"] = "rocket"
+}
+
+local artillery_name = 'artillery-turret'
+
+local function record_artillery(entity)
+    arty_count.all[#arty_count.all + 1] = entity
+    arty_count.fire[#arty_count.fire + 1] = 0
+    arty_count.count = arty_count.count + 1
+end
+
+-- Named writers retain the exact old slot accesses and diagnostics even
+-- when restoring an incomplete turret table.
+local record_turret = {
+    gun = function(e) arty_count.gun[#arty_count.gun + 1] = e end,
+    laser = function(e) arty_count.laser[#arty_count.laser + 1] = e end,
+    flame = function(e) arty_count.flame[#arty_count.flame + 1] = e end,
+    tesla = function(e) arty_count.tesla[#arty_count.tesla + 1] = e end,
+    rocket = function(e) arty_count.rocket[#arty_count.rocket + 1] = e end
+}
+
+-- Build events check every class; replacement stops at its first match.
+-- Read each name as before, including the distinct artillery position
+-- in the two older event paths.
+local function record_regular_turrets(entity, from, to, first_only)
+    for i = from, to do
+        local name = unit_order[i]
+        if entity.name == name then
+            record_turret[unit_lists[name]](entity)
+            if first_only then return true end
+        end
+    end
+end
+
 function Public.add_laser(k)
-    arty_count.laser[#arty_count.laser + 1] = k
+    record_turret.laser(k)
 end
 function Public.add_gun(k)
-    arty_count.gun[#arty_count.gun + 1] = k
+    record_turret.gun(k)
 end
 function Public.add_flame(k)
-    arty_count.flame[#arty_count.flame + 1] = k
+    record_turret.flame(k)
 end
 
 function Public.add_arty(k)
@@ -670,14 +710,6 @@ end
 Public.create_inner_wall_tasks = wall_ring("create_inner_walls", 18, 14, 10)
 Public.create_outer_wall_tasks = wall_ring("create_outer_walls", 23, 18, 8)
 
-local unit_lists = {
-    ["gun-turret"] = "gun",
-    ["laser-turret"] = "laser",
-    ["flamethrower-turret"] = "flame",
-    ["tesla-turret"] = "tesla",
-    ["rocket-turret"] = "rocket"
-}
-
 function batch_handlers.create_single_turret(site, name)
     local quality = select_quality_by_chance(site.wave_number)
     local position = site.position
@@ -691,10 +723,8 @@ function batch_handlers.create_single_turret(site, name)
     local list = arty_count[unit_lists[e.name]]
     if list then
         list[#list + 1] = e
-    elseif e.name == 'artillery-turret' then
-        arty_count.all[#arty_count.all + 1] = e
-        arty_count.fire[#arty_count.fire + 1] = 0
-        arty_count.count = arty_count.count + 1
+    elseif e.name == artillery_name then
+        record_artillery(e)
     end
     if e.name ~= "stone-wall" then
         arty_count.unit[e.unit_number] = site.baolei_id
@@ -1024,9 +1054,7 @@ function Public.baolei(position, wave_number, surface, cleanup_terrain, skip_cou
             direction = math.random(0, 3)*4,
             quality = quality
         })
-        arty_count.all[#arty_count.all + 1] = e
-        arty_count.fire[#arty_count.fire + 1] = 0
-        arty_count.count = arty_count.count + 1
+        record_artillery(e)
         
         -- 将重炮添加到 all_thing 表中
         if construction_queue.active_constructions and construction_queue.active_constructions[baolei_id] then
@@ -1493,16 +1521,6 @@ local function do_artillery_turrets_targets()
     end
 end
 
--- 可重建的炮塔类型（不含墙、地雷）
-local REBUILDABLE_TURRETS = {
-    ['gun-turret'] = true,
-    ['laser-turret'] = true,
-    ['flamethrower-turret'] = true,
-    ['artillery-turret'] = true,
-    ['tesla-turret'] = true,
-    ['rocket-turret'] = true
-}
-
 -- 炮塔死亡后尝试从黄箱补给重建
 -- 保留原建筑品质（dead_entity.quality），从堡垒黄箱扣 1 个同名物品，
 -- 在堡垒中心附近找无碰撞点（半径 5）创建新建筑并注册回堡垒
@@ -1573,21 +1591,11 @@ local function try_rebuild_turret(dead_entity, baolei_id)
     if arty_count.neet_to_kill[baolei_id] then
         arty_count.neet_to_kill[baolei_id][#arty_count.neet_to_kill[baolei_id] + 1] = new_e
     end
-    -- 注册到对应炮台类型表
-    if new_e.name == 'gun-turret' then
-        arty_count.gun[#arty_count.gun + 1] = new_e
-    elseif new_e.name == 'laser-turret' then
-        arty_count.laser[#arty_count.laser + 1] = new_e
-    elseif new_e.name == 'flamethrower-turret' then
-        arty_count.flame[#arty_count.flame + 1] = new_e
-    elseif new_e.name == 'artillery-turret' then
-        arty_count.all[#arty_count.all + 1] = new_e
-        arty_count.fire[#arty_count.fire + 1] = 0
-        arty_count.count = arty_count.count + 1
-    elseif new_e.name == 'tesla-turret' then
-        arty_count.tesla[#arty_count.tesla + 1] = new_e
-    elseif new_e.name == 'rocket-turret' then
-        arty_count.rocket[#arty_count.rocket + 1] = new_e
+    if record_regular_turrets(new_e, 1, 3, true) then return end
+    if new_e.name == artillery_name then
+        record_artillery(new_e)
+    else
+        record_regular_turrets(new_e, 4, #unit_order, true)
     end
 end
 
@@ -1663,7 +1671,7 @@ local function on_entity_died(event)
         local baolei_id = arty_count.unit[unit_number]
 
         -- 炮塔死亡时尝试从黄箱补给重建（保留原品质）
-        if REBUILDABLE_TURRETS[name] then
+        if unit_lists[name] or name == artillery_name then
             try_rebuild_turret(entity, baolei_id)
         end
 
@@ -1843,25 +1851,9 @@ local function on_robot_built_entity(event)
     end
 
     if e then
-        if e.name == 'gun-turret' then
-            arty_count.gun[#arty_count.gun + 1] = e
-        end
-        if e.name == 'laser-turret' then
-            arty_count.laser[#arty_count.laser + 1] = e
-        end
-        if e.name == 'flamethrower-turret' then
-            arty_count.flame[#arty_count.flame + 1] = e
-        end
-        if e.name == 'tesla-turret' then
-            arty_count.tesla[#arty_count.tesla + 1] = e
-        end
-        if e.name == 'rocket-turret' then
-            arty_count.rocket[#arty_count.rocket + 1] = e
-        end
-        if e.name == 'artillery-turret' then
-            arty_count.all[#arty_count.all + 1] = e
-            arty_count.fire[#arty_count.fire + 1] = 0
-            arty_count.count = arty_count.count + 1
+        record_regular_turrets(e, 1, #unit_order, false)
+        if e.name == artillery_name then
+            record_artillery(e)
             collect_artillery_targets(e.surface, e.position)
         end
 
