@@ -14,9 +14,6 @@ local Token = require 'utils.token'
 local Global = {}
 local concat = table.concat
 
--- 记录每个 token 的 filepath
-local token_filepaths = {}
-
 -- 记录每个 token 期望的数据 keys（从注册时的 tbl 提取）
 -- 注意：仅记录"注册时非空"的 tbl。注册时空表（local this = {}）的模块
 -- 无签名可比对，on_load 时直接信任编号，避免空签名匹配到存档中的空表造成错配
@@ -53,6 +50,25 @@ local function keys_match(keys1, keys2)
     return true
 end
 
+-- 只在可证明是同一组普通字符串键时跳过快照和排序。
+-- 其余情况交还原有签名路径，保留混型、签名碰撞与元表语义。
+local function matches_plain_string_keys(stored, expected)
+    if getmetatable(stored) ~= nil then
+        return false
+    end
+    for i = 1, #expected do
+        local key = expected[i]
+        if type(key) ~= 'string' or rawget(stored, key) == nil then
+            return false
+        end
+    end
+    local count = 0
+    for _ in next, stored do
+        count = count + 1
+    end
+    return count == #expected
+end
+
 --- on_load 时为错位 token 查找正确的数据
 -- 不修改 storage 表（Factorio 2.0 禁止 on_load 修改 storage），
 -- 而是返回一个 "token -> 正确数据" 的查找表，供各 callback 使用
@@ -70,6 +86,9 @@ local function find_correct_data(token)
 
     -- 检查当前 token 的数据是否匹配
     if type(stored) == 'table' then
+        if expected_keys.plain and matches_plain_string_keys(stored, expected_keys) then
+            return stored
+        end
         local stored_keys = get_keys(stored)
         if keys_match(expected_keys, stored_keys) then
             return stored
@@ -120,11 +139,47 @@ local function ensure_init_globals()
     )
 end
 
+-- 两个公开入口共用发号、签名和恢复登记。调用者身份必须在入口处取。
+local function register_state(tbl, callback, source, initialise, init_handler)
+    local filepath = source:match('^.+/currently%-playing/(.+)$') or source:match('^.+scenarios/坦克保卫战/(.+)$')
+    if filepath then
+        filepath = filepath:sub(1, -5)
+    else
+        filepath = source
+    end
+    local token = Token.register_global(tbl)
+    if type(tbl) == 'table' and next(tbl) then
+        local plain = getmetatable(tbl) == nil
+        local expected = get_keys(tbl)
+        expected.plain = plain
+        token_expected_keys[token] = expected
+    end
+    local names = get_names()
+    names[token] = concat {token, ' - ', filepath}
+
+    ensure_init_globals()
+    Event.on_init(
+        function()
+            if initialise then
+                init_handler(tbl)
+                callback(tbl)
+            else
+                callback(Token.get_global(token))
+            end
+        end
+    )
+    Event.on_load(
+        function()
+            callback(find_correct_data(token))
+        end
+    )
+    return token
+end
+
 function Global.register(tbl, callback)
     if _LIFECYCLE and _LIFECYCLE ~= _STAGE.control then
         error('can only be called during the control stage', 2)
     end
-
     if not _LIFECYCLE then
         Event.on_load(
             function()
@@ -133,55 +188,13 @@ function Global.register(tbl, callback)
         )
         return
     end
-
-    local source = debug.getinfo(2, 'S').source
-    local filepath = source:match('^.+/currently%-playing/(.+)$') or source:match('^.+scenarios/坦克保卫战/(.+)$')
-    if filepath then
-        filepath = filepath:sub(1, -5)
-    else
-        filepath = source
-    end
-    -- 全库唯一 Token.register_global 转发点：所有 Global.register 的表从这里进持久化号池
-    local token = Token.register_global(tbl)
-
-    -- 记录 token -> filepath 映射
-    token_filepaths[token] = filepath
-
-    -- 记录 token 期望的数据 keys（用于 on_load 错位检测）
-    -- 仅记录非空表：注册时空表的模块（local this = {}）无签名可比对，
-    -- on_load 时直接信任编号（find_correct_data 中 expected_keys == nil 分支）
-    if type(tbl) == 'table' and next(tbl) then
-        token_expected_keys[token] = get_keys(tbl)
-    end
-
-    local names = get_names()
-    names[token] = concat {token, ' - ', filepath}
-
-    -- on_init：初始化 storage.tokens + 执行 callback
-    ensure_init_globals()
-    Event.on_init(
-        function()
-            callback(Token.get_global(token))
-        end
-    )
-
-    -- on_load：检测错位，找到正确数据传给 callback
-    -- 不修改 storage 表，避免触发 Factorio 2.0 的 CRC 校验
-    Event.on_load(
-        function()
-            local correct_data = find_correct_data(token)
-            callback(correct_data)
-        end
-    )
-
-    return token
+    return register_state(tbl, callback, debug.getinfo(2, 'S').source)
 end
 
 function Global.register_init(tbl, init_handler, callback)
     if _LIFECYCLE and _LIFECYCLE ~= _STAGE.control then
         error('can only be called during the control stage', 2)
     end
-
     if not _LIFECYCLE then
         Event.on_load(
             function()
@@ -190,43 +203,7 @@ function Global.register_init(tbl, init_handler, callback)
         )
         return
     end
-
-    local source = debug.getinfo(2, 'S').source
-    local filepath = source:match('^.+/currently%-playing/(.+)$') or source:match('^.+scenarios/坦克保卫战/(.+)$')
-    if filepath then
-        filepath = filepath:sub(1, -5)
-    else
-        filepath = source
-    end
-    local token = Token.register_global(tbl)
-
-    token_filepaths[token] = filepath
-
-    if type(tbl) == 'table' and next(tbl) then
-        token_expected_keys[token] = get_keys(tbl)
-    end
-
-    local names = get_names()
-    names[token] = concat {token, ' - ', filepath}
-
-    -- on_init：初始化 storage.tokens + init_handler + callback
-    ensure_init_globals()
-    Event.on_init(
-        function()
-            init_handler(tbl)
-            callback(tbl)
-        end
-    )
-
-    -- on_load：检测错位，找到正确数据传给 callback
-    Event.on_load(
-        function()
-            local correct_data = find_correct_data(token)
-            callback(correct_data)
-        end
-    )
-
-    return token
+    return register_state(tbl, callback, debug.getinfo(2, 'S').source, true, init_handler)
 end
 
 return Global
