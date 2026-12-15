@@ -122,7 +122,7 @@ local function chars_of(s)
     return out
 end
 
--- 拷贝并洗牌（返回新表，不改动入参）
+-- 拷贝并洗牌（测试入口仍返回新表，不改动入参）。
 local function shuffle_copy(t)
     local c = {}
     for i = 1, #t do c[i] = t[i] end
@@ -133,37 +133,53 @@ local function shuffle_copy(t)
     return c
 end
 
--- 8 方向相邻偏移
 local DIRS = { {-1, -1}, {-1, 0}, {-1, 1}, {0, -1}, {0, 1}, {1, -1}, {1, 0}, {1, 1} }
-
--- 在网格上随机找一条长度为 len 的自回避相邻路径（所有格为空且在界内）
--- 成功返回路径数组（{{r=,c=}, ...}），失败返回 nil
+-- 各层使用同一栈的互不重叠区间，避免回溯过程重新分配方向表。
 local function find_path(grid, size, len)
+    local visit, visited, directions
     for _ = 1, 400 do
         local sr = math.random(size)
         local sc = math.random(size)
         if grid[sr][sc] == nil then
-            local path = { {r = sr, c = sc} }
-            local visited = {}
-            visited[sr .. "_" .. sc] = true
-            local function dfs(r, c, depth)
-                if depth == len then return true end
-                local dirs = shuffle_copy(DIRS)
-                for _, d in ipairs(dirs) do
-                    local nr, nc = r + d[1], c + d[2]
-                    if nr >= 1 and nr <= size and nc >= 1 and nc <= size then
-                        if grid[nr][nc] == nil and not visited[nr .. "_" .. nc] then
-                            visited[nr .. "_" .. nc] = true
-                            path[#path + 1] = { r = nr, c = nc }
-                            if dfs(nr, nc, depth + 1) then return true end
-                            path[#path] = nil
-                            visited[nr .. "_" .. nc] = nil
+            if not visit then
+                visited, directions = {}, {}
+                visit = function(r, c, depth, base)
+                    if depth == len then
+                        local path = {}
+                        -- 预留连续槽，回溯时才从终点向起点写入坐标。
+                        for i = 1, len - 1 do path[i] = false end
+                        path[len] = {r = r, c = c}
+                        return path
+                    end
+                    for i = 1, #DIRS do directions[base + i] = DIRS[i] end
+                    for i = #DIRS, 2, -1 do
+                        local j = math.random(i)
+                        directions[base + i], directions[base + j] = directions[base + j], directions[base + i]
+                    end
+                    for i = 1, #DIRS do
+                        local d = directions[base + i]
+                        local nr, nc = r + d[1], c + d[2]
+                        if nr >= 1 and nr <= size and nc >= 1 and nc <= size and grid[nr][nc] == nil then
+                            local key = nr .. "_" .. nc
+                            if not visited[key] then
+                                visited[key] = true
+                                local path = visit(nr, nc, depth + 1, base + #DIRS)
+                                if path then
+                                    path[depth] = {r = r, c = c}
+                                    return path
+                                end
+                                visited[key] = nil
+                            end
                         end
                     end
                 end
-                return false
             end
-            if dfs(sr, sc, 1) then return path end
+
+            local key = sr .. "_" .. sc
+            visited[key] = true
+            local path = visit(sr, sc, 1, 0)
+            if path then return path end
+            visited[key] = nil
         end
     end
     return nil
