@@ -127,8 +127,14 @@ end
 
 local get_player_data = Public.get_player_data
 
-local function get_car_number()
-    local this = WPT.get()
+local function clear_registered_car(this, index)
+    this.tank[index] = nil
+    this.whos_tank[index] = nil
+    this.have_been_put_tank[index] = false
+end
+
+-- 清账有副作用；判负与选目标的限速判断都必须沿用这同一份在线规则。
+local function sync_online_car_registry(this)
     local car_number = 0
     local active_surface_index = this.active_surface_index
 
@@ -139,14 +145,15 @@ local function get_car_number()
                 this.tank[player.index].destructible = true
             end
         else
-            this.tank[player.index] = nil
-            this.whos_tank[player.index] = nil
-            this.have_been_put_tank[player.index] = false
+            clear_registered_car(this, player.index)
         end
     end
     return car_number
 end
 
+
+Public.clear_registered_car = clear_registered_car
+Public.sync_online_car_registry = sync_online_car_registry
 
 local function get_car_index()
     local all_cars = {}
@@ -262,7 +269,7 @@ function Public.get_random_car(print)
         else
             this.last_sipder = nil
         end
-        if this.tank[index].name == "spidertron" and get_car_number() <= 4 then
+        if this.tank[index].name == "spidertron" and sync_online_car_registry(WPT.get()) <= 4 then
 
             this.tank[index].grid.inhibit_movement_bonus = true
             this.last_sipder = index

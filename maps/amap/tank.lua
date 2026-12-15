@@ -12,7 +12,10 @@ local WPT = require 'maps.amap.table'
 local RPG = require 'modules.rpg.table'
 local diff = require 'maps.amap.diff'
 local World = require 'maps.amap.world.framework'
-local reduce_player_damage_over_time = require 'maps.amap.functions'.reduce_player_damage_over_time
+local Functions = require 'maps.amap.functions'
+local reduce_player_damage_over_time = Functions.reduce_player_damage_over_time
+local sync_online_car_registry = Functions.sync_online_car_registry
+local clear_registered_car = Functions.clear_registered_car
 local WD = require 'modules.wave_defense.table'
 local game_info = require'maps.amap.diff'.game_info
 local IC = require 'maps.amap.ic.table'
@@ -311,23 +314,8 @@ end
 
 local function get_car_number()
     local this = WPT.get()
-    local car_number = 0
-    local map = diff.get()
-    local active_surface_index = this.active_surface_index
-    
-    for k, player in pairs(game.connected_players) do
-        if this.tank[player.index] and this.tank[player.index].valid then
-            if this.tank[player.index].surface.index == game.surfaces[active_surface_index].index then
-                car_number = car_number + 1
-                this.tank[player.index].destructible = true
-            end
-        else
-            this.tank[player.index] = nil
-            this.whos_tank[player.index] = nil
-            this.have_been_put_tank[player.index] = false
-        end
-    end
-    return car_number
+    diff.get()
+    return sync_online_car_registry(this)
 end
 
 local function check_silo_and_car_status()
@@ -991,9 +979,7 @@ local function on_entity_died(event)
             if this.tank[index].name == "spidertron" then
                 this.had_sipder[index] = false
             end
-            this.tank[index] = nil
-            this.whos_tank[index] = nil
-            this.have_been_put_tank[index] = false
+            clear_registered_car(this, index)
             
             if this.draw_circle[index] then
                  this.draw_circle[index].destroy()
