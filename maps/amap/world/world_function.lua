@@ -448,20 +448,35 @@ function Public.water(surface, area, seed)
 
 end
 
-function Public.water_dungle(surface,position,seed)
+-- For ordinary map coordinates the two noise passes are pure. Keep all
+-- three legacy evaluations for unusual callers (including metatable reads).
+local function is_numeric_water_tile(position, seed)
+    if type(position) ~= 'table' or getmetatable(position) ~= nil or type(seed) ~= 'number'
+        or seed < 0 or not (seed <= 0xffffffff) then return false end
+    local x, y = position.x, position.y
+    return type(x) == 'number' and type(y) == 'number'
+        and x >= -0x80000000 and x <= 0x80000000 and y >= -0x80000000 and y <= 0x80000000
+end
 
-	if not surface.get_tile(position).collides_with("resource") then
-		local noise1 = get_noise("water_dungeon_caves", position, seed)
-		local noise2 = get_noise("water_dungeon_rivers", position, seed)
-		local	noise = get_noise("watery_world", position, seed)
-	if noise1 > -0.05 and noise1 < 0.05 and noise2 < 0.25 then
-			surface.set_tiles({{name = waters[math.floor(noise * 10 % 2 + 1)], position = position}}, true)
-			if math.random(1, 128) == 1 then
-				surface.create_entity({name = storage.watery_world_fishes[math.random(1, #storage.watery_world_fishes)], position = position})
-			end
-		end
-	end
+function Public.water_dungle(surface, position, seed)
+    if surface.get_tile(position).collides_with('resource') then return end
+    local cave = get_noise('water_dungeon_caves', position, seed)
+    local can_skip = type(cave) == 'number' and is_numeric_water_tile(position, seed)
+    if can_skip and not (cave > -0.05 and cave < 0.05) then return end
 
+    local river = get_noise('water_dungeon_rivers', position, seed)
+    if can_skip and type(river) == 'number' and not (river < 0.25) then return end
+
+    local water = get_noise('watery_world', position, seed)
+    if cave > -0.05 and cave < 0.05 and river < 0.25 then
+        surface.set_tiles({{name = waters[math.floor(water * 10 % 2 + 1)], position = position}}, true)
+        if math.random(1, 128) == 1 then
+            surface.create_entity({
+                name = storage.watery_world_fishes[math.random(1, #storage.watery_world_fishes)],
+                position = position
+            })
+        end
+    end
 end
 
 function Public.winter(surface,event,seed)
