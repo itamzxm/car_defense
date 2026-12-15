@@ -59,6 +59,7 @@ local MT = require 'maps.amap.basic_markets'
 local enemy_arty = require 'maps.amap.enemy_arty'
 local Task = require 'utils.task'
 local Token = require 'utils.token'
+local KillCredit = require 'utils.kill_credit'
 
 --==============================================================================
 -- 常量
@@ -152,27 +153,18 @@ local NUKE_INTERVAL_TICKS = 60 * 60 * 3
 --==============================================================================
 
 -- 击杀归属玩家（角色 / 战斗机器人 last_user / 载具司机与乘客，参考 modules/rpg/main.lua）
-local function world21_get_kill_players(cause)
-    if not cause or not cause.valid then return {} end
+local function world21_kill_pair(cause)
+    if not cause or not cause.valid then return end
     local t = cause.type
     if t == 'character' then
-        return cause.player and {cause.player} or {}
+        return cause.player and cause.player
     elseif t == 'combat-robot' then
-        local lu = cause.last_user
-        if lu then
-            local p = game.players[lu.index]
-            return p and p.valid and {p} or {}
-        end
-        return {}
+        local user = cause.last_user
+        local player = user and game.players[user.index]
+        return player and player.valid and player
     elseif t == 'car' or t == 'spider-vehicle' then
-        local players = {}
-        local driver = cause.get_driver()
-        if driver and driver.player then players[#players + 1] = driver.player end
-        local passenger = cause.get_passenger()
-        if passenger and passenger.player then players[#players + 1] = passenger.player end
-        return players
+        return KillCredit.vehicle_pair(cause)
     end
-    return {}
 end
 
 -- 计入“虫”的受害者：敌方单位 / 蠕虫炮塔 / 撼地虫（虫巢与普通炮塔不算）
@@ -824,8 +816,7 @@ local function world21_demolisher_kill_reward(entity, cause)
         end
     end
 
-    local killers = world21_get_kill_players(cause)
-    local killer = killers[1]
+    local killer = world21_kill_pair(cause)
     if killer and killer.valid and killer.force.name == 'player' then
         killer.insert({name = 'coin', count = reward.killer_coin})
         game.print({'amap.world21_demolisher_reward',
@@ -1008,6 +999,16 @@ end
 -- 玩家累计击杀 4444 只虫 → 基地扩张）
 --==============================================================================
 
+local function world21_credit_kill(this, player)
+    if not (player and player.valid and player.force.name == 'player') then return end
+    if not this.world21_kill_accum then this.world21_kill_accum = {} end
+    this.world21_kill_accum[player.name] = (this.world21_kill_accum[player.name] or 0) + 1
+    if this.world21_kill_accum[player.name] >= KILL_EXPAND_THRESHOLD then
+        this.world21_kill_accum[player.name] = 0
+        world21_expand_base(EXPAND_KILL_TILES, player.name)
+    end
+end
+
 local function on_entity_died(event)
     local this = WPT.get()
     if (this and this.world_number or 0) ~= 21 then return end
@@ -1034,17 +1035,9 @@ local function on_entity_died(event)
 
     -- 杀虫计数（可归属玩家的击杀；每 9999 重置积累并扩张基地）
     if world21_is_worm_kill(entity) then
-        local players = world21_get_kill_players(event.cause)
-        for _, player in ipairs(players) do
-            if player and player.valid and player.force.name == 'player' then
-                if not this.world21_kill_accum then this.world21_kill_accum = {} end
-                this.world21_kill_accum[player.name] = (this.world21_kill_accum[player.name] or 0) + 1
-                if this.world21_kill_accum[player.name] >= KILL_EXPAND_THRESHOLD then
-                    this.world21_kill_accum[player.name] = 0
-                    world21_expand_base(EXPAND_KILL_TILES, player.name)
-                end
-            end
-        end
+        local first, second = world21_kill_pair(event.cause)
+        world21_credit_kill(this, first)
+        if second ~= nil then world21_credit_kill(this, second) end
     end
 end
 

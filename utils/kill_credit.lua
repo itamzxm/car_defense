@@ -18,6 +18,24 @@ function Credit.append_vehicle(cause, players, both_seats_first)
     if passenger and passenger.player then players[#players + 1] = passenger.player end
 end
 
+-- As with append_vehicle's interleaved policy, read the driver twice if
+-- present, then fetch and read the passenger. The caller can consume the
+-- two values without allocating a new participant array.
+function Credit.vehicle_pair(cause)
+    local driver = cause.get_driver()
+    local first, second
+    if driver and driver.player then first = driver.player end
+    local passenger = cause.get_passenger()
+    if passenger and passenger.player then
+        if first == nil then
+            first = passenger.player
+        else
+            second = passenger.player
+        end
+    end
+    return first, second
+end
+
 function Credit.resolve(cause, kind, spiders)
     if kind == 'character' then
         local player = cause.player
