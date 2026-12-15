@@ -110,22 +110,47 @@ local inventories = {
 }
 local tab_order = {'Main', 'Armor', 'Guns', 'Ammo', 'Trash'}
 
+-- 只复用当前 Lua VM 内不可变的原型样式数据，不缓存数目、观察者或 GUI 控件。
+-- 每次仍按原顺序重建该页，保留原软关闭、换页和滚动容器生命周期。
+local item_styles = {}
+local quality_sprites = {}
+
 local function add_slot(grid, stack)
-    local item = prototypes.item[stack.name]
-    if not item then return end
+    local appearance = item_styles[stack.name]
+    if not appearance then
+        local item = prototypes.item[stack.name]
+        if not item then return end
+        appearance = {sprite='item/' .. stack.name, tooltip=item.localised_name, qualities={}}
+        item_styles[stack.name] = appearance
+    end
+    local quality = stack.quality
+    local tooltip = appearance.tooltip
+    local badge_sprite
+    if quality and quality ~= 'normal' then
+        tooltip = appearance.qualities[quality]
+        if not tooltip then
+            tooltip = {'', appearance.tooltip, '  [quality=' .. quality .. ']'}
+            appearance.qualities[quality] = tooltip
+        end
+        badge_sprite = quality_sprites[quality]
+        if not badge_sprite then
+            badge_sprite = 'quality/' .. quality
+            quality_sprites[quality] = badge_sprite
+        end
+    end
     local slot = grid.add{type='flow', direction='horizontal'}
     slot.style.horizontal_spacing = 0
-    local button = slot.add{
-        type='sprite-button', sprite='item/' .. stack.name, number=stack.count,
-        tooltip=item.localised_name, style='slot_button', enabled=false
+    slot.add{
+        type='sprite-button', sprite=appearance.sprite, number=stack.count,
+        tooltip=tooltip, style='slot_button', enabled=false
     }
-    if stack.quality and stack.quality ~= 'normal' then
-        local badge = slot.add{type='sprite-button', style='transparent_slot', sprite='quality/' .. stack.quality, ignored_by_interaction=true}
-        badge.style.size = 17
-        badge.style.padding = 0
-        badge.style.left_margin = -40
-        badge.style.right_margin = 23
-        button.tooltip = {'', item.localised_name, '  [quality=' .. stack.quality .. ']'}
+    if badge_sprite then
+        local badge = slot.add{type='sprite-button', style='transparent_slot', sprite=badge_sprite, ignored_by_interaction=true}
+        local style = badge.style
+        style.size = 17
+        style.padding = 0
+        style.left_margin = -40
+        style.right_margin = 23
     end
 end
 
