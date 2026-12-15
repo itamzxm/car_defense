@@ -40,21 +40,34 @@ end
 
 -- 触发技能按事件即时判断。死亡类验 AFK 但可无角色，与周期续排互不替代。
 function Runtime.trigger_gate(TPT, catalog)
+    local function interval_for(skill)
+        local data = catalog[skill]
+        local interval = data and data.time or 60
+        return interval == 0 and 1 or interval
+    end
+
+    -- Only an existing persisted cooldown can rule out a read-only search.
+    -- This preview never claims a trigger or materializes a player cooldown row.
+    local function cooldown_blocks(all, index, skill)
+        local cooldowns = type(all) == 'table' and rawget(all, index)
+        local last = type(cooldowns) == 'table' and rawget(cooldowns, skill)
+        if type(last) ~= 'number' then return false end
+        return not (game.tick - last >= interval_for(skill))
+    end
+
     return function(player, skill, die)
         local index = player.index
         if player.afk_time > 36000 then return false end
         local character = player.character
         if not die and not (character and character.valid) then return false end
-        local data = catalog[skill]
-        local interval = data and data.time or 60
-        if interval == 0 then interval = 1 end
+        local interval = interval_for(skill)
         local cooldowns = cooldowns_for(TPT.get().skill_cooldowns, index)
         local tick = game.tick
         local last = cooldowns[skill]
         if last and not (tick - last >= interval) then return false end
         cooldowns[skill] = tick
         return true
-    end
+    end, cooldown_blocks
 end
 
 -- 到期先摘桶。断线、副本、AFK、无角色、禁用和黑名单仍续排，失效玩家或撤销的技能不续。

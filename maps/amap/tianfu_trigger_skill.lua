@@ -133,7 +133,7 @@ local teleport_before = Token.register(function(data)
     new_print(data.player, { 'tianfu.willdie_again' })
 end)
 
-local check_tick = Runtime.trigger_gate(TPT, trigger_skills)
+local check_tick, cooldown_blocks = Runtime.trigger_gate(TPT, trigger_skills)
 
 -- 技能函数定义开始
 
@@ -2158,6 +2158,9 @@ function Public.pochen_bawangqiang(player, entity, q_idx)
     -- 初始化伤害加成
     if not this.pochen_bawangqiang_bonus then this.pochen_bawangqiang_bonus = {} end
     if not this.pochen_bawangqiang_bonus[player_index] then this.pochen_bawangqiang_bonus[player_index] = 0 end
+    -- When the existing cooldown is closed, target search cannot trigger anything.
+    -- Eligibility still commits only when the original cone has a valid target.
+    if cooldown_blocks(this.skill_cooldowns, player_index, 'pochen_bawangqiang') then return false end
     
     
     local player_position = player.physical_position
