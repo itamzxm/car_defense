@@ -5,6 +5,9 @@ local math_floor = math.floor
 local math_sqrt = math.sqrt
 
 local Routes = {}
+local SPAWN_CLEAR_RADIUS = 10
+local SPAWN_ROCK, SPAWN_TREE, SPAWN_CLIFF = 'simple-entity', 'tree', 'cliff'
+local SPAWN_CLEAR_TYPES = {SPAWN_ROCK, SPAWN_TREE, SPAWN_CLIFF}
 
 local function valid(entity)
     return entity and entity.valid
@@ -14,7 +17,7 @@ local function remove_obstacles(entity, kind)
     if not valid(entity) then return end
     local obstacles = entity.surface.find_entities_filtered {
         position = entity.position,
-        radius = 10,
+        radius = SPAWN_CLEAR_RADIUS,
         type = kind
     }
     if #obstacles == 0 then return end
@@ -33,7 +36,7 @@ local function fill_tiles(entity, size)
         return
     end
     local surface = entity.surface
-    local radius = size or 10
+    local radius = size or SPAWN_CLEAR_RADIUS
     local pos = entity.position
     local area = {{pos.x - radius, pos.y - radius}, {pos.x + radius, pos.y + radius}}
     local tiles = surface.find_tiles_filtered {
@@ -51,11 +54,10 @@ local function fill_tiles(entity, size)
         surface.set_tiles(replacement, true)
     end
 
-    local litter_radius = 10
     for _, e in pairs(surface.find_entities_filtered({
-        type = {"cliff"},
+        type = SPAWN_CLIFF,
         position = pos,
-        radius = litter_radius
+        radius = SPAWN_CLEAR_RADIUS
     })) do
         e.destroy()
     end
@@ -64,9 +66,57 @@ end
 
 function Routes.clear_spawn_area(surface, position)
     local site = {surface = surface, position = position, valid = true}
-    remove_obstacles(site, 'tree')
-    remove_obstacles(site, 'simple-entity')
+    remove_obstacles(site, SPAWN_TREE)
+    remove_obstacles(site, SPAWN_ROCK)
     fill_tiles(site)
+end
+
+local function void_collision_extent(name, void_layers)
+    local prototype = prototypes.entity[name]
+    if not prototype then return end
+    local layers, box = prototype.collision_mask.layers, prototype.collision_box
+    for layer in pairs(void_layers) do
+        if layers[layer] then
+            return math.max(math.abs(box.left_top.x), math.abs(box.left_top.y),
+                math.abs(box.right_bottom.x), math.abs(box.right_bottom.y))
+        end
+    end
+end
+
+local function has_non_void_tile(surface, position, reach)
+    local x, y = position.x, position.y
+    return surface.count_tiles_filtered {
+        area = {{x - reach, y - reach}, {x + reach, y + reach}},
+        name = 'out-of-map',
+        invert = true,
+        limit = 1
+    } > 0
+end
+
+-- 每次都重查当前地表。未生成标志本身不能证明整片虚空，邻块已可落脚时沿用原寻位。
+function Routes.spawn_search_is_void(surface, position, silo_radius, biter_radius, clear)
+    if not valid(surface) or not position or not position.x or not position.y then return false end
+    local center = surface.get_tile(position)
+    if not center.valid or center.name ~= 'out-of-map' then return false end
+    -- 已接近陆地时不扫描大区；此处只放行旧算法，不下虚空结论。
+    if has_non_void_tile(surface, position, biter_radius) then return false end
+
+    local void_layers = prototypes.tile['out-of-map'].collision_mask.layers
+    local silo = void_collision_extent('rocket-silo', void_layers)
+    local biter = void_collision_extent('behemoth-biter', void_layers)
+    if not silo or not biter then return false end
+
+    -- 扫描方框含两个搜索圆、碰撞盒及取整余量；只用查询作否定证明。
+    local reach = math.max(silo_radius + silo, biter_radius + biter, SPAWN_CLEAR_RADIUS) + 2
+    if has_non_void_tile(surface, position, reach) then return false end
+
+    -- 全空白虚空没有可填水瓦片；清场可能命中树、石、悬崖则仍执行原流程。
+    return not clear or surface.count_entities_filtered {
+        position = position,
+        radius = SPAWN_CLEAR_RADIUS,
+        type = SPAWN_CLEAR_TYPES,
+        limit = 1
+    } == 0
 end
 
 local CORRIDOR_TYPES = {'simple-entity', 'tree', 'wall', 'inserter', 'loader'}

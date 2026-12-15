@@ -61,21 +61,34 @@ local function can_units_spawn()
     return not (state.active_biter_threat >= state.threat)
 end
 
+local SILO_PRIMARY_RADIUS, SILO_BACKUP_RADIUS, SILO_LIMIT_RADIUS = 128, 148, 164
+local SPAWN_BITER_RADIUS = 32
+
 local function find_initial_spot(surface, position)
     local spot = WD.get('spot')
     if spot then return spot end
-    local pos = surface.find_non_colliding_position('rocket-silo', position, 128, 1)
-        or surface.find_non_colliding_position('rocket-silo', position, 148, 1)
-        or surface.find_non_colliding_position('rocket-silo', position, 164, 1)
+    local pos = surface.find_non_colliding_position('rocket-silo', position, SILO_PRIMARY_RADIUS, 1)
+        or surface.find_non_colliding_position('rocket-silo', position, SILO_BACKUP_RADIUS, 1)
+        or surface.find_non_colliding_position('rocket-silo', position, SILO_LIMIT_RADIUS, 1)
         or position
     WD.set('spot', pos)
     return pos
 end
 
 local function get_spawn_pos(surface)
+    local anchor = WD.get('spawn_position')
+    if WD.get('spot') == nil then
+        local clear = WD.get('remove_entities')
+        if Routes.spawn_search_is_void(surface, anchor, SILO_LIMIT_RADIUS, SPAWN_BITER_RADIUS, clear) then
+            -- 不清场时原算法保留回退锚点；清场时清空，两个路径仍保持旧状态。
+            if not clear then WD.set('spot', anchor) end
+            return
+        end
+    end
+
     for _ = 1, 5 do
         local initial = find_initial_spot(surface, WD.get('spawn_position'))
-        local pos = surface.find_non_colliding_position('behemoth-biter', initial, 32, 1)
+        local pos = surface.find_non_colliding_position('behemoth-biter', initial, SPAWN_BITER_RADIUS, 1)
         if pos then return pos end
         if not WD.get('remove_entities') then return end
         Routes.clear_spawn_area(surface, WD.get('spawn_position'))
