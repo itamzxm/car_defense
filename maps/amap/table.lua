@@ -293,6 +293,29 @@ function Public.get_production_table()
   return this.productionsphere
 end
 
+-- 岛屿的世界入口和车室入口共用初始状态，只在这里发布完整记录。
+-- 标记在取 ID 后、写入前创建；回调回来后重读原状态的 islands 表。
+function Public.register_island_record(scenario, market, island_type, create_tag)
+  local id = #scenario.islands + 1
+  local tag = create_tag and create_tag()
+  scenario.islands[id] = {
+    id = id,
+    level = 0,
+    type = island_type,
+    owner = nil,
+    owner_name = nil,
+    market_entity = market,
+    production_items = {},
+    production_capacity = 0,
+    last_production_time = 0,
+    text_id = nil,
+    storage_chests = {},
+    tag_id = tag,
+    investments = {}
+  }
+  return id
+end
+
 local on_init = function()
   Public.reset_table()
 end

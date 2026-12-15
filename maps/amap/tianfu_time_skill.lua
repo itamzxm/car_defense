@@ -2569,27 +2569,12 @@ function Public.haiguanfang(player, q_idx)
             if not this.islands then
                 this.islands = {}
             end
-            local island_id = #this.islands + 1
-            local tag_id = game.forces.player.add_chart_tag(car_surface, {
-                position = market_position,
-                text = 'Resource Island'
-            })
-            local island_data = {
-                id = island_id,
-                level = 0,
-                type = 'resource',
-                owner = nil,
-                owner_name = nil,
-                market_entity = market_entity,
-                production_items = {},
-                production_capacity = 0,
-                last_production_time = 0,
-                text_id = nil,
-                storage_chests = {},
-                tag_id = tag_id,
-                investments = {}
-            }
-            this.islands[island_id] = island_data
+            local island_id = WPT.register_island_record(this, market_entity, 'resource', function()
+                return game.forces.player.add_chart_tag(car_surface, {
+                    position = market_position,
+                    text = 'Resource Island'
+                })
+            end)
             local buy_island_item = {
                 price = {{name = "coin", count = 10000}},
                 offer = {

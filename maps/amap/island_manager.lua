@@ -431,9 +431,6 @@ function Public.register_island(surface, market_entity, island_type, generate_en
         generate_enemies = true
     end
     
-    local island_id = #this.islands + 1
-    
-    local tag_id = nil
     local tag_text = nil
     
     if island_type == "military" then
@@ -448,31 +445,17 @@ function Public.register_island(surface, market_entity, island_type, generate_en
         tag_text = '建筑岛'
     end
     
+    local tag_factory
     if tag_text then
-        tag_id = game.forces.player.add_chart_tag(surface, {
-            position = market_entity.position,
-            text = tag_text
-        })
+        tag_factory = function()
+            return game.forces.player.add_chart_tag(surface, {
+                position = market_entity.position,
+                text = tag_text
+            })
+        end
     end
-    
-    local island_data = {
-        id = island_id,
-        level = 0,
-        type = island_type,
-        owner = nil,
-        owner_name = nil,
-        market_entity = market_entity,
-        production_items = {},
-        production_capacity = 0,
-        last_production_time = 0,
-        text_id = nil,
-        storage_chests = {},
-        tag_id = tag_id,
-        investments = {}
-    }
-    
-    this.islands[island_id] = island_data
-    
+    local island_id = WPT.register_island_record(this, market_entity, island_type, tag_factory)
+
     if generate_enemies then
         generate_enemies_near_market(surface, market_entity.position)
     end
