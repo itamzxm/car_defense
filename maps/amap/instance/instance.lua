@@ -2177,12 +2177,16 @@ end
 -- 事件分发
 --==============================================================================
 
-local function dispatch_to_module(player_index, hook_name, ...)
-    local data = WPT.get().dungeons[player_index]
-    if not data or not data.active then return end
+local function dispatch_active_session(data, hook_name, ...)
     local def = instance_registry[data.instance_type]
     local hook = def and def[hook_name]
     if hook then hook(...) end
+end
+
+local function dispatch_to_module(player_index, hook_name, ...)
+    local data = WPT.get().dungeons[player_index]
+    if not data or not data.active then return end
+    dispatch_active_session(data, hook_name, ...)
 end
 
 -- 先锁定原接收顺序，派发时再读当前副本。前一个钩子可能让后一个玩家离场。
@@ -2424,19 +2428,32 @@ local function on_player_died(event)
     dispatch_to_module(player_index, 'on_player_died', player, data)
 end
 
-local function active_player(player, require_surface)
+local function active_session(index)
     local dungeons = WPT.get().dungeons
-    local data = dungeons and dungeons[player.index]
-    if not data or not data.active then return false end
-    return not require_surface or (data.surface_name and player.physical_surface.name == data.surface_name)
+    local data = dungeons and dungeons[index]
+    if data and data.active then return data end
 end
 
+local function on_session_surface(player, data)
+    return data.surface_name and player.physical_surface.name == data.surface_name
+end
+
+local function active_player(player, require_surface)
+    local data = active_session(player.index)
+    if not data then return false end
+    return not require_surface or on_session_surface(player, data)
+end
+
+-- 通用玩家事件先确认副本拥有这次工作；场外不取引擎玩家，场内用同一份当前会话。
 -- 加入、掉线、重生和切换阵营只检查副本是否活跃，不要求玩家仍在原地表。
 local function player_handler(hook_name, require_surface)
     return function(event)
-        local player = game.players[event.player_index]
-        if not (player and player.valid and active_player(player, require_surface)) then return end
-        dispatch_to_module(event.player_index, hook_name, player, event)
+        local index = event.player_index
+        local data = active_session(index)
+        if not data then return end
+        local player = game.players[index]
+        if not player or not player.valid or (require_surface and not on_session_surface(player, data)) then return end
+        dispatch_active_session(data, hook_name, player, event)
     end
 end
 
