@@ -79,8 +79,6 @@ local function is_scrap_area_buff(noise)
 	if noise < -0.2 then return true end
 end
 
-local base_size = 96
-local wall_thickness = 3
 
 local function place_entity(surface, position)
 	if math.random(1, 3) == 1 then
@@ -204,86 +202,60 @@ Public.gleba_rock_generator2   = rock_generator(gleba_rock_raffle, false)
 Public.vulcanus_rock_generator2 = rock_generator(vulcanus_rock_raffle, false)
 Public.fulgora_rock_generator2  = rock_generator(fulgora_rock_raffle, false)
 
-local function is_spawn_wall(p)
-	if p.x >= base_size - wall_thickness then return true end
-	if p.x < base_size * -1 + wall_thickness then return true end
-	if p.y >= base_size - wall_thickness then return true end
-	if p.y < base_size * -1 + wall_thickness then return true end
-	return false
-end
+local function quarter_generator(base_size, wall_thickness, ore_amount, cut_water)
+	local function is_spawn_wall(p)
+		if p.x >= base_size - wall_thickness then return true end
+		if p.x < base_size * -1 + wall_thickness then return true end
+		if p.y >= base_size - wall_thickness then return true end
+		if p.y < base_size * -1 + wall_thickness then return true end
+		return false
+	end
 
-function Public.quarter(event,x,y)
-	local left_top = event.area.left_top
-	if left_top.x < base_size and left_top.y < base_size and left_top.x >= base_size * -1 and left_top.y >= base_size * -1 then
-	
-		--建设墙
-		local p = {x = left_top.x + x, y = left_top.y + y}
-		event.surface.set_tiles({{name = "stone-path", position = p}})
-		if is_spawn_wall(p) then
-			event.surface.create_entity({name = "stone-wall", position = p, force = "player"})
+
+	return function(event, x, y)
+		local left_top = event.area.left_top
+		if left_top.x < base_size and left_top.y < base_size and left_top.x >= base_size * -1 and left_top.y >= base_size * -1 then
+
+			--建设墙
+			local p = {x = left_top.x + x, y = left_top.y + y}
+			event.surface.set_tiles({{name = "stone-path", position = p}})
+			if is_spawn_wall(p) then
+				event.surface.create_entity({name = "stone-wall", position = p, force = "player"})
+			end
+			--生成矿物
+			local ore = false
+			if left_top.x == -64 and left_top.y == -64 then ore = "coal" end
+			if left_top.x == 32 and left_top.y == 32 then ore = "stone" end
+			if left_top.x == 32 and left_top.y == -64 then ore = "iron-ore" end
+			if left_top.x == -64 and left_top.y == 32 then ore = "copper-ore" end
+
+
+			if not ore then return end
+			local p = {x = left_top.x + x, y = left_top.y + y}
+			event.surface.create_entity({name = ore, position = p, amount = ore_amount})
 		end
-		--生成矿物
-		local ore = false
-		if left_top.x == -64 and left_top.y == -64 then ore = "coal" end
-		if left_top.x == 32 and left_top.y == 32 then ore = "stone" end
-		if left_top.x == 32 and left_top.y == -64 then ore = "iron-ore" end
-		if left_top.x == -64 and left_top.y == 32 then ore = "copper-ore" end
 
+		if not cut_water then return end
 
-		if not ore then return end
-	local p = {x = left_top.x + x, y = left_top.y + y}
-		event.surface.create_entity({name = ore, position = p, amount = 1000})
-	end
+		--切割水域
+		local pos = {left_top.x + x, left_top.y + y}
+		local area=event.area
+		local surface=event.surface
+		if left_top.x == 0 or left_top.x == -32 then
+			surface.set_tiles({{name = "deepwater", position = pos}})
+			surface.destroy_decoratives({area = area})
 
-	--切割水域
-	local pos = {left_top.x + x, left_top.y + y}
-	local area=event.area
-	local surface=event.surface
-	if left_top.x == 0 or left_top.x == -32 then
-		surface.set_tiles({{name = "deepwater", position = pos}})
-		surface.destroy_decoratives({area = area})
-
-	end
-	if left_top.y == 0 or left_top.y == -32 then
-		surface.set_tiles({{name = "deepwater", position = pos}})
-		surface.destroy_decoratives({area = area})
-	end
-end
-
--- 世界14专用：quarter的独立副本，修改不影响世界2
-local w14_base_size = 96
-local w14_wall_thickness = 3
-
-local function w14_is_spawn_wall(p)
-	if p.x >= w14_base_size - w14_wall_thickness then return true end
-	if p.x < w14_base_size * -1 + w14_wall_thickness then return true end
-	if p.y >= w14_base_size - w14_wall_thickness then return true end
-	if p.y < w14_base_size * -1 + w14_wall_thickness then return true end
-	return false
-end
-
-function Public.world14_quarter(event, x, y)
-	local left_top = event.area.left_top
-	if left_top.x < w14_base_size and left_top.y < w14_base_size and left_top.x >= w14_base_size * -1 and left_top.y >= w14_base_size * -1 then
-
-		--建设墙
-		local p = {x = left_top.x + x, y = left_top.y + y}
-		event.surface.set_tiles({{name = "stone-path", position = p}})
-		if w14_is_spawn_wall(p) then
-			event.surface.create_entity({name = "stone-wall", position = p, force = "player"})
 		end
-		--生成矿物（世界14：减半）
-		local ore = false
-		if left_top.x == -64 and left_top.y == -64 then ore = "coal" end
-		if left_top.x == 32 and left_top.y == 32 then ore = "stone" end
-		if left_top.x == 32 and left_top.y == -64 then ore = "iron-ore" end
-		if left_top.x == -64 and left_top.y == 32 then ore = "copper-ore" end
-
-		if not ore then return end
-		local p = {x = left_top.x + x, y = left_top.y + y}
-		event.surface.create_entity({name = ore, position = p, amount = 500})
+		if left_top.y == 0 or left_top.y == -32 then
+			surface.set_tiles({{name = "deepwater", position = pos}})
+			surface.destroy_decoratives({area = area})
+		end
 	end
 end
+
+-- Independent world dimensions: tuning either does not change the other.
+Public.quarter = quarter_generator(96, 3, 1000, true)
+Public.world14_quarter = quarter_generator(96, 3, 500, false)
 
 
 function Public.crossing(surface,position,left_top)
