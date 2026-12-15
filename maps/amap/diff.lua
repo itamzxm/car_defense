@@ -96,37 +96,26 @@ function Public.settle_game_coin()
   return settle_game_coin()
 end
 
--- 难度主循环（每 60 tick）：进化度削火焰炮上限 → 世界框架 max_flame 覆盖 → ≥1000 波处决生产线 →
--- 折算 threat_gain_multiplier / wave_interval（多条世界专属曲线在末尾整体覆盖通用公式）→ 敌方弹药伤害系数 → 游戏币记波。
+-- The world-wide difficulty pass owns the base wave interval once per second.
+-- A world can still adjust it in its existing callback (e.g. World 19).
 local set_diff = function()
-
   local this = WPT.get()
-
   local enemy = game.forces.enemy
-  if  enemy.get_evolution_factor() >= 0.5 and this.max_flame == 20 then
-    this.max_flame=16
+  if enemy.get_evolution_factor() >= 0.5 and this.max_flame == 20 then
+    this.max_flame = 16
   end
-  if  enemy.get_evolution_factor() >= 0.9 and this.max_flame == 16 then
-    this.max_flame=12
+  if enemy.get_evolution_factor() >= 0.9 and this.max_flame == 16 then
+    this.max_flame = 12
   end
-
-  -- World 框架：max_flame 从各世界模块的 max_flame 字段查询
-  local flame_from_framework = World.get_field(this.world_number, 'max_flame')
-  if flame_from_framework ~= nil then
-    this.max_flame = flame_from_framework
+  local max_flame = World.get_field(this.world_number, 'max_flame')
+  if max_flame ~= nil then
+    this.max_flame = max_flame
   end
 
-  
-    -- diff_k 难度系数恒为 1（历史调参入口）：后文 <0.8 下限与 >3 上限两处夹取均为死代码
-local diff_k=1
-
-
-  local wave_number = WD.get('wave_number')
-
-    -- 野生工业处决线：≥1000 波（世界 6 豁免）一次性摧毁全部生产线 assembler 并关闸，不回滚
-if  this.enable_wild_factorio and wave_number>=1000 and map.world~=6  then
+  local wave = WD.get('wave_number')
+  if this.enable_wild_factorio and wave >= 1000 and map.world ~= 6 then
     local production = WPT.get_production_table()
-    for key, factory in pairs(production.assemblers) do
+    for _, factory in pairs(production.assemblers) do
       local entity = factory.entity
       if entity and entity.valid then
         entity.destructible = true
@@ -136,106 +125,36 @@ if  this.enable_wild_factorio and wave_number>=1000 and map.world~=6  then
     this.productionsphere.experience = {}
     this.productionsphere.assemblers = {}
     this.productionsphere.groups = {}
-    this.enable_wild_factorio =false
-    game.print({"amap.biter_kill_factorio"})
+    this.enable_wild_factorio = false
+    game.print({'amap.biter_kill_factorio'})
   end
 
-
-  if diff_k<=0.8 then diff_k =0.8 end 
-
-  if diff_k >= 3 then diff_k= 3  end
-
-  local player_count = calc_players()
-  local wave_defense_table = WD.get_table()
-if wave_number< 500 then 
-player_count=1
-  end
-
- 
-  -- 只累计在役世界的系数（见 world_is_live）：下线世界的系数不再抬高难度，
-  -- 与「面板看不到它」保持一致
-  local total_world_bonus_coefficient = 0
-  for world_id, world_data in pairs(map.world_bonus) do
-    if type(world_id) == 'number' and world_data and world_data.coefficient and world_is_live(world_id) then
-      total_world_bonus_coefficient = total_world_bonus_coefficient + world_data.coefficient
+  local player_count = wave < 500 and 1 or calc_players()
+  local defense = WD.get_table()
+  local coefficients = 0
+  for world_id, data in pairs(map.world_bonus) do
+    if type(world_id) == 'number' and data and data.coefficient and world_is_live(world_id) then
+      coefficients = coefficients + data.coefficient
     end
   end
-  local world_bonus_difficulty = total_world_bonus_coefficient / 100
-  local max_threat = (1.3 + 0.1*player_count + world_bonus_difficulty)*diff_k
-    -- 威胁增益 = (1.3 + 0.1×有效人数 + 世界加成系数合计/100) × diff_k，封顶 5
-wave_defense_table.threat_gain_multiplier =  math.min(max_threat,5)
+  defense.threat_gain_multiplier = math.min(1.3 + 0.1 * player_count + coefficients / 100, 5)
 
+  -- Keep the base write for an invalid old threat value: the original raised
+  -- after publishing this base interval, not after publishing an override.
+  local interval = math.max(1380, 2420 - player_count * 20)
+  local threat = defense.threat
+  if type(threat) ~= 'number' then defense.wave_interval = interval end
+  if threat <= 0 or map.world == 6 then interval = 1080 end
+  if wave >= 1300 and wave <= 2005 then interval = 1380 end
+  defense.wave_interval = interval
 
-    -- 波次间隔通用公式：2420/diff_k − 20×人数（<500 波强制按 1 人计）；下方多条 if 是历次调参补丁
--- （死威胁走 1080 档、世界 6 固定 1080 档、1300~2005 波走 1380 档），最终会被世界专属曲线覆盖
-wave_defense_table.wave_interval = 2420/diff_k-player_count*20
-  if  wave_defense_table.wave_interval <= 1380 then 
-    wave_defense_table.wave_interval=1380/diff_k
-  end
-  if  wave_defense_table.threat <= 0 then
-  if wave_number>= 500 then 
-   wave_defense_table.wave_interval = 1080/diff_k
-  else 
-      wave_defense_table.wave_interval = 1080/diff_k
-   end
- 
-end
-
-if map.world==6 then 
-  wave_defense_table.wave_interval=1080/diff_k
-end
-
-if wave_defense_table.wave_interval<=1080 then 
-  wave_defense_table.wave_interval=1080/diff_k
-end
-
-if wave_number>= 1300 and wave_number <=2005 then
-  wave_defense_table.wave_interval = 1380/diff_k
-end
-
--- 世界专属波次间隔曲线（框架字段 wave_interval_segments，纯数据表）。
--- 数据格式：
---   数组部分  { {hi=波次上界, interval=该段间隔tick}, ... }  按 wave_number < hi 顺序命中
---   tail_interval  超出最后一段后的固定间隔
---   diff_k_cap     参与除法的 diff_k 上限（超过部分不再压缩间隔）
---   min_interval   间隔硬下限，防止极端难度把节奏压成空转
-local wi_segments = World.get_field(map.world, 'wave_interval_segments')
-if wi_segments then
-  local interval = wi_segments.tail_interval
-  for _, seg in ipairs(wi_segments) do
-    if wave_number < seg.hi then
-      interval = seg.interval
-      break
-    end
-  end
-  local k = diff_k
-  if wi_segments.diff_k_cap and k > wi_segments.diff_k_cap then
-    k = wi_segments.diff_k_cap
-  end
-  interval = interval / k
-  if wi_segments.min_interval and interval < wi_segments.min_interval then
-    interval = wi_segments.min_interval
-  end
-  wave_defense_table.wave_interval = interval
-end
-
- 
- 
-  local damage_increase = wave_number * 0.001*diff_k
-local wave_multiplier = 0.7 + math.floor(wave_number / 500) * 0.5
-  local final_damage = (damage_increase + this.enemy_damage_modifier)*wave_multiplier
-  if final_damage < 0 then
-    final_damage = 0
-  end
-
-  game.forces.enemy.set_ammo_damage_modifier("artillery-shell", final_damage*3)
-  game.forces.enemy.set_ammo_damage_modifier("melee", final_damage*1.5)
-  game.forces.enemy.set_ammo_damage_modifier("biological", final_damage)
-    -- 单位群规模写死 128：wave_defense 按群生成时的平均群规模（远高于原版默认，虫海强度来源之一）
-wave_defense_table.average_unit_group_size=128
-
-  -- 游戏币 60-tick 轮询记波：Event.on_nth_tick(60, set_diff) 即轮询扳机（幂等，
-  -- 见 settle_game_coin 注释；只做表读写，无引擎写操作）
+  local wave_multiplier = 0.7 + math.floor(wave / 500) * 0.5
+  local damage = (wave * 0.001 + this.enemy_damage_modifier) * wave_multiplier
+  if damage < 0 then damage = 0 end
+  game.forces.enemy.set_ammo_damage_modifier('artillery-shell', damage * 3)
+  game.forces.enemy.set_ammo_damage_modifier('melee', damage * 1.5)
+  game.forces.enemy.set_ammo_damage_modifier('biological', damage)
+  defense.average_unit_group_size = 128
   settle_game_coin(true)
 end
 
