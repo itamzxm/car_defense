@@ -15,6 +15,7 @@ local Global = require 'utils.global'
 local Token = require 'utils.token'
 local Task = require 'utils.task'
 local EntityCache = require 'maps.amap.entity_cache'
+local threat_values = require 'modules.wave_defense.threat_values'
 
 
 local Public = {}
@@ -369,6 +370,50 @@ local function electric_beam_attack(entity)
     end
 end
 
+-- 复活只允许这 19 种单位，威胁值统一取波防账；虫塔不是复活候选。
+local revive_costs = {
+    ['biter-spawner'] = threat_values['biter-spawner'],
+    ['spitter-spawner'] = threat_values['spitter-spawner'],
+    ['behemoth-biter'] = threat_values['behemoth-biter'],
+    ['behemoth-spitter'] = threat_values['behemoth-spitter'],
+    ['small-stomper-pentapod'] = threat_values['small-stomper-pentapod'],
+    ['medium-stomper-pentapod'] = threat_values['medium-stomper-pentapod'],
+    ['big-stomper-pentapod'] = threat_values['big-stomper-pentapod'],
+    ['small-strafer-pentapod'] = threat_values['small-strafer-pentapod'],
+    ['medium-strafer-pentapod'] = threat_values['medium-strafer-pentapod'],
+    ['big-strafer-pentapod'] = threat_values['big-strafer-pentapod'],
+    ['small-wriggler-pentapod'] = threat_values['small-wriggler-pentapod'],
+    ['medium-wriggler-pentapod'] = threat_values['medium-wriggler-pentapod'],
+    ['big-wriggler-pentapod'] = threat_values['big-wriggler-pentapod'],
+    ['big-biter'] = threat_values['big-biter'],
+    ['big-spitter'] = threat_values['big-spitter'],
+    ['medium-biter'] = threat_values['medium-biter'],
+    ['medium-spitter'] = threat_values['medium-spitter'],
+    ['small-biter'] = threat_values['small-biter'],
+    ['small-spitter'] = threat_values['small-spitter']
+}
+
+-- 同档仍导出原 pairs 后排序。不能先排序全池再剪枝：并列身价的先后可能改变落点。
+local revive_plans = {}
+local default_revive_cost = 128
+do
+    local entries = {}
+    for name, cost in pairs(revive_costs) do
+        entries[#entries + 1] = {name = name, cost = cost}
+    end
+    local function prepare(cap)
+        if revive_plans[cap] then return end
+        local plan = {}
+        for _, entry in ipairs(entries) do
+            if entry.cost <= cap then plan[#plan + 1] = entry end
+        end
+        table.sort(plan, function(a, b) return a.cost > b.cost end)
+        revive_plans[cap] = plan
+    end
+    for _, cost in pairs(revive_costs) do prepare(cost) end
+    prepare(default_revive_cost)
+end
+
 -- 尸体复活：吃掉 33 格内尸体（每具 5 点，封顶 2000 点），按召唤者身价筛可选虫种（贵者优先）、总量 ≤20 只；
 -- 召唤物入清单走 Token 1/4 在 60 秒后统一销毁。
 local function revive_corpses(entity)
@@ -402,48 +447,7 @@ local function revive_corpses(entity)
         summon_points = 2000
     end
 
-    local biter_types = {
-         ['biter-spawner'] = 128,
-    ['spitter-spawner'] = 128,
-    ['behemoth-biter'] = 64,
-    ['behemoth-spitter'] = 64,
-
-    ['small-stomper-pentapod'] = 350,
-    ['medium-stomper-pentapod'] = 640,
-    ['big-stomper-pentapod'] = 1280,
-    
-
-    ['small-strafer-pentapod'] = 160,
-    ['medium-strafer-pentapod'] = 240,
-    ['big-strafer-pentapod'] = 480,
-
-    ['small-wriggler-pentapod'] = 2,
-    ['medium-wriggler-pentapod'] = 8,
-    ['big-wriggler-pentapod'] = 32,
-
-    
-    ['big-biter'] = 16,
-    ['big-spitter'] = 16,
-   
-    ['medium-biter'] = 4,
-    ['medium-spitter'] = 4,
-
-    ['small-biter'] = 1,
-    ['small-spitter'] = 1,
-    }
-
-    local summoner_cost = biter_types[entity.name] or 128
-
-    local summonable_biters = {}
-    for name, cost in pairs(biter_types) do
-        if cost <= summoner_cost then
-            table.insert(summonable_biters, {name = name, cost = cost})
-        end
-    end
-
-    table.sort(summonable_biters, function(a, b)
-        return a.cost > b.cost
-    end)
+    local summonable_biters = revive_plans[revive_costs[entity.name] or default_revive_cost]
 
     local attempts = 0
     local max_attempts = 100
