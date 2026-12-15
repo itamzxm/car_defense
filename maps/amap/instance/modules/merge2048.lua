@@ -92,29 +92,35 @@ local function cell_color(v)
     return {1.00, 1.00, 1.00}
 end
 
--- 单行左滑合并：line 为长度 SIZE 的数值数组（0=空），返回 {新行, 本步得分}
-local function slide_line(line)
-    local non_zero, out, score = {}, {}, 0
-    for i = 1, SIZE do
-        if line[i] > 0 then non_zero[#non_zero + 1] = line[i] end
-    end
-    local i = 1
-    while i <= #non_zero do
-        if i < #non_zero and non_zero[i] == non_zero[i + 1] then
-            local v = non_zero[i] * 2
-            out[#out + 1] = v
-            score = score + v
+
+local function merge_packed(values, count)
+    local i, written, score = 1, 0, 0
+    while i <= count do
+        local value = values[i]
+        if i < count and value == values[i + 1] then
+            value = value * 2
+            score = score + value
             i = i + 2
         else
-            out[#out + 1] = non_zero[i]
             i = i + 1
         end
+        written = written + 1
+        values[written] = value
     end
-    while #out < SIZE do out[#out + 1] = 0 end
-    return out, score
+    for j = written + 1, SIZE do values[j] = 0 end
+    return score, written
 end
 
--- 棋盘序列化（用于判断移动是否改变棋盘）
+-- Retain the pure line API, including its existing input reads.
+local function slide_line(line)
+    local values = {}
+    for i = 1, SIZE do
+        if line[i] > 0 then values[#values + 1] = line[i] end
+    end
+    local score = merge_packed(values, #values)
+    return values, score
+end
+
 local function serialize(g)
     local s = ''
     for r = 1, SIZE do
@@ -125,46 +131,76 @@ local function serialize(g)
     return s
 end
 
--- 朝 dir 移动；返回棋盘是否发生变化（仅变化时计步数）
+local function is_plain_board(md, g)
+    if getmetatable(md) ~= nil or type(md.score) ~= 'number' or type(g) ~= 'table' or getmetatable(g) ~= nil then return false end
+    for r = 1, SIZE do
+        local row = g[r]
+        if type(row) ~= 'table' or getmetatable(row) ~= nil then return false end
+        for other = 1, r - 1 do
+            if row == g[other] then return false end
+        end
+        for c = 1, SIZE do
+            local n = row[c]
+            if type(n) ~= 'number' or not (n >= 0 and n < math.huge) or (n == 0 and 1 / n < 0) then
+                return false
+            end
+        end
+    end
+    return true
+end
+
+-- A plain line changes iff a tile crosses an empty cell or two tiles merge.
+-- Nonstandard boards retain the old preflight and final string comparison.
 local function apply_move(md, dir)
     local g = md.grid
-    local before = serialize(g)
-    if dir == 'left' then
-        for r = 1, SIZE do
-            local row = {}
-            for c = 1, SIZE do row[c] = g[r][c] end
-            local nl, sc = slide_line(row)
-            for c = 1, SIZE do g[r][c] = nl[c] end
-            md.score = md.score + sc
+    local plain = is_plain_board(md, g)
+    local before = not plain and serialize(g)
+    local vertical = dir == 'up' or dir == 'down'
+    if not vertical and dir ~= 'left' and dir ~= 'right' then return false end
+    local reverse = dir == 'right' or dir == 'down'
+    local step = reverse and -1 or 1
+    local start = reverse and SIZE or 1
+    local scratch = {}
+    local line = not plain and {}
+    local changed = false
+
+    for axis = 1, SIZE do
+        local count = 0
+        local cell = start
+        for i = 1, SIZE do
+            local row, col = vertical and cell or axis, vertical and axis or cell
+            local value = g[row][col]
+            if plain then
+                if value > 0 then
+                    count = count + 1
+                    scratch[count] = value
+                    changed = changed or count ~= i
+                end
+            else
+                line[i] = value
+            end
+            cell = cell + step
         end
-    elseif dir == 'right' then
-        for r = 1, SIZE do
-            local row = {}
-            for c = 1, SIZE do row[c] = g[r][SIZE + 1 - c] end
-            local nl, sc = slide_line(row)
-            for c = 1, SIZE do g[r][SIZE + 1 - c] = nl[c] end
-            md.score = md.score + sc
+        if not plain then
+            for i = 1, SIZE do
+                local value = line[i]
+                if value > 0 then
+                    count = count + 1
+                    scratch[count] = value
+                end
+            end
         end
-    elseif dir == 'up' then
-        for c = 1, SIZE do
-            local col = {}
-            for r = 1, SIZE do col[r] = g[r][c] end
-            local nl, sc = slide_line(col)
-            for r = 1, SIZE do g[r][c] = nl[r] end
-            md.score = md.score + sc
+        local score, remaining = merge_packed(scratch, count)
+        changed = changed or remaining ~= count
+        cell = start
+        for i = 1, SIZE do
+            local row, col = vertical and cell or axis, vertical and axis or cell
+            g[row][col] = scratch[i]
+            cell = cell + step
         end
-    elseif dir == 'down' then
-        for c = 1, SIZE do
-            local col = {}
-            for r = 1, SIZE do col[r] = g[SIZE + 1 - r][c] end
-            local nl, sc = slide_line(col)
-            for r = 1, SIZE do g[SIZE + 1 - r][c] = nl[r] end
-            md.score = md.score + sc
-        end
-    else
-        return false
+        md.score = md.score + score
     end
-    local changed = serialize(g) ~= before
+    if not plain then changed = serialize(g) ~= before end
     if changed then md.moves = md.moves + 1 end
     return changed
 end
