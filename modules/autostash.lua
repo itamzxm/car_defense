@@ -146,7 +146,7 @@ local function chest_is_valid(chest, inventory)
     return true
 end
 
-local function sort_entities_by_distance(position, entities)
+local function sort_entities_by_distance(position, entities, distances)
     local t = {}
     local distance
     local index
@@ -155,8 +155,9 @@ local function sort_entities_by_distance(position, entities)
         return
     end
 
-    for _, entity in pairs(entities) do
-        distance = (entity.position.x - position.x) ^ 2 + (entity.position.y - position.y) ^ 2
+    for slot, entity in pairs(entities) do
+        distance = distances and distances[slot]
+            or (entity.position.x - position.x) ^ 2 + (entity.position.y - position.y) ^ 2
         index = floor(distance) + 1
         if not t[index] then
             t[index] = {}
@@ -173,14 +174,14 @@ local function sort_entities_by_distance(position, entities)
     end
 end
 
-local function get_nearby_chests(player, a, furnace, wagon)
+local STASH_INSERTER_TYPES = {'inserter', 'loader'}
+
+local function get_nearby_chests(player, a, furnace, wagon, ordinary_position)
     local r = player.force.character_reach_distance_bonus + 10
     local r_square = r * r
     local chests = {}
     local size_of_chests = 0
-    local area = {{player.physical_position.x - r, player.physical_position.y - r}, {player.physical_position.x + r, player.physical_position.y + r}}
-
-    area = a or area
+    local area = a or {{player.physical_position.x - r, player.physical_position.y - r}, {player.physical_position.x + r, player.physical_position.y + r}}
 
     local container_type = {'container', 'logistic-container'}
     local containers = {}
@@ -193,14 +194,42 @@ local function get_nearby_chests(player, a, furnace, wagon)
         container_type = {'cargo-wagon'}
     end
 
-    for _, e in pairs(player.physical_surface.find_entities_filtered({type = container_type, area = area, force = 'player'})) do
-        if ((player.physical_position.x - e.position.x) ^ 2 + (player.physical_position.y - e.position.y) ^ 2) <= r_square then
-            i = i + 1
-            containers[i] = e
+    local surface = player.physical_surface
+    local nearby = surface.find_entities_filtered({type = container_type, area = area, force = 'player'})
+    local distances, min_x, min_y, max_x, max_y
+    if ordinary_position then
+        distances = {}
+        local first, second
+        for _, e in pairs(nearby) do
+            local pos = e.position
+            local distance = (ordinary_position.x - pos.x) ^ 2 + (ordinary_position.y - pos.y) ^ 2
+            if distance <= r_square then
+                i = i + 1
+                containers[i], distances[i] = e, distance
+                if i == 1 then
+                    first = pos
+                elseif i == 2 then
+                    second = pos
+                elseif i == 3 then
+                    min_x, max_x = math.min(first.x, second.x, pos.x), math.max(first.x, second.x, pos.x)
+                    min_y, max_y = math.min(first.y, second.y, pos.y), math.max(first.y, second.y, pos.y)
+                else
+                    min_x, max_x = math.min(min_x, pos.x), math.max(max_x, pos.x)
+                    min_y, max_y = math.min(min_y, pos.y), math.max(max_y, pos.y)
+                end
+            end
+        end
+    else
+        for _, e in pairs(nearby) do
+            if ((player.physical_position.x - e.position.x) ^ 2 + (player.physical_position.y - e.position.y) ^ 2) <= r_square then
+                i = i + 1
+                containers[i] = e
+            end
         end
     end
     if #containers <= 0 then
         if is_mod_loaded('Krastorio2') then
+            distances = nil
             for _, e in pairs(player.physical_surface.find_entities_filtered({type = 'assembling-machine', area = area, force = 'player'})) do
                 if ((player.physical_position.x - e.position.x) ^ 2 + (player.physical_position.y - e.position.y) ^ 2) <= r_square then
                     i = i + 1
@@ -210,13 +239,22 @@ local function get_nearby_chests(player, a, furnace, wagon)
         end
     end
 
-    sort_entities_by_distance(player.physical_position, containers)
+    sort_entities_by_distance(ordinary_position or player.physical_position, containers, distances)
     for _, entity in pairs(containers) do
         size_of_chests = size_of_chests + 1
         chests[size_of_chests] = entity
     end
 
-    return chests
+    local no_inserters
+    if min_x then
+        local pad = 2.5
+        no_inserters = surface.count_entities_filtered{
+            type = STASH_INSERTER_TYPES,
+            area = {{min_x - pad, min_y - pad}, {max_x + pad, max_y + pad}},
+            limit = 1
+        } == 0
+    end
+    return chests, no_inserters
 end
 
 local function does_inventory_contain_item_type(inventory, item_subgroup)
@@ -401,19 +439,22 @@ local function auto_stash(player, event)
         return
     end
 
-    local chests
+    local chests, no_inserters
     local r = this.small_radius
-    local area = {{player.physical_position.x - r, player.physical_position.y - r}, {player.physical_position.x + r, player.physical_position.y + r}}
     if ctrl then
         if button == defines.mouse_button_type.right and this.insert_into_furnace then
             chests = get_nearby_chests(player, nil, true, false)
         end
     elseif shift then
         if button == defines.mouse_button_type.right and this.insert_into_wagon or button == defines.mouse_button_type.left and this.insert_into_wagon then
+            local area = {{player.physical_position.x - r, player.physical_position.y - r},
+                {player.physical_position.x + r, player.physical_position.y + r}}
             chests = get_nearby_chests(player, area, false, true)
         end
     else
-        chests = get_nearby_chests(player, area, false, false)
+        local pos = player.physical_position
+        local area = {{pos.x - r, pos.y - r}, {pos.x + r, pos.y + r}}
+        chests, no_inserters = get_nearby_chests(player, area, false, false, pos)
     end
 
     if not chests or not chests[1] then
@@ -423,7 +464,7 @@ local function auto_stash(player, event)
 
     local filtered_chests = {}
     for _, e in pairs(chests) do
-        if chest_is_valid(e) then
+        if no_inserters or chest_is_valid(e) then
             filtered_chests[#filtered_chests + 1] = e
         end
     end
