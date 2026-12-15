@@ -125,18 +125,34 @@ local noises = {
 	['journey_swamps'] = {{modifier = 0.02, weight = 1}, {modifier = 0.04, weight = 0.35}, {modifier = 0.1, weight = 0.08}},
 }
 
---returns a float number between -1 and 1
+-- The dungeon used pairs over its private octave arrays. Sort nothing: copy
+-- that traversal once, while the shared templates retain their numeric order.
+local function legacy_order(template)
+    local sequence = {}
+    for _, octave in pairs(template) do sequence[#sequence + 1] = octave end
+    return sequence
+end
+noises.water_dungeon_caves = legacy_order(noises.large_caves)
+noises.water_dungeon_rivers = legacy_order(noises.cave_rivers)
+
+local weight_totals = {}
+for name, template in pairs(noises) do
+    local total = 0
+    for i = 1, #template do total = total + template[i].weight end
+    weight_totals[name] = total
+end
+
+-- Keep the original addition, seed progression and final division.
 local function get_noise(name, pos, seed)
+    local template = noises[name]
     local noise = 0
-    local d = 0
-    for i = 1, #noises[name] do
-        local mod = noises[name]
-        noise = noise + simplex_noise(pos.x * mod[i].modifier, pos.y * mod[i].modifier, seed) * mod[i].weight
-        d = d + mod[i].weight
+    for i = 1, #template do
+        local octave = template[i]
+        local modifier = octave.modifier
+        noise = noise + simplex_noise(pos.x * modifier, pos.y * modifier, seed) * octave.weight
         seed = seed + 10000
     end
-    noise = noise / d
-    return noise
+    return noise / weight_totals[name]
 end
 
 return get_noise
