@@ -228,11 +228,7 @@ local jgq_work = Token.register(function(player)
 end)
 -- 延迟清场：批量销毁召唤出的实体清单（各召唤类天赋的到期回收共用出口）。
 local kill_forces = Token.register(function(data)
-    for _, v in pairs(data) do
-        if v and v.valid then
-            v.destroy()
-        end
-    end
+    Effects.retire_summons(data)
 end)
 
 local juemuren_death_callback = Token.register(function(data)
@@ -1996,11 +1992,7 @@ local function summon_army(player, budget, require_space)
                         position = pos,
                         force = game.forces.player
                     }
-                    forces[#forces + 1] = unit
-                    tame_unit_effects(player, unit)
-                    if unit and unit.valid and (unit.type == 'unit' or unit.type == 'spider-unit') then
-                        group.add_member(unit)
-                    end
+                    Effects.enrol_summon(player, unit, forces, group)
                 end
             end
             budget = budget - 1

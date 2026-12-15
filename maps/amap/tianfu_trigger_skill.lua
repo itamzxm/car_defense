@@ -75,11 +75,7 @@ splash_damage = Effects.splash(EntityCache, goal, deal_damage_with_floating_text
 
 -- Token 函数
 local kill_forces = Token.register(function(data)
-    for _, v in pairs(data) do
-        if v and v.valid then
-            v.destroy()
-        end
-    end
+    Effects.retire_summons(data)
 end)
 
 local yanmo_lava_eruption = Token.register(function(data)

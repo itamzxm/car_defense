@@ -302,4 +302,20 @@ function Effects.expire_protection(state, data)
     end
 end
 
+-- A summoned unit is owned by its cast batch before its visible label is drawn.
+-- Non-unit summons still get a label and expiry, but never join a unit group.
+function Effects.enrol_summon(player, unit, batch, group)
+    batch[#batch + 1] = unit
+    Effects.pet_label(player, unit)
+    if unit and unit.valid and (unit.type == 'unit' or unit.type == 'spider-unit') then
+        group.add_member(unit)
+    end
+end
+
+function Effects.retire_summons(batch)
+    for _, unit in pairs(batch) do
+        if unit and unit.valid then unit.destroy() end
+    end
+end
+
 return Effects

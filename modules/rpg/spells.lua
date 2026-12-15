@@ -12,6 +12,7 @@ local Token = require 'utils.token'
 local WPT = require 'maps.amap.table'
 local EntityCache = require 'maps.amap.entity_cache'
 local P = require 'player_modifiers'
+local Effects = require 'maps.amap.tianfu_effects'
 
 -- 因循环依赖（table.lua 顶层 require spells.lua），spells.lua 不能在顶层 require 'modules.rpg.table'
 -- table.lua 在加载时通过 set_rpg_ref 回填引用。
@@ -100,25 +101,6 @@ local function unstuck_player(index)
     player.teleport(position, surface)
 end
 
-local function tame_unit_effects(player, entity)
-    rendering.draw_text {
-        text = {'amap.pet_label', player.name},
-        surface = player.physical_surface,
-        target = entity,
-        target_offset = {0, -2.6},
-        color = {
-            r = player.color.r * 0.6 + 0.25,
-            g = player.color.g * 0.6 + 0.25,
-            b = player.color.b * 0.6 + 0.25,
-            a = 1
-        },
-        scale = 1.05,
-        font = 'default-large-semibold',
-        alignment = 'center',
-        scale_with_zoom = false
-    }
-end
-
 -- 五处法术（huo_dun/shui_long_dan/lightning_chain/huanxing_huoshan_penfa/leizhenyu）共用的法强伤害系数：
 -- 读玩家 magicka 封顶 3000，与原先五处内联块逐行等价（数值未动）。
 local function calc_spell_damage_multiplier(player)
@@ -162,11 +144,7 @@ local jgq_work = Token.register(function(player)
 end)
 
 local kill_forces = Token.register(function(data)
-    for _, v in pairs(data) do
-        if v and v.valid then
-            v.destroy()
-        end
-    end
+    Effects.retire_summons(data)
 end)
 
 local kill_turret = Token.register(function(data)
@@ -617,7 +595,7 @@ function Public.biter_special_forces(position, surface, player, index)
         return false
     end
 
-    tame_unit_effects(player, shachong)
+    Effects.pet_label(player, shachong)
     local forces = {}
     forces[#forces + 1] = shachong
     local group = player.physical_surface.create_unit_group({position = position, force = player.force})
@@ -629,7 +607,7 @@ function Public.biter_special_forces(position, surface, player, index)
         }
         biter.ai_settings.allow_try_return_to_spawner = false
         forces[#forces + 1] = biter
-        tame_unit_effects(player, biter)
+        Effects.pet_label(player, biter)
         group.add_member(biter)
     end
 
@@ -641,7 +619,7 @@ function Public.biter_special_forces(position, surface, player, index)
         }
         spitter.ai_settings.allow_try_return_to_spawner = false
         forces[#forces + 1] = spitter
-        tame_unit_effects(player, spitter)
+        Effects.pet_label(player, spitter)
         group.add_member(spitter)
     end
 
@@ -667,11 +645,7 @@ function Public.ch(position, surface, player, times)
                         position = {x = position.x + math.random(-18, 18), y = position.y + math.random(-18, 18)},
                         force = game.forces.player,
                     }
-                    forces[#forces + 1] = e
-                    tame_unit_effects(player, e)
-                    if e and e.valid and (e.type == 'unit' or e.type == 'spider-unit') then
-                        group.add_member(e)
-                    end
+                    Effects.enrol_summon(player, e, forces, group)
                 end
             end
         end
