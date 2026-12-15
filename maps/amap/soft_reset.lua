@@ -146,9 +146,14 @@ function Public.apply_earth_gleba(active_surface_index)
 end
 
 local function clear_linked_chest_inventories()
-    -- 显式清空所有关联箱（linked-chest）的共享库存。
+    -- 旧版关联箱清理。只有引擎仍认识旧过滤类型时才扫描地表。
     -- Factorio 2.0+ 的 linked-chest 共享库存是引擎级全局状态，
     -- surface.clear() 销毁实体后库存可能不立即释放，故在此主动清理。
+    -- The legacy search uses a prototype name as if it were an entity type.
+    -- If this engine has no such type, the original scan cannot match anything.
+    -- Do not switch to linked-container here: that changes persisted shared contents.
+    local types = defines.prototypes and defines.prototypes.entity
+    if types and not types['linked-chest'] then return end
     local cleared_link_ids = {}
     for _, surface in pairs(game.surfaces) do
         if surface.valid then
