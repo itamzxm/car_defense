@@ -147,18 +147,28 @@ end
 -- sqrt(2)*r*(0.5-r^2)^4. Its maximum at r^2=1/18 gives total < 3.
 -- The remaining weights below are positive. The margin also covers the
 -- floating additions/multiplications and the final division near equality.
-local function remaining_octave_bound(template)
+local function remaining_octave_bound(template, sample_bound)
     local result, tail = {}, 0
     for i = #template, 1, -1 do
-        if i < #template then result[i] = 3 * tail + 1e-9 end
+        if i < #template then result[i] = sample_bound * tail + 1e-9 end
         tail = tail + template[i].weight
     end
     return result
 end
 
 local window_bounds = {
-    watery_world = remaining_octave_bound(noises.watery_world),
-    water_dungeon_caves = remaining_octave_bound(noises.water_dungeon_caves),
+    watery_world = remaining_octave_bound(noises.watery_world, 3),
+    water_dungeon_caves = remaining_octave_bound(noises.water_dungeon_caves, 3),
+}
+
+-- The vendor's three corners form an equilateral triangle (side sqrt(2/3)).
+-- At most one squared distance is below .16 (two radii .4 cannot meet)
+-- and at least one is above .21 (the mean square reaches 2/9 at the centre).
+-- The radial factor decays after 1/18, giving scaled contributions at most
+-- .911 + .530 + .321 < 1.8. The gaps cover rounding in the corner offsets.
+local numeric_window_bounds = {
+    watery_world = remaining_octave_bound(noises.watery_world, 1.8),
+    water_dungeon_caves = remaining_octave_bound(noises.water_dungeon_caves, 1.8),
 }
 
 local absolute = math.abs
@@ -184,10 +194,13 @@ end
 
 -- Keep the original addition, seed progression and final division for
 -- all value callers. Two terrain windows may request a boolean instead.
-local function get_noise(name, pos, seed, radius, strict)
+local function get_noise(name, pos, seed, radius, strict, finite_tile)
     local template = noises[name]
-    if radius and window_bounds[name] then
-        return in_window(template, window_bounds[name], weight_totals[name], pos, seed, radius, strict)
+    if radius then
+        local bounds = (finite_tile and numeric_window_bounds or window_bounds)[name]
+        if bounds then
+            return in_window(template, bounds, weight_totals[name], pos, seed, radius, strict)
+        end
     end
     local noise = 0
     for i = 1, #template do

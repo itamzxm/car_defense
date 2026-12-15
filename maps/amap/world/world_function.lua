@@ -308,11 +308,19 @@ local function water_chunk_form(area, seed)
     local xmax, ymax = x1 - 1, y1 - 1
     if x0 >= -128 and xmax <= 128 and y0 >= -128 and ymax <= 128 then return 'dry' end
     if x0 >= 224 or y0 >= 224 or xmax <= -224 or ymax <= -224 then return 'open' end
+    return 'shore'
 end
 
-local function is_water(position, seed, open_chunk)
-	if open_chunk then
-		if get_noise('watery_world', position, seed, 0.55) then return true end
+local function is_water(position, seed, form)
+    if form == 'shore' then
+        -- Finite simplex samples are bounded by 1.8; normalized cave_ponds
+        -- cannot shift the border by 18 tiles. Retain a one-tile margin.
+        local distance = math.max(math.abs(position.x), math.abs(position.y))
+        if distance <= 141 then return false end
+        if distance >= 211 then form = 'open' end
+    end
+	if form == 'open' then
+		if get_noise('watery_world', position, seed, 0.55, false, true) then return true end
 		return
 	end
 	if math.abs(position.y) <= spawn_check or math.abs(position.x) <= spawn_check then
@@ -355,11 +363,10 @@ function Public.water(surface, area, seed)
 	-- 3. 地形与鱼生成 (标准流程)
 	local form = water_chunk_form(area, seed)
 	if form ~= 'dry' then
-		local open_chunk = form == 'open'
 		for x = area.left_top.x, area.right_bottom.x - 1 do
 			for y = area.left_top.y, area.right_bottom.y - 1 do
 				local position = {x = x, y = y}
-				if is_water(position, seed, open_chunk) then
+				if is_water(position, seed, form) then
 					insert(water_tiles, {name = "water", position = position})
 					if random(1, 200) == 1 then
 						insert(fish_entities, position)
@@ -492,7 +499,7 @@ function Public.water_dungle(surface, position, seed)
     local can_skip = is_numeric_water_tile(position, seed)
     local cave
     if can_skip then
-        if not get_noise('water_dungeon_caves', position, seed, 0.05, true) then return end
+        if not get_noise('water_dungeon_caves', position, seed, 0.05, true, true) then return end
     else
         cave = get_noise('water_dungeon_caves', position, seed)
     end
