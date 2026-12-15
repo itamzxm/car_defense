@@ -167,13 +167,13 @@ end
 -- 数独生成
 --==============================================================================
 
--- 对完整解做随机置换（保持数独性质）：
---   1. 数字置换（1..N 重新映射）
---   2. 同 band 内行互换 + band 间互换
---   3. 同 stack 内列互换 + stack 间互换
--- 参数：template=模板完整解, grid_size/box_rows/box_cols=网格与宫格参数
--- 返回：置换后的完整解（二维表）
-local function permute_solution(template, grid_size, box_rows, box_cols)
+local function shuffle_span(first_before, n)
+    local span = {}
+    for i = 1, n do span[i] = first_before + i end
+    return shuffle(span)
+end
+
+local function permute_solution_legacy(template, grid_size, box_rows, box_cols)
     local grid = copy_grid(template, grid_size)
 
     -- 1. 数字置换
@@ -268,15 +268,48 @@ local function permute_solution(template, grid_size, box_rows, box_cols)
     return grid
 end
 
--- 按难度挖空：返回 puzzle（0 表示空格）和 solution（完整解）
-local function make_puzzle(solution, grid_size, removal_rate)
-    local puzzle = {}
-    for r = 1, grid_size do
-        puzzle[r] = {}
-        for c = 1, grid_size do
-            puzzle[r][c] = solution[r][c]
+-- Groups shuffle their slots first, then swap whole groups. The same
+-- ordered Fisher–Yates steps work for both axes (2x3 is not symmetric).
+local function shuffled_axis(grid_size, span)
+    local groups = {}
+    for offset = 0, grid_size - 1, span do
+        groups[#groups + 1] = shuffle_span(offset, span)
+    end
+    return shuffle(groups)
+end
+
+local function permute_solution(template, grid_size, box_rows, box_cols)
+    if (grid_size ~= 4 and grid_size ~= 6 and grid_size ~= 9)
+        or type(box_rows) ~= 'number' or box_rows <= 0 or box_rows % 1 ~= 0 or grid_size % box_rows ~= 0
+        or type(box_cols) ~= 'number' or box_cols <= 0 or box_cols % 1 ~= 0 or grid_size % box_cols ~= 0 then
+        return permute_solution_legacy(template, grid_size, box_rows, box_cols)
+    end
+
+    -- Snapshot first, just as before: the exposed template may be mutable.
+    local snapshot = copy_grid(template, grid_size)
+    local digits = random_permutation(grid_size)
+    local rows = shuffled_axis(grid_size, box_rows)
+    local cols = shuffled_axis(grid_size, box_cols)
+    local grid = {}
+    for _, row_group in ipairs(rows) do
+        for _, row_index in ipairs(row_group) do
+            local from = snapshot[row_index]
+            local row, col = {}, 0
+            for _, col_group in ipairs(cols) do
+                for _, col_index in ipairs(col_group) do
+                    col = col + 1
+                    row[col] = digits[from[col_index]]
+                end
+            end
+            grid[#grid + 1] = row
         end
     end
+    return grid
+end
+
+-- 按难度挖空：返回 puzzle（0 表示空格）和 solution（完整解）
+local function make_puzzle(solution, grid_size, removal_rate)
+    local puzzle = copy_grid(solution, grid_size)
 
     local total = grid_size * grid_size
     local to_remove = math.floor(total * removal_rate)
