@@ -930,9 +930,7 @@ local function on_market_item_purchased(event)
     else
         if offer_index == 1 then
             -- 增加基地血量，降低敌人伤害
-            this.health = (this.health or 0) + 1
-            functions.set_force_damage_modifier(game.forces.enemy, -0.1)
-            game.print({'amap.buy_wall_over', player.name, this.health * 0.1})
+            functions.apply_paid_market_upgrade(this, player, 'health', true)
 
         elseif offer_index == 2 then
             -- 升级全域伤害
@@ -946,22 +944,15 @@ local function on_market_item_purchased(event)
                 game.print({'amap.damage_multiplier_max', player.name})
                 return -- 达到上限，直接返回，不刷新市场
             end
-            this.urgrad_all_dam = (this.urgrad_all_dam or 0) + 1
-            functions.set_force_damage_modifier(game.forces.player, 0.01, true)
-            game.print({'amap.urgrad_all_dam_over', player.name, this.urgrad_all_dam * 0.01})
+            functions.apply_paid_market_upgrade(this, player, 'urgrad_all_dam', true)
 
         elseif offer_index == 3 then
             -- 升级火炮伤害
-            this.arty = (this.arty or 0) + 1
-            local e_old = game.forces.player.get_ammo_damage_modifier("artillery-shell")
-            game.forces.player.set_ammo_damage_modifier("artillery-shell", e_old + 0.1)
-            game.print({'amap.buy_arty_over', player.name, this.arty * 0.1 + 1})
+            functions.apply_paid_market_upgrade(this, player, 'arty', true)
 
         elseif offer_index == 4 then
             -- 升级矿容
-            this.urgrad_mine = (this.urgrad_mine or 0) + 1
-            this.max_mine = 400 + this.urgrad_mine * 200
-            game.print({'amap.urgrad_mine_over', player.name, this.max_mine})
+            functions.apply_paid_market_upgrade(this, player, 'urgrad_mine', true)
 
         elseif offer_index == 5 then
             if not this.tianfu_buy_count[player.index] then

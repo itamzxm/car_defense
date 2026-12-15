@@ -316,25 +316,16 @@ function Public.apply_upgrade_effect(player, offer_index)
     end
 
     if offer_index == 1 then
-        this.health = this.health + 1
-        functions.set_force_damage_modifier(game.forces.enemy, -0.1)
-        game.print({'amap.buy_wall_over', player.name, this.health * 0.1})
+        functions.apply_paid_market_upgrade(this, player, 'health', false)
 
     elseif offer_index == 2 then
-        this.urgrad_mine = this.urgrad_mine + 1
-        this.max_mine = 400 + this.urgrad_mine * 200
-        game.print({'amap.urgrad_mine_over', player.name, this.max_mine})
+        functions.apply_paid_market_upgrade(this, player, 'urgrad_mine', false)
 
     elseif offer_index == 3 then
-        this.urgrad_all_dam = this.urgrad_all_dam + 1
-        functions.set_force_damage_modifier(game.forces.player, 0.01, true)
-        game.print({'amap.urgrad_all_dam_over', player.name, this.urgrad_all_dam * 0.01})
+        functions.apply_paid_market_upgrade(this, player, 'urgrad_all_dam', false)
 
     elseif offer_index == 4 then
-        this.arty = this.arty + 1
-        local e_old = game.forces.player.get_ammo_damage_modifier("artillery-shell")
-        game.forces.player.set_ammo_damage_modifier("artillery-shell", e_old + 0.1)
-        game.print({'amap.buy_arty_over', player.name, this.arty * 0.1 + 1})
+        functions.apply_paid_market_upgrade(this, player, 'arty', false)
 
     elseif offer_index == 5 then
         this.max_nest_number = this.max_nest_number + 1

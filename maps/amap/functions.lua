@@ -1128,6 +1128,28 @@ function Public.set_force_damage_modifier(force, value,multiplier)
     return true
 end
 
+-- Both markets own their prices and purchase flow, but update the same round ledger.
+function Public.apply_paid_market_upgrade(this, player, field, missing_is_zero)
+    local level = this[field]
+    if missing_is_zero then level = level or 0 end
+    this[field] = level + 1
+
+    if field == 'health' then
+        Public.set_force_damage_modifier(game.forces.enemy, -0.1)
+        game.print({'amap.buy_wall_over', player.name, this.health * 0.1})
+    elseif field == 'urgrad_mine' then
+        this.max_mine = 400 + this.urgrad_mine * 200
+        game.print({'amap.urgrad_mine_over', player.name, this.max_mine})
+    elseif field == 'urgrad_all_dam' then
+        Public.set_force_damage_modifier(game.forces.player, 0.01, true)
+        game.print({'amap.urgrad_all_dam_over', player.name, this.urgrad_all_dam * 0.01})
+    elseif field == 'arty' then
+        local e_old = game.forces.player.get_ammo_damage_modifier("artillery-shell")
+        game.forces.player.set_ammo_damage_modifier("artillery-shell", e_old + 0.1)
+        game.print({'amap.buy_arty_over', player.name, this.arty * 0.1 + 1})
+    end
+end
+
 function Public.reapply_damage_multiplier()
     local this = WPT.get()
     local multiplier = this.damage_multiplier
