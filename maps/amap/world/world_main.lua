@@ -198,6 +198,9 @@ end
       return
     end
 
+    local prepare_context = world_def.terrain_chunk_context
+    local context = prepare_context and prepare_context(left_top_x, left_top_y, generator)
+
     if row_distances == nil then row_distances = chunk_row_distances(left_top_x, left_top_y) end
     for x = 0, 31 do
       local q = left_top_x + x
@@ -209,7 +212,11 @@ end
             or math.abs(q + w) + math.abs(q - w)
         if maxs >= 64 then
           if (map.world == 7 or map.world == 13) and math.abs(q) >= 130 then return end
-          generator(surface, {x = q, y = w}, seed, get_tile, set_tiles, event, maxs, q, w, x, y, area)
+          if context then
+            generator(surface, {x = q, y = w}, seed, get_tile, set_tiles, event, maxs, q, w, x, y, area, context)
+          else
+            generator(surface, {x = q, y = w}, seed, get_tile, set_tiles, event, maxs, q, w, x, y, area)
+          end
         end
       end
     end

@@ -86,6 +86,16 @@ local CENTER_ORES = {
 local CENTER_ORE_HALF = 20       -- 中心矿块 40×40 半宽（原 42×42）
 local CENTER_ORE_AMOUNT = math.floor(ORE_TOTAL / (CENTER_ORE_HALF * CENTER_ORE_HALF * 4))
 
+-- Fixed ore geometry is separate from the live registry of random ore chunks.
+local center_ore_left, center_ore_right = math.huge, -math.huge
+local center_ore_top, center_ore_bottom = math.huge, -math.huge
+for _, co in ipairs(CENTER_ORES) do
+    center_ore_left = math.min(center_ore_left, co.cx - CENTER_ORE_HALF)
+    center_ore_right = math.max(center_ore_right, co.cx + CENTER_ORE_HALF)
+    center_ore_top = math.min(center_ore_top, co.cy - CENTER_ORE_HALF)
+    center_ore_bottom = math.max(center_ore_bottom, co.cy + CENTER_ORE_HALF)
+end
+
 -- 火山岩瓦片池（火星地形，防御通道用）
 local VOLCANIC_TILES = {
     'volcanic-soil-light',
@@ -344,19 +354,25 @@ local function world21_build_quality_market(surface, position, rarity)
     return mrk
 end
 
-local function terrain_generator(surface, position, seed, get_tile, set_tiles, event, maxs, q, w, x, y, area)
+local function ore_chunk_id(x, y)
+    return x .. ',' .. y
+end
+
+local function terrain_generator(surface, position, seed, get_tile, set_tiles, event, maxs, q, w, x, y, area, ore_key)
     local px, py = position.x, position.y
     local this = WPT.get()
 
     -- 中心 4 矿（方块区内，覆盖默认随机矿区域时以 4M 矿为准）
-    for _, co in ipairs(CENTER_ORES) do
-        if math.abs(px - co.cx) <= CENTER_ORE_HALF and math.abs(py - co.cy) <= CENTER_ORE_HALF then
-            return
+    if not ore_key or (px >= center_ore_left and px <= center_ore_right and py >= center_ore_top and py <= center_ore_bottom) then
+        for _, co in ipairs(CENTER_ORES) do
+            if math.abs(px - co.cx) <= CENTER_ORE_HALF and math.abs(py - co.cy) <= CENTER_ORE_HALF then
+                return
+            end
         end
     end
 
-    -- 岩浆区方块矿登记表查询（抄背水一战：32×32 矿块 / 油井 5 步长 / 市场 3×3 最小承载）
-    local key = math.floor(px / 32) * 32 .. ',' .. math.floor(py / 32) * 32
+    -- 块键固定，实际矿/市场登记必须逐格读，以保留生成中的状态变化。
+    local key = ore_key or ore_chunk_id(math.floor(px / 32) * 32, math.floor(py / 32) * 32)
     local oc = this.world21_ore_chunks and this.world21_ore_chunks[key]
     if oc then
         if oc.kind == 'ore' then
@@ -453,7 +469,7 @@ local function on_chunk_generated(event)
 
     local area = event.area
     local lt_x, lt_y = area.left_top.x, area.left_top.y
-    local chunk_key = lt_x .. ',' .. lt_y
+    local chunk_key = ore_chunk_id(lt_x, lt_y)
     local c_cx, c_cy = lt_x + 16, lt_y + 16
 
     -- 中心 4 矿：各矿块由所属锚点 chunk 一次性铺矿（本 chunk 与矿块相交但不锚点则跳过）
@@ -1127,6 +1143,12 @@ World.register(21, {
     map_settings = nil,
 
     terrain_generator = terrain_generator,
+    terrain_chunk_context = function(x, y, generator)
+        if generator == terrain_generator and type(x) == 'number' and type(y) == 'number'
+            and x % 32 == 0 and y % 32 == 0 and math.abs(x) <= 2 ^ 31 and math.abs(y) <= 2 ^ 31 then
+            return ore_chunk_id(x + 0, y + 0)
+        end
+    end,
 
     -- 不生成默认野外建筑/石头？否：保留宝箱/史诗木箱（市场/组装机分支由其它开关禁用）
     --（注意：ywjz 的市场分支 weight_shop=0 与 rand_box 岩浆检查见 world_helpers.lua）
