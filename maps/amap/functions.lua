@@ -491,42 +491,39 @@ local function on_player_mined_entity(event)
 
 end
 
-local function clean_flame_table()
-    local this = WPT.get()
-    for k, v in pairs(this.player_flame) do
-        for index, turret in pairs(v.turret) do
-            if not turret.valid then
-                this.player_flame[k].turret[index] = nil
-                this.player_flame[k].number = this.player_flame[k].number - 1
-                if this.player_flame[k].number == 0 then
-                    this.player_flame[k] = nil
-                end
-            end
-        end
-    end 
-end
+local flame_capacity = {
+    ledger = 'player_flame', total = 'flame', cap = 'max_flame',
+    denial = 'amap.limit_flame', announce = true
+}
+local laser_capacity = {
+    ledger = 'player_laser', total = 'laser', cap = 'max_laser',
+    denial = 'amap.limit_laser'
+}
 
-local function clean_laser_table()
+-- Keep looking up the owning ledger: native destruction may re-enter and
+-- replace round state, and sparse registrations follow their original order.
+local function clean_turret_table(ledger)
     local this = WPT.get()
-    for k, v in pairs(this.player_laser) do
+    for k, v in pairs(this[ledger]) do
         for index, turret in pairs(v.turret) do
             if not turret.valid then
-                this.player_laser[k].turret[index] = nil
-                this.player_laser[k].number = this.player_laser[k].number - 1
-                if this.player_laser[k].number == 0 then
-                    this.player_laser[k] = nil
+                this[ledger][k].turret[index] = nil
+                this[ledger][k].number = this[ledger][k].number - 1
+                if this[ledger][k].number == 0 then
+                    this[ledger][k] = nil
                 end
             end
         end
     end
 end
 
-local function kill_turret(index, player)
+local function replace_turret_at_capacity(index, player, capacity)
     local this = WPT.get()
+    local ledger = capacity.ledger
     local number_player = 0
 
     local max_number = 0
-    for k, v in pairs(this.player_flame) do
+    for k, v in pairs(this[ledger]) do
         if v then
             if v.number > 0 then
                 number_player = number_player + 1
@@ -537,10 +534,10 @@ local function kill_turret(index, player)
         end
     end
 
-    local average = this.max_flame / number_player
-    if this.player_flame[index] then
-        if average <= this.player_flame[index].number and this.player_flame[index].number >= max_number then
-            player.print({'amap.limit_flame'})
+    local average = this[capacity.cap] / number_player
+    if this[ledger][index] then
+        if average <= this[ledger][index].number and this[ledger][index].number >= max_number then
+            player.print({capacity.denial})
             return false
         end
     end
@@ -550,12 +547,12 @@ local function kill_turret(index, player)
     end
 
     if average <= 1 then
-        player.print({'amap.limit_flame'})
+        player.print({capacity.denial})
         return false
     end
 
     local above_average = {}
-    for k, v in pairs(this.player_flame) do
+    for k, v in pairs(this[ledger]) do
         if v.number > average then
             above_average[#above_average + 1] = v
         end
@@ -563,7 +560,7 @@ local function kill_turret(index, player)
 
     if #above_average == 0 then
         average = average - 1
-        for k, v in pairs(this.player_flame) do
+        for k, v in pairs(this[ledger]) do
             if v.number > average then
                 above_average[#above_average + 1] = v
             end
@@ -577,84 +574,12 @@ local function kill_turret(index, player)
 
         for k, v in pairs(all_turret) do
             if v then
-                game.print({'amap.kill_flame', v.position.x, v.position.y, v.surface.name})
-                v.destroy()
-                clean_flame_table()
-                this.flame = this.flame - 1
-                return true
-            end
-        end
-    end
-
-    if #above_average == 0 then
-        local sum = 0
-        for k, v in pairs(this.player_flame) do
-            sum = sum + v.number
-        end
-        this.flame = sum
-    end
-    return false
-end
-
-local function kill_laser_turret(index, player)
-    local this = WPT.get()
-    local number_player = 0
-
-    local max_number = 0
-    for k, v in pairs(this.player_laser) do
-        if v then
-            if v.number > 0 then
-                number_player = number_player + 1
-                if v.number > max_number then
-                    max_number = v.number
+                if capacity.announce then
+                    game.print({'amap.kill_flame', v.position.x, v.position.y, v.surface.name})
                 end
-            end
-        end
-    end
-
-    local average = this.max_laser / number_player
-    if this.player_laser[index] then
-        if average <= this.player_laser[index].number and this.player_laser[index].number >= max_number then
-            player.print({'amap.limit_laser'})
-            return false
-        end
-    end
-
-    if max_number > average then
-        average = max_number - 1
-    end
-
-    if average <= 1 then
-        player.print({'amap.limit_laser'})
-        return false
-    end
-
-    local above_average = {}
-    for k, v in pairs(this.player_laser) do
-        if v.number > average then
-            above_average[#above_average + 1] = v
-        end
-    end
-
-    if #above_average == 0 then
-        average = average - 1
-        for k, v in pairs(this.player_laser) do
-            if v.number > average then
-                above_average[#above_average + 1] = v
-            end
-        end
-    end
-
-    if #above_average ~= 0 then
-
-        local k = math.random(#above_average)
-        local all_turret = above_average[k].turret
-
-        for k, v in pairs(all_turret) do
-            if v then
                 v.destroy()
-                clean_laser_table()
-                this.laser = this.laser - 1
+                clean_turret_table(ledger)
+                this[capacity.total] = this[capacity.total] - 1
                 return true
             end
         end
@@ -662,81 +587,44 @@ local function kill_laser_turret(index, player)
 
     if #above_average == 0 then
         local sum = 0
-        for k, v in pairs(this.player_laser) do
+        for k, v in pairs(this[ledger]) do
             sum = sum + v.number
         end
-        this.laser = sum
+        this[capacity.total] = sum
     end
     return false
 end
 
-local function register_flame(index, turret)
+local function register_capacity_turret(index, turret, capacity)
     local this = WPT.get()
-    if not this.player_flame[index] then
-        this.player_flame[index] = {}
-        this.player_flame[index].number = 0
-        this.player_flame[index].turret = {}
+    local ledger = capacity.ledger
+    if not this[ledger][index] then
+        this[ledger][index] = {}
+        this[ledger][index].number = 0
+        this[ledger][index].turret = {}
     end
 
-    this.player_flame[index].number = this.player_flame[index].number + 1
+    this[ledger][index].number = this[ledger][index].number + 1
 
     local a = 0
-    for k, v in pairs(this.player_flame[index].turret) do
+    for k, v in pairs(this[ledger][index].turret) do
         a = k
     end
-    this.player_flame[index].turret[a + 1] = turret
-    this.flame = this.flame + 1
-    game.print({'amap.ok_many', this.flame, this.max_flame})
+    this[ledger][index].turret[a + 1] = turret
+    this[capacity.total] = this[capacity.total] + 1
+    if capacity.announce then
+        game.print({'amap.ok_many', this[capacity.total], this[capacity.cap]})
+    end
 end
 
-local function register_laser(index, turret)
-    local this = WPT.get()
-    if not this.player_laser[index] then
-        this.player_laser[index] = {}
-        this.player_laser[index].number = 0
-        this.player_laser[index].turret = {}
-    end
-
-    this.player_laser[index].number = this.player_laser[index].number + 1
-
-    local a = 0
-    for k, v in pairs(this.player_laser[index].turret) do
-        a = k
-    end
-    this.player_laser[index].turret[a + 1] = turret
-    this.laser = this.laser + 1
-    --当激光塔和最大激光塔的数量差距小于50时才提示
- 
-end
-
-local function build_flame(player, turret)
+local function build_capacity_turret(player, turret, capacity)
     local this = WPT.get()
     local index = player.index
-    clean_flame_table()
-    if this.flame < this.max_flame then
-        register_flame(index, turret)
-
+    clean_turret_table(capacity.ledger)
+    if this[capacity.total] < this[capacity.cap] or replace_turret_at_capacity(index, player, capacity) then
+        register_capacity_turret(index, turret, capacity)
     else
-        if kill_turret(index, player) then
-            register_flame(index, turret)
-        else
-            turret.destroy()
-        end
-    end
-end
-
-local function build_laser(player, turret)
-    local this = WPT.get()
-    local index = player.index
-    clean_laser_table()
-    if this.laser < this.max_laser then
-        register_laser(index, turret)
-    else
-        if kill_laser_turret(index, player) then
-            register_laser(index, turret)
-        else
-            turret.destroy()
-        end
+        turret.destroy()
     end
 end
 
@@ -763,7 +651,7 @@ local on_player_or_robot_built_entity = function(event)
 
     if name == 'flamethrower-turret' then
         if this.have_been_put_tank[index] or this.silo then
-            build_flame(player, event.entity)
+            build_capacity_turret(player, event.entity, flame_capacity)
         else
             entity.destroy()
             player.print({'amap.no_car'})
@@ -785,7 +673,7 @@ local on_player_or_robot_built_entity = function(event)
     -- 世界7和8的激光塔限制
     if name == 'laser-turret' and (this.world_number == 7 or this.world_number == 8) then
         if this.have_been_put_tank[index] or this.silo then
-            build_laser(player, event.entity)
+            build_capacity_turret(player, event.entity, laser_capacity)
         else
             entity.destroy()
             player.print({'amap.no_car'})
