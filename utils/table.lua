@@ -214,7 +214,7 @@ function table.shuffle_prefix(t, keep)
     local n = #t
     if keep >= n then return table.shuffle_table(t) end
     if not (keep >= 1) then
-        for i = n, 2, -1 do math.random(i) end
+        for i = n, 2, -1 do local _ = math.random(i) end
         return
     end
     for i = n, keep + 1, -1 do
