@@ -335,83 +335,53 @@ local function insert_to_furnace(player_inventory, chests, name, count)
     end
 end
 
-local function insert_item_into_chest(stack, chests, filtered_chests, name)
-    local container = {
-        ['container'] = true,
-        ['logistic-container'] = true,
-        ['linked-chest'] = true
-    }
+local chest_types = {
+    ['container'] = true,
+    ['logistic-container'] = true,
+    ['linked-chest'] = true
+}
 
-    --Attempt to store in chests that already have the same item.
+local function contains_same_item(inventory, stack)
+    return inventory.find_item_stack(stack.name)
+end
+
+local function is_empty(inventory)
+    return inventory.is_empty()
+end
+
+local function contains_same_subgroup(inventory, _, subgroup)
+    return does_inventory_contain_item_type(inventory, subgroup)
+end
+
+local function stash_pass(stack, chests, name, accepts, rule_data)
     for _, chest in pairs(chests) do
-        if container[chest.type] then
-            local chest_inventory = chest.get_inventory(defines.inventory.chest)
-            if chest_inventory and chest_inventory.can_insert(stack) then
-                if chest_inventory.find_item_stack(stack.name) then
-                    local inserted_count = chest_inventory.insert(stack)
-                    stack.count = stack.count - inserted_count
-                    create_floaty_text(chest.surface, chest.position, name, inserted_count)
-                    if stack.count <= 0 then
-                        return
-                    end
-                end
-            end
-        end
-    end
-
-    --Attempt to store in empty chests.
-    for _, chest in pairs(filtered_chests) do
-        if container[chest.type] then
-            local chest_inventory = chest.get_inventory(defines.inventory.chest)
-            if chest_inventory and chest_inventory.can_insert(stack) then
-                if chest_inventory.is_empty() then
-                    local inserted_count = chest_inventory.insert(stack)
-                    stack.count = stack.count - inserted_count
-                    create_floaty_text(chest.surface, chest.position, name, inserted_count)
-                    if stack.count <= 0 then
-                        return
-                    end
-                end
-            end
-        end
-    end
-
-    --Attempt to store in chests with same item subgroup.
-    local item_subgroup = prototypes.item[name].subgroup.name
-    if item_subgroup then
-        for _, chest in pairs(filtered_chests) do
-            if container[chest.type] then
-                local chest_inventory = chest.get_inventory(defines.inventory.chest)
-                if chest_inventory and chest_inventory.can_insert(stack) then
-                    if does_inventory_contain_item_type(chest_inventory, item_subgroup) then
-                        local inserted_count = chest_inventory.insert(stack)
-                        stack.count = stack.count - inserted_count
-                        create_floaty_text(chest.surface, chest.position, name, inserted_count)
-                        if stack.count <= 0 then
-                            return
-                        end
-                    end
-                end
-            end
-        end
-    end
-
-    --Attempt to store in mixed chests.
-    for _, chest in pairs(filtered_chests) do
-        if container[chest.type] then
-            local chest_inventory = chest.get_inventory(defines.inventory.chest)
-            if chest_inventory.can_insert(stack) then
-                local inserted_count = chest_inventory.insert(stack)
-                stack.count = stack.count - inserted_count
-                create_floaty_text(chest.surface, chest.position, name, inserted_count)
-                if stack.count <= 0 then
-                    return
-                end
+        if chest_types[chest.type] then
+            local inventory = chest.get_inventory(defines.inventory.chest)
+            -- The final mixed pass has no extra rule and retains its required inventory.
+            if (inventory or not accepts) and inventory.can_insert(stack)
+                and (not accepts or accepts(inventory, stack, rule_data)) then
+                local inserted = inventory.insert(stack)
+                stack.count = stack.count - inserted
+                create_floaty_text(chest.surface, chest.position, name, inserted)
+                if stack.count <= 0 then return true end
             end
         end
     end
 end
 
+local function insert_item_into_chest(stack, chests, filtered_chests, name)
+    if stash_pass(stack, chests, name, contains_same_item)
+        or stash_pass(stack, filtered_chests, name, is_empty) then
+        return
+    end
+
+    local subgroup = prototypes.item[name].subgroup.name
+    if subgroup and stash_pass(stack, filtered_chests, name, contains_same_subgroup, subgroup) then
+        return
+    end
+
+    stash_pass(stack, filtered_chests, name)
+end
 
 local function auto_stash(player, event)
     local button = event.button
