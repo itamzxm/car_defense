@@ -307,15 +307,25 @@ function Public.on_player_joined_game(event)
         local max_science_loops = 1000
         local loop_count = math.min(this.science, max_science_loops)
         
+        -- 正常科技账本按同规格金币批发，原随机顺序与逐次加点不变。
+        -- 异常旧数值沿用逐次发放，保留旧失败顺序。
+        local science = this.science
+        local batch = type(science) == 'number' and science >= 0
+            and science <= 9007199254740991 and science % 1 == 0
+        local total_coins = 0
         for i = 1, loop_count do
             local point = math.random(1, 5)
             local coin = math.random(1, 100)
 
             rpg_t[player.index].points_left = rpg_t[player.index].points_left + point
-            player.insert {
-                name = 'coin',
-                count = coin
-            }
+            if batch then
+                total_coins = total_coins + coin
+            else
+                player.insert {name = 'coin', count = coin}
+            end
+        end
+        if batch and total_coins > 0 then
+            player.insert {name = 'coin', count = total_coins}
         end
         -- 如果有剩余的科学点数，一次性添加
         if this.science > max_science_loops then
