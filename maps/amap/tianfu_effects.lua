@@ -318,4 +318,36 @@ function Effects.retire_summons(batch)
     end
 end
 
+-- Cone geometry belongs here, not the cache/native candidate acquisition.
+-- Keep the legacy diagonal factors and arithmetic order at the 80-degree boundary.
+local facing_directions = {
+    [defines.direction.north] = {x = 0, y = -1},
+    [defines.direction.northeast] = {x = 0.707, y = -0.707},
+    [defines.direction.east] = {x = 1, y = 0},
+    [defines.direction.southeast] = {x = 0.707, y = 0.707},
+    [defines.direction.south] = {x = 0, y = 1},
+    [defines.direction.southwest] = {x = -0.707, y = 0.707},
+    [defines.direction.west] = {x = -1, y = 0},
+    [defines.direction.northwest] = {x = -0.707, y = -0.707}
+}
+local facing_north = facing_directions[defines.direction.north]
+local facing_threshold = math.cos(math.rad(80))
+
+function Effects.select_facing_targets(candidates, origin, direction)
+    local facing = facing_directions[direction] or facing_north
+    local selected = {}
+    for _, target in pairs(candidates) do
+        if target.valid then
+            local dx = target.position.x - origin.x
+            local dy = target.position.y - origin.y
+            local distance = math.sqrt(dx^2 + dy^2)
+            if distance == 0 or (distance > 0 and
+                facing.x * (dx / distance) + facing.y * (dy / distance) >= facing_threshold) then
+                selected[#selected + 1] = target
+            end
+        end
+    end
+    return selected
+end
+
 return Effects

@@ -3861,42 +3861,7 @@ function Public.xuyiyiquan(player, q_idx)
     
     if #candidates == 0 then return false end
     
-    local player_direction = player.character.direction
-    local dir_vectors = {
-        [defines.direction.north]     = {x = 0, y = -1},
-        [defines.direction.northeast] = {x = 0.707, y = -0.707},
-        [defines.direction.east]      = {x = 1, y = 0},
-        [defines.direction.southeast] = {x = 0.707, y = 0.707},
-        [defines.direction.south]     = {x = 0, y = 1},
-        [defines.direction.southwest] = {x = -0.707, y = 0.707},
-        [defines.direction.west]      = {x = -1, y = 0},
-        [defines.direction.northwest] = {x = -0.707, y = -0.707}
-    }
-    
-    local facing_vector = dir_vectors[player_direction] or {x = 0, y = -1}
-    local angle_threshold = math.cos(math.rad(80))
-    
-    local enemies = {}
-    
-    for _, target in pairs(candidates) do
-        if target.valid then
-            local dx = target.position.x - player_position.x
-            local dy = target.position.y - player_position.y
-            local distance = math.sqrt(dx^2 + dy^2)
-            
-            if distance > 0 then
-                local nx = dx / distance
-                local ny = dy / distance
-                local dot_product = facing_vector.x * nx + facing_vector.y * ny
-                
-                if dot_product >= angle_threshold then
-                    table.insert(enemies, target)
-                end
-            elseif distance == 0 then
-                table.insert(enemies, target)
-            end
-        end
-    end
+    local enemies = Effects.select_facing_targets(candidates, player_position, player.character.direction)
     
     if #enemies == 0 then return false end
     

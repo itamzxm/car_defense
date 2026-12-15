@@ -2174,60 +2174,8 @@ function Public.pochen_bawangqiang(player, entity, q_idx)
     if #candidates == 0 then return false end
 
     -- 2. 准备向量计算数据
-    local player_direction = player.character.direction
-    -- 定义方向对应的单位向量表 (Factorio中: 北=0, 东北=1, 东=2, ...)
-    -- y轴向下为正，北是(0, -1)
-    local dir_vectors = {
-        [defines.direction.north]     = {x = 0, y = -1},
-        [defines.direction.northeast] = {x = 0.707, y = -0.707}, -- 1/√2
-        [defines.direction.east]      = {x = 1, y = 0},
-        [defines.direction.southeast] = {x = 0.707, y = 0.707},
-        [defines.direction.south]     = {x = 0, y = 1},
-        [defines.direction.southwest] = {x = -0.707, y = 0.707},
-        [defines.direction.west]      = {x = -1, y = 0},
-        [defines.direction.northwest] = {x = -0.707, y = -0.707}
-    }
+    local enemies = Effects.select_facing_targets(candidates, player_position, player.character.direction)
     
-    local facing_vector = dir_vectors[player_direction] or {x = 0, y = -1} -- 默认北
-    
-    -- 设定角度阈值：160度扇形 = 左右各80度
-    -- 使用点积公式：A·B = |A||B|cosθ
-    -- 因为A和B都归一化了，所以 点积 = cosθ
-    -- 我们需要 θ < 80度，即 cosθ > cos(80度)
-    -- math.cos接弧度，80度 ≈ 1.396弧度
-    local angle_threshold = math.cos(math.rad(80)) -- 约为 0.1736
-    
-    local enemies = {}
-    
-    -- 3. 筛选在扇形区域内的敌人
-    for _, target in pairs(candidates) do
-        if target.valid then
-            local dx = target.position.x - player_position.x
-            local dy = target.position.y - player_position.y
-            
-            -- 计算距离以进行归一化
-            local distance = math.sqrt(dx^2 + dy^2)
-            
-            if distance > 0 then
-                -- 归一化目标向量
-                local nx = dx / distance
-                local ny = dy / distance
-                
-                -- 计算点积
-                local dot_product = facing_vector.x * nx + facing_vector.y * ny
-                
-                -- 如果点积大于阈值，说明在角度范围内
-                if dot_product >= angle_threshold then
-                    table.insert(enemies, target)
-                end
-            elseif distance == 0 then
-                -- 就在脚下的敌人直接算入
-                table.insert(enemies, target)
-            end
-        end
-    end
-    
-    -- 如果筛选后没有敌人，退出
     if #enemies == 0 then return false end
     
 
