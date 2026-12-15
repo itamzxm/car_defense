@@ -208,6 +208,25 @@ function table.shuffle_table(t, rng)
     end
 end
 
+-- Shuffle the retained prefix of a private dense array. Consume the same
+-- RNG in descending order; slots beyond keep are no longer useful.
+function table.shuffle_prefix(t, keep)
+    local n = #t
+    if keep >= n then return table.shuffle_table(t) end
+    if not (keep >= 1) then
+        for i = n, 2, -1 do math.random(i) end
+        return
+    end
+    for i = n, keep + 1, -1 do
+        local j = math.random(i)
+        t[j] = t[i] -- The retired slot i cannot be read by a later draw.
+    end
+    for i = keep, 2, -1 do
+        local j = math.random(i)
+        t[i], t[j] = t[j], t[i]
+    end
+end
+
 --- Clears all existing entries in a table
 -- @param t <table> to clear
 -- @param array <boolean> to indicate whether the table is an array or not

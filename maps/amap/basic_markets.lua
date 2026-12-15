@@ -361,7 +361,7 @@ function Public.get_random_item(rarity, sell, buy, min_rarity)
         return
     end
     if #items > 0 then
-        table.shuffle_table(items)
+        table.shuffle_prefix(items, 25)
     end
 
     local this = WPT.get()
@@ -405,13 +405,13 @@ function Public.mountain_market(surface, position, rarity, buy)
     
     -- 保留旧版洗牌的随机消耗；这个临时顺序不用于报价筛选。
     local types = get_types()
-    table.shuffle_table(types)
+    table.shuffle_prefix(types, 0)
     local items, prices = get_market_item_list(rarity)
     if not items then
         return
     end
     if #items > 0 then
-        table.shuffle_table(items)
+        table.shuffle_prefix(items, 10)
     end
     local mrk = surface.create_entity({name = 'market', position = position, force = 'neutral'})
     mrk.destructible = false

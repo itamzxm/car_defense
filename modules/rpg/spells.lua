@@ -695,18 +695,11 @@ function Public.huanxing_huoshan_penfa(position, surface, player, times)
 
     local max_targets = math.min(10, 4 + math.floor(times / 5))
 
-    for i = #enemies, 2, -1 do
-        local j = math.random(i)
-        enemies[i], enemies[j] = enemies[j], enemies[i]
-    end
-
-    local targets = {}
     local count = math.min(#enemies, max_targets)
-    for i = 1, count do
-        table.insert(targets, enemies[i])
-    end
+    table.shuffle_prefix(enemies, count)
 
-    for _, enemy in pairs(targets) do
+    for i = 1, count do
+        local enemy = enemies[i]
         local lava_pos = enemy.position
         surface.create_entity({
             name = 'small-demolisher-fissure',
