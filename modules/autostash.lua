@@ -146,71 +146,25 @@ local function chest_is_valid(chest, inventory)
     return true
 end
 
-local function sort_entities_by_distance(position, entities, distances)
-    local t = {}
-    local distance
-    local index
-    local size_of_entities = #entities
-    if size_of_entities < 2 then
-        return
-    end
-
-    for slot, entity in pairs(entities) do
-        distance = distances and distances[slot]
-            or (entity.position.x - position.x) ^ 2 + (entity.position.y - position.y) ^ 2
-        index = floor(distance) + 1
-        if not t[index] then
-            t[index] = {}
-        end
-        table.insert(t[index], entity)
-    end
-
-    local i = 0
-    for _, range in pairs(t) do
-        for _, entity in pairs(range) do
-            i = i + 1
-            entities[i] = entity
-        end
-    end
-end
-
 local STASH_INSERTER_TYPES = {'inserter', 'loader'}
 
-local function get_nearby_chests(player, a, furnace, wagon, ordinary_position)
-    local r = player.force.character_reach_distance_bonus + 10
-    local r_square = r * r
-    local chests = {}
-    local size_of_chests = 0
-    local area = a or {{player.physical_position.x - r, player.physical_position.y - r}, {player.physical_position.x + r, player.physical_position.y + r}}
-
-    local container_type = {'container', 'logistic-container'}
-    local containers = {}
-    local i = 0
-
-    if furnace then
-        container_type = {'furnace','mining-drill'}
-    end
-    if wagon then
-        container_type = {'cargo-wagon'}
-    end
-
-    local surface = player.physical_surface
-    local nearby = surface.find_entities_filtered({type = container_type, area = area, force = 'player'})
-    local distances, min_x, min_y, max_x, max_y
-    if ordinary_position then
-        distances = {}
-        local first, second
-        for _, e in pairs(nearby) do
-            local pos = e.position
-            local distance = (ordinary_position.x - pos.x) ^ 2 + (ordinary_position.y - pos.y) ^ 2
-            if distance <= r_square then
-                i = i + 1
-                containers[i], distances[i] = e, distance
-                if i == 1 then
+local function collect_chest_buckets(entities, position, reach_squared, track_area)
+    local buckets, count = {}, 0
+    local first, second, min_x, min_y, max_x, max_y
+    for _, entity in pairs(entities) do
+        local pos = entity.position
+        local distance = (position.x - pos.x) ^ 2 + (position.y - pos.y) ^ 2
+        if distance <= reach_squared then
+            count = count + 1
+            local index = floor(distance) + 1
+            if not buckets[index] then buckets[index] = {} end
+            table.insert(buckets[index], entity)
+            if track_area then
+                if count == 1 then
                     first = pos
-                elseif i == 2 then
+                elseif count == 2 then
                     second = pos
-                elseif i == 3 then
+                elseif count == 3 then
                     min_x, max_x = math.min(first.x, second.x, pos.x), math.max(first.x, second.x, pos.x)
                     min_y, max_y = math.min(first.y, second.y, pos.y), math.max(first.y, second.y, pos.y)
                 else
@@ -219,36 +173,33 @@ local function get_nearby_chests(player, a, furnace, wagon, ordinary_position)
                 end
             end
         end
-    else
-        for _, e in pairs(nearby) do
-            if ((player.physical_position.x - e.position.x) ^ 2 + (player.physical_position.y - e.position.y) ^ 2) <= r_square then
-                i = i + 1
-                containers[i] = e
-            end
-        end
     end
-    if #containers <= 0 then
-        if is_mod_loaded('Krastorio2') then
-            distances = nil
-            for _, e in pairs(player.physical_surface.find_entities_filtered({type = 'assembling-machine', area = area, force = 'player'})) do
-                if ((player.physical_position.x - e.position.x) ^ 2 + (player.physical_position.y - e.position.y) ^ 2) <= r_square then
-                    i = i + 1
-                    containers[i] = e
-                end
-            end
-        end
-    end
-
-    sort_entities_by_distance(ordinary_position or player.physical_position, containers, distances)
-    for _, entity in pairs(containers) do
-        size_of_chests = size_of_chests + 1
-        chests[size_of_chests] = entity
-    end
-
     if min_x then
         local pad = 2.5
-        return chests, {{min_x - pad, min_y - pad}, {max_x + pad, max_y + pad}}, surface
+        return buckets, count, {{min_x - pad, min_y - pad}, {max_x + pad, max_y + pad}}
     end
+    return buckets, count
+end
+
+local function get_nearby_chests(player, area, furnace, wagon, ordinary_position)
+    local r = player.force.character_reach_distance_bonus + 10
+    local pos, surface = ordinary_position or player.physical_position, player.physical_surface
+    area = area or {{pos.x - r, pos.y - r}, {pos.x + r, pos.y + r}}
+    local kinds = wagon and {'cargo-wagon'} or furnace and {'furnace', 'mining-drill'}
+        or {'container', 'logistic-container'}
+    local nearby = surface.find_entities_filtered{type = kinds, area = area, force = 'player'}
+    local buckets, count, inserter_area = collect_chest_buckets(nearby, pos, r * r, ordinary_position)
+    if count == 0 and is_mod_loaded('Krastorio2') then
+        nearby = surface.find_entities_filtered{type = 'assembling-machine', area = area, force = 'player'}
+        buckets = collect_chest_buckets(nearby, pos, r * r)
+    end
+
+    local chests = {}
+    -- Preserve legacy sparse bucket iteration, not a numerical distance sort.
+    for _, bucket in pairs(buckets) do
+        for _, entity in pairs(bucket) do chests[#chests + 1] = entity end
+    end
+    if inserter_area then return chests, inserter_area, surface end
     return chests
 end
 
