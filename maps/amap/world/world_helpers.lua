@@ -353,10 +353,7 @@ function Public.try_spawn_epic_chest(surface, position)
   return Instance.spawn_epic_chest(surface, position) ~= nil
 end
 
-function Public.ywjz(surface, position, maxs, shop)
-  local this = WPT.get()
-  local rand_k = math.random(1, maxs)
-  local map = diff.get()
+local function wild_weights(map, y)
   local current_weight_box = Public.weight_box
   local current_weight_shop = Public.weight_shop
   local current_weight_build = Public.weight_build
@@ -385,13 +382,19 @@ function Public.ywjz(surface, position, maxs, shop)
     current_weight_shop = 0
     -- 火星区（通道顶部往上，y ≤ -480）宝箱出现概率倍率：
     -- 世界21 声明 mars_box_weight_mult=2（物品数量倍率见 rand_box）
-    if position.y <= -480 then
+    if y <= -480 then
       local mars_weight_mult = World.get_field(map.world, 'mars_box_weight_mult') or 1
       current_weight_box = current_weight_box * mars_weight_mult
       current_weight_epic_box = current_weight_epic_box * mars_weight_mult
     end
   end
 
+  return current_weight_shop, current_weight_build, current_weight_box, current_weight_epic_box
+end
+
+local function place_wild_roll(this, map, surface, position, rand_k, shop)
+  local current_weight_shop, current_weight_build, current_weight_box, current_weight_epic_box =
+    wild_weights(map, position.y)
   if rand_k <= current_weight_shop then
     Public.rand_shop(surface, position)
   end
@@ -410,6 +413,51 @@ function Public.ywjz(surface, position, maxs, shop)
   end
   if current_weight_shop + current_weight_build + current_weight_box + current_weight_epic_box < rand_k and rand_k <= current_weight_shop + current_weight_build + current_weight_box + current_weight_epic_box + Public.weight_worm then
     Public.rand_worm(surface, position)
+  end
+end
+
+function Public.ywjz(surface, position, maxs, shop)
+  local this = WPT.get()
+  local rand_k = math.random(1, maxs)
+  place_wild_roll(this, diff.get(), surface, position, rand_k, shop)
+end
+
+local legacy_wild_roll = Public.ywjz
+local wild_random = math.random
+local function wild_band_limit(map, y)
+  local shop, build, box, epic = wild_weights(map, y)
+  local worm = Public.weight_worm
+  if not (shop >= 0 and build >= 0 and box >= 0 and epic >= 0 and worm >= 0) then return end
+  return shop + build + box + epic + worm
+end
+
+-- 同一个区块的空间通路先做仍然必须的随机抽签。
+-- 只有可能命中时才建坐标、查完整的世界规则；命中后的副作用可能换状态，之后重新取边界。
+function Public.wild_chunk_roll(surface, y0)
+  local function refresh_limit()
+    -- 其它自定义入口或自定义抽签器保留逐格调用。
+    if Public.ywjz ~= legacy_wild_roll or math.random ~= wild_random then return end
+    local map = diff.get()
+    -- 非法旧配置按原路径抽签、报错；预估失败自身不进游戏日志。
+    local ok, lo = pcall(wild_band_limit, map, y0)
+    if not ok or not lo then return end
+    if y0 <= -480 and y0 + 31 > -480 then
+      local ok_hi, hi = pcall(wild_band_limit, map, y0 + 31)
+      if not ok_hi or not hi then return end
+      return math.max(lo, hi)
+    end
+    return lo
+  end
+  local limit = refresh_limit()
+  return function(x, y, maxs, shop)
+    if not limit then
+      return Public.ywjz(surface, {x = x, y = y}, maxs, shop)
+    end
+    local r = wild_random(1, maxs)
+    if r <= limit then
+      place_wild_roll(WPT.get(), diff.get(), surface, {x = x, y = y}, r, shop)
+      limit = refresh_limit()
+    end
   end
 end
 

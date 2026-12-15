@@ -1,7 +1,6 @@
 -- world_main.lua —— 世界子系统装载器＋主世界地表钩子：集中 require 全部 worlds/world_XX 注册模块（顺序＝World.register 注册序），
 -- 并挂 on_init、每 5 分钟世界13 区域检查、on_chunk_generated 主世界地形分发、on_built_entity 钩子；
 -- 同时是 storage.rocks_yield_ore_* 与 storage.watery_world_fishes 的真实初始化处
--- （amap/main.lua 里的同名赋值写的是 utils.global 模块表＝无效写，见该处注）。
 -- 加载位置：仅被 maps/amap/main.lua require（副作用 require）。
 -- 危险面①：require 清单顺序＝世界注册顺序，且 worlds/world_XX 内有 Token.register（如 world_21）——
 --   增删/调换 require＝其后 Token 序移位；
@@ -126,6 +125,7 @@ end
   local touches_base = (left_top_x == -32 or left_top_x == 0)
                    and (left_top_y == -32 or left_top_y == 0)
   if touches_base or ywjz_dense or not rocks_disabled then
+    local wild_roll
     for x = 0, 31 do
       local q = left_top_x + x
       for y = 0, 31 do
@@ -133,11 +133,12 @@ end
         local maxs = math.abs(q + w) + math.abs(q - w)
         if maxs < 64 then
           Helpers.build_base(surface, maxs, event, {x = q, y = w})
-        elseif maxs >= 170 then
+        elseif maxs >= 170 and (ywjz_dense or not rocks_disabled) then
+          wild_roll = wild_roll or Helpers.wild_chunk_roll(surface, left_top_y)
           if ywjz_dense then
-            Helpers.ywjz(surface, {x = q, y = w}, 5000, 9999)
+            wild_roll(q, w, 5000, 9999)
           elseif not rocks_disabled then
-            Helpers.ywjz(surface, {x = q, y = w}, 20000, maxs)
+            wild_roll(q, w, 20000, maxs)
           end
         end
       end
