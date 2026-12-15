@@ -905,13 +905,12 @@ Event.add(defines.events.on_robot_mined_entity, on_player_mined_entity,{
 	{filter = "type", type = 'tree'}
 })
 
--- 设置阵营伤害加成的公共函数
-function Public.set_force_damage_modifier(force, value,multiplier)
-    
-    local this = WPT.get()
-       local data = {
-       ['artillery-shell'] = 0.4,
-       ['biological'] = 0.08,
+-- The damage ledger and its research replay touch exactly these categories.
+-- A call owns its iteration table; do not share it with reentrant modifiers.
+local function round_damage_categories()
+    return {
+        ['artillery-shell'] = 0.4,
+        ['biological'] = 0.08,
         ['bullet'] = 0.4,
         ['electric'] = 0.16,
         ['flamethrower'] = 0.6,
@@ -923,9 +922,15 @@ function Public.set_force_damage_modifier(force, value,multiplier)
         ['cannon-shell'] = 0.6,
         ['melee'] = 0.14,
         ['rocket'] = 0.7,
-        ['tesla'] = 0.4,      -- 特斯拉电塔、特斯拉枪、特斯拉弹药
-        ['railgun'] = 0.5,    -- 电磁炮加成
+        ['tesla'] = 0.4,
+        ['railgun'] = 0.5,
     }
+end
+
+-- 设置阵营伤害加成的公共函数
+function Public.set_force_damage_modifier(force, value,multiplier)
+    local this = WPT.get()
+    local data = round_damage_categories()
      if not multiplier then
         -- 敌人阵营保底机制：购买 health_wall 后检查所有伤害，
         -- 伤害乘数下限 = (1 + wave_number/1000) * 0.8，低于则重置到下限
@@ -1003,23 +1008,7 @@ function Public.reapply_damage_multiplier()
         return
     end
     
-    local data = {
-       ['artillery-shell'] = 0.4,
-       ['biological'] = 0.08,
-        ['bullet'] = 0.4,
-        ['electric'] = 0.16,
-        ['flamethrower'] = 0.6,
-        ['grenade'] = 0.5,
-        ['landmine'] = 0.12,
-        ['beam'] = 0.24,
-        ['laser'] = 0.5,
-        ['shotgun-shell'] = 0.08,
-        ['cannon-shell'] = 0.6,
-        ['melee'] = 0.14,
-        ['rocket'] = 0.7,
-        ['tesla'] = 0.4,
-        ['railgun'] = 0.5,
-    }
+    local data = round_damage_categories()
     
     local force = game.forces.player
     for k, v in pairs(data) do
