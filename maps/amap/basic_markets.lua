@@ -265,6 +265,16 @@ local function get_types()
     return types
 end
 
+-- 报价用原市场遍历序，不能用去重后的查价索引。只索引原档位和条目，
+-- 每次仍现场抽价格；同名跨分支的条目、抽签顺序及原有价格上限都保留。
+local quote_names, quote_entries = {}, {}
+for _, branch in ipairs(get_types()) do
+    for name, entry in pairs(market[branch]) do
+        local index = #quote_names + 1
+        quote_names[index], quote_entries[index] = name, entry
+    end
+end
+
 local function get_resource_market_sells()
     local sells = {
         {price = {{name = 'coin', count = random(5, 10)}}, offer = {type = 'give-item', item = 'wood', count = 50}},
@@ -314,38 +324,39 @@ local function get_market_item_list(rarity, min_rarity)
     local world_number = this.world_number or 1
     local disable_atomic_bomb = (world_number == 2 or world_number == 7 or world_number == 8)
     
-    local types = get_types()
-    local list = {}
-    for i = 1, #types do
-        local branch = market[types[i]]
-        for k, item in pairs(branch) do
-            if item.rarity <= rarity and item.rarity >= min_rarity then
-                -- 如果是世界2、7或8，且是核弹，则跳过
-                if disable_atomic_bomb and k == 'atomic-bomb' then
-                    goto continue
-                end
-                
-                local price = random(floor(item.value * 0.8), floor(item.value * 1.2))
-                if price < 1 then
-                    price = 1
-                end
-                if price > 64000 then
-                    price = 64000
-                end
-                list[#list + 1] = {price = {{name = 'coin', count = price}}, offer = {type = 'give-item', item = k}}
+    local list, prices = {}, {}
+    for index = 1, #quote_names do
+        local k, item = quote_names[index], quote_entries[index]
+        if item.rarity <= rarity and item.rarity >= min_rarity and not (disable_atomic_bomb and k == 'atomic-bomb') then
+            local price = random(floor(item.value * 0.8), floor(item.value * 1.2))
+            if price < 1 then
+                price = 1
             end
-            ::continue::
+            if price > 64000 then
+                price = 64000
+            end
+            list[#list + 1] = index
+            prices[index] = price
         end
     end
     if #list == 0 then
         return false
     end
-    return list
+    return list, prices
+end
+
+-- 只为实际展示/上架项构造报价表；所有入围者仍按原序抽价和完整洗牌。
+local function make_visible_quote(index, prices, disable_atomic_bomb)
+    local name = quote_names[index]
+    if (disable_atomic_bomb and name == 'atomic-bomb') or blacklist[name] then
+        return nil
+    end
+    return {price = {{name = 'coin', count = prices[index]}}, offer = {type = 'give-item', item = name}}
 end
 
 function Public.get_random_item(rarity, sell, buy, min_rarity)
     rarity = rarity or 0
-    local items = get_market_item_list(rarity, min_rarity)
+    local items, prices = get_market_item_list(rarity, min_rarity)
     if not items then
         return
     end
@@ -358,19 +369,11 @@ function Public.get_random_item(rarity, sell, buy, min_rarity)
     local disable_atomic_bomb = (world_number == 2 or world_number == 7 or world_number == 8)
 
     local items_return = {}
-    for i = 1, 25, 1 do
-        local item = items[i]
-        if not item then
-            break
-        end
-        -- 如果是世界2、7或8，且是核弹，则跳过
-        if disable_atomic_bomb and item.offer.item == 'atomic-bomb' then
-            goto continue
-        end
-        if not blacklist[item.offer.item]   then
-                items_return[#items_return + 1] = items[i]
-        end
-        ::continue::
+    for i = 1, 25 do
+        local index = items[i]
+        if not index then break end
+        local offer = make_visible_quote(index, prices, disable_atomic_bomb)
+        if offer then items_return[#items_return + 1] = offer end
     end
 
     if sell then
@@ -400,9 +403,10 @@ function Public.mountain_market(surface, position, rarity, buy)
     local world_number = this.world_number or 1
     local disable_atomic_bomb = (world_number == 2 or world_number == 7 or world_number == 8)
     
+    -- 保留旧版洗牌的随机消耗；这个临时顺序不用于报价筛选。
     local types = get_types()
     table.shuffle_table(types)
-    local items = get_market_item_list(rarity)
+    local items, prices = get_market_item_list(rarity)
     if not items then
         return
     end
@@ -411,19 +415,11 @@ function Public.mountain_market(surface, position, rarity, buy)
     end
     local mrk = surface.create_entity({name = 'market', position = position, force = 'neutral'})
     mrk.destructible = false
-    for i = 1, random(5, 10), 1 do
-        local item = items[i]
-        if not item then
-            break
-        end
-        -- 如果是世界2、7或8，且是核弹，则跳过
-        if disable_atomic_bomb and item.offer.item == 'atomic-bomb' then
-            goto continue
-        end
-        if not blacklist[item.offer.item]  then
-            mrk.add_market_item(items[i])
-        end
-        ::continue::
+    for i = 1, random(5, 10) do
+        local index = items[i]
+        if not index then break end
+        local offer = make_visible_quote(index, prices, disable_atomic_bomb)
+        if offer then mrk.add_market_item(offer) end
     end
 
     local sells = get_resource_market_sells()
