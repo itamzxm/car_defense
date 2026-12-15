@@ -256,12 +256,7 @@ local function world19_grant_hyll(player)
     if main_table.skill[player.name].hyll then return end
 
     main_table.skill[player.name].hyll = 3
-    if not main_table.tianfu_enabled[player.index] then
-        main_table.tianfu_enabled[player.index] = {}
-    end
-    main_table.tianfu_enabled[player.index].hyll = true
-    -- 执行索引（事件倒排＋周期触发链）统一经 tianfu_table 契约入口登记（TFL-1 收口）
-    tianfu_table.grant_execution_indexes(player, 'hyll')
+    tianfu_table.finish_card_claim(main_table, player, 'hyll', true, true)
 end
 
 --==============================================================================

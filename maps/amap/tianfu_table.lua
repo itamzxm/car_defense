@@ -139,4 +139,36 @@ function Public.revoke_execution_indexes(player, skill_name)
     Schedule.revoke(this, player, skill_name)
 end
 
+-- Free claims write quality at the caller's original phase, then enable the
+-- card and register its execution indexes. World grants re-read live rows;
+-- transfers keep a captured row unless they need to create one.
+function Public.finish_card_claim(main, player, skill, enabled, reread_live)
+    local target_enabled = main.tianfu_enabled[player.index]
+    if not target_enabled then
+        main.tianfu_enabled[player.index] = {}
+        if not reread_live then target_enabled = main.tianfu_enabled[player.index] end
+    end
+    if reread_live then
+        main.tianfu_enabled[player.index][skill] = enabled
+    else
+        target_enabled[skill] = enabled
+    end
+    Public.grant_execution_indexes(player, skill)
+end
+
+-- Free withdrawals remove the card and enable bit before the execution
+-- indexes. Science resolves the row after removal; transfers already own
+-- the donor row because they must preserve its previous enable value.
+function Public.withdraw_owned_card(player, skill, learned, captured_enabled, live_main)
+    learned[skill] = nil
+    if live_main then
+        if live_main.tianfu_enabled and live_main.tianfu_enabled[player.index] then
+            live_main.tianfu_enabled[player.index][skill] = nil
+        end
+    elseif captured_enabled then
+        captured_enabled[skill] = nil
+    end
+    Public.revoke_execution_indexes(player, skill)
+end
+
 return Public

@@ -142,11 +142,7 @@ function ScienceTalents.bind(WPT, tianfu, tianfu_table, world, on_research)
         if not skills then return end
         -- 继续撤掉 pairs 首项，而不是按技能名/品质改选；最多撤一个。
         for victim in pairs(skills) do
-            skills[victim] = nil
-            if main.tianfu_enabled and main.tianfu_enabled[player.index] then
-                main.tianfu_enabled[player.index][victim] = nil
-            end
-            tianfu_table.revoke_execution_indexes(player, victim)
+            tianfu_table.withdraw_owned_card(player, victim, skills, nil, main)
             player.print({'amap.world19_talent_cap'}, {r = 1, g = 0.4, b = 0.4})
             return
         end

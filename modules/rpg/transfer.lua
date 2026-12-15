@@ -214,12 +214,7 @@ function Public.execute_transfer(source_player, target_player)
            local source_enabled = main_table.tianfu_enabled[source_player.index]
            local source_enable_value = source_enabled and source_enabled[skill_id]
 
-           -- 转出方彻底摘卡：学习表 + 启用位 + 执行索引（周期触发链 / 事件倒排索引）一起撤。
-           source_skills[skill_id] = nil
-           if source_enabled then
-             source_enabled[skill_id] = nil
-           end
-           tianfu_table.revoke_execution_indexes(source_player, skill_id)
+           tianfu_table.withdraw_owned_card(source_player, skill_id, source_skills, source_enabled)
 
            if already_learned then
              skipped_skills[skill_id] = true
@@ -228,15 +223,9 @@ function Public.execute_transfer(source_player, target_player)
              main_table.skill[target_player.name][skill_id] = quality
              transferred_skills[skill_id] = true
 
-             -- 转移天赋启用状态表：沿用转出方的开关；转出方没有该项时按学卡口径默认启用
-             local target_enabled = main_table.tianfu_enabled[target_player.index]
-             if not target_enabled then
-               main_table.tianfu_enabled[target_player.index] = {}
-               target_enabled = main_table.tianfu_enabled[target_player.index]
-             end
-             target_enabled[skill_id] = (source_enable_value == nil) and true or source_enable_value
-
-             tianfu_table.grant_execution_indexes(target_player, skill_id)
+             -- 沿用旧开关；没有该项时默认启用。
+             local enabled = (source_enable_value == nil) and true or source_enable_value
+             tianfu_table.finish_card_claim(main_table, target_player, skill_id, enabled)
            end
          end
        end
