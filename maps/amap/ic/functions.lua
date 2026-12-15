@@ -499,34 +499,24 @@ local function restore_surface(player, entity, room)
 end
 
 
-   local function get_filters(points)
-        local filters = {}
-        for _, section in pairs(points.sections) do
-            for _, filter in pairs(section.filters) do
-                if filter and filter.value and filter.value.name then
-                    filters[#filters + 1] = filter
-                end
+local function get_filters(points)
+    local filters = {}
+    for _, section in pairs(points.sections) do
+        for _, filter in pairs(section.filters) do
+            if filter and filter.value and filter.value.name then
+                filters[#filters + 1] = filter
             end
         end
-        return filters
     end
+    return filters
+end
 
-local function input_filtered(car_inv, chest, chest_inv, free_slots)
+local function input_filtered(car_inv, chest_inv, filters)
     local request_goals = {}
-
-    -- 1. 获取物流点
-    local logistics = chest.get_logistic_point(defines.logistic_member_index.logistic_container)
-    if logistics then
-        -- 假设 get_filters 是你定义的工具函数，它应该返回物流过滤器的列表
-        -- 在 2.0 中，建议直接遍历 sections 以获得准确的请求数
-        local filters = get_filters(logistics)
-        for _, filter in pairs(filters) do
-            if filter.value.name then
-                -- 修改点：获取实际设置的请求数量 (filter.min)，而不是固定的10组
-                -- 如果是 2.0 的 API，通常请求值在 filter.min 中
-                local count = filter.min or filter.count or 0
-                request_goals[filter.value.name] = (request_goals[filter.value.name] or 0) + count
-            end
+    for _, filter in pairs(filters) do
+        if filter.value.name then
+            local count = filter.min or filter.count or 0
+            request_goals[filter.value.name] = (request_goals[filter.value.name] or 0) + count
         end
     end
 
@@ -584,20 +574,14 @@ local function input_cargo(car, chest)
     end
     
 
-    local has_request_slot = false
     local logistics = chest.get_logistic_point(defines.logistic_member_index.logistic_container)
     if logistics then
+        -- The request list cannot change before the first inventory transfer.
         local filters = get_filters(logistics)
-        for _, filter in pairs(filters) do
-            if filter.value.name then
-                has_request_slot = true
-            end
+        if #filters > 0 then
+            input_filtered(car_inventory, chest_inventory, filters)
+            goto continue
         end
-    end
-
-    if has_request_slot then
-        input_filtered(car_inventory, chest, chest_inventory, free_slots)
-        goto continue
     end
 
     for i = 1, #car_inventory - 1, 1 do
