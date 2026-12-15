@@ -89,12 +89,16 @@ local function on_player_driving_changed_state(event)
 end
 
 
-local function on_tick()
-    local tick = game.tick
+local function on_tick(event)
+    local tick = event.tick
+    local phase = tick % 60
 
-    if tick % 60 == 1 then
+    if phase == 1 then
         Functions.item_transfer()
+        return
     end
+    -- 其余工作都只在整秒触发，保留原 on_tick 登记与执行顺序。
+    if phase ~= 0 then return end
 
     if tick % 240 == 0 then
         Minimap.update_minimap()

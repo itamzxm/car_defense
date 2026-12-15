@@ -634,8 +634,8 @@ end)
 ----------------------------------------------------------------
 -- 每分钟生产 tick
 ----------------------------------------------------------------
-Event.add(defines.events.on_tick, function()
-    if game.tick % 60 ~= 0 then return end
+Event.add(defines.events.on_tick, function(event)
+    if event.tick % 60 ~= 0 then return end
     Public.process_production()
 end)
 

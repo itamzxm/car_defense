@@ -140,17 +140,16 @@ end
 ------------------------------------------------------------
 -- 定时逻辑
 ------------------------------------------------------------
-local function on_tick()
-    local this = WPT.get()
-    if this.world_number ~= 13 then
-        return
-    end
+local function on_tick(event)
+    local tick = event.tick
+    local phase = tick % 60
+    -- 无任务的 tick 不再查询世界状态；原登记和触发顺序不动。
+    if phase > 1 or WPT.get().world_number ~= 13 then return end
 
-    local tick = game.tick
-
-    -- 每秒执行物品转移
-    if tick % 60 == 1 then
+    -- 每秒执行物品转移；其它工作都只在整秒触发。
+    if phase == 1 then
         Functions.item_transfer()
+        return
     end
 
     -- 每 20 秒清理无效车厢
