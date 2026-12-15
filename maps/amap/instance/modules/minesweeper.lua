@@ -173,7 +173,7 @@ end
 -- 揭示逻辑（含洪水填充）
 --==============================================================================
 
--- 揭示单个格子（不递归）。返回是否成功揭示。
+-- 揭示单格：失败返回 false，成功返回邻雷数（0 也是真值）。
 -- 已揭示 / 是雷 / 已插旗 → 不揭示
 local function reveal_single(surface, module_data, x, y)
     local key = x .. "_" .. y
@@ -205,7 +205,13 @@ local function reveal_single(surface, module_data, x, y)
         module_data.rendering_ids[key] = obj
     end
 
-    return true
+    return count
+end
+
+local function has_plain_mine_data(module_data)
+    if type(module_data) ~= 'table' or getmetatable(module_data) ~= nil then return false end
+    local mines = rawget(module_data, 'mines')
+    return type(mines) == 'table' and getmetatable(mines) == nil
 end
 
 -- 揭示格子（含洪水填充：0 数字格递归揭示 8 邻）
@@ -220,10 +226,13 @@ local function reveal_tile(surface, module_data, x, y)
             local key = cx .. "_" .. cy
             if not module_data.revealed[key]
                and not module_data.mines[key] then
-                local revealed = reveal_single(surface, module_data, cx, cy)
-                if revealed then
-                    -- 若该格周围 0 雷，把 8 邻入栈（洪水填充）
-                    local count = count_adjacent_mines(module_data, cx, cy)
+                local count = reveal_single(surface, module_data, cx, cy)
+                if count then
+                    -- A blank calls no renderer after the count. Keep the
+                    -- original reread after rendering or for custom data.
+                    if count ~= 0 or not has_plain_mine_data(module_data) then
+                        count = count_adjacent_mines(module_data, cx, cy)
+                    end
                     if count == 0 then
                         for _, off in ipairs(NEIGHBORS) do
                             stack[#stack + 1] = {x = cx + off[1], y = cy + off[2]}
