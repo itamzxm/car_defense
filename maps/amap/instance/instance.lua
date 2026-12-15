@@ -520,6 +520,39 @@ function Public.spawn_survival_units(surface, target, md, side_count, biter_pool
     end
 end
 
+-- Both survival modes share the wave composition and direction ramp.
+-- The callers still own wave numbering, eligibility and the next-wave state.
+function Public.spawn_planned_survival_wave(surface, target, md, wave_type, base_count, wave_bonus, first_wave)
+    local biter_pool, count, revives
+    if wave_type == 'swarm' then
+        biter_pool = md.biter_types
+        count = base_count * 2 + wave_bonus
+        revives = 0
+    elseif wave_type == 'elite' then
+        biter_pool = md.elite_biter_types
+        count = math.max(2, math.floor(base_count / 2) + math.floor(wave_bonus / 2))
+        revives = 1
+    elseif wave_type == 'boss' then
+        biter_pool = {md.boss_biter_type}
+        count = 1 + math.floor(wave_bonus / 3)
+        revives = 3
+    else
+        biter_pool = md.biter_types
+        count = base_count + wave_bonus
+        revives = 0
+    end
+
+    local wave = md.current_wave
+    local side_count
+    if wave <= first_wave then side_count = 1
+    elseif wave <= first_wave + 1 then side_count = math.random(1, 2)
+    elseif wave <= first_wave + 2 then side_count = 2
+    elseif wave <= first_wave + 3 then side_count = math.random(2, 3)
+    elseif wave <= first_wave + 5 then side_count = 3
+    else side_count = 4 end
+    Public.spawn_survival_units(surface, target, md, side_count, biter_pool, count, revives)
+end
+
 -- 仅当本次死亡计作击杀时把玩法数据和死亡实体交给奖励逻辑。
 function Public.resolve_survival_kill(player, event)
     local entity = event.entity

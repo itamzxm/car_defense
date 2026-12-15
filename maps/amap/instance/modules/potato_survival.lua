@@ -246,16 +246,6 @@ local SHOP_COOLDOWN_TICKS = 2 * 60  -- 2 秒
 -- 辅助函数
 --==============================================================================
 
--- 计算方向数量
-local function calc_side_count(wave)
-    if wave <= 1 then return 1
-    elseif wave <= 2 then return math.random(1, 2)
-    elseif wave <= 3 then return 2
-    elseif wave <= 4 then return math.random(2, 3)
-    elseif wave <= 6 then return 3
-    else return 4 end
-end
-
 -- 获取波次类型和参数
 local function get_wave_params(md)
     local wave = md.current_wave
@@ -280,23 +270,7 @@ local function spawn_wave(surface, player, md)
     local wave_type = get_wave_params(md)
     md.last_wave_type = wave_type
 
-    local biter_pool, count, revives
-    if wave_type == 'swarm' then
-        biter_pool = md.biter_types
-        count = base_count * 2 + wave_bonus
-        revives = 0
-    elseif wave_type == 'boss' then
-        biter_pool = {md.boss_biter_type}
-        count = 1 + math.floor(wave_bonus / 3)
-        revives = 3
-    else
-        biter_pool = md.biter_types
-        count = base_count + wave_bonus
-        revives = 0
-    end
-
-    local side_count = calc_side_count(md.current_wave)
-    Instance.spawn_survival_units(surface, target, md, side_count, biter_pool, count, revives)
+    Instance.spawn_planned_survival_wave(surface, target, md, wave_type, base_count, wave_bonus, 1)
 
     -- 下一波预告
     if md.current_wave < md.wave_count then

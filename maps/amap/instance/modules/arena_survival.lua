@@ -105,17 +105,6 @@ local COMBO_MILESTONES = {5, 10, 20}  -- 触发额外奖励的连击数
 -- 辅助函数
 --==============================================================================
 
--- 计算 side_count：波次越高方向越多
-local function calc_side_count(current_wave)
-    -- wave 0: 1 / wave 1: 1-2 / wave 2: 2 / wave 3: 2-3 / wave 4+: 3 / wave 6+: 4
-    if current_wave <= 0 then return 1 end
-    if current_wave <= 1 then return math.random(1, 2) end
-    if current_wave <= 2 then return 2 end
-    if current_wave <= 3 then return math.random(2, 3) end
-    if current_wave <= 5 then return 3 end
-    return 4
-end
-
 -- 计算当前波次类型
 local function get_wave_type(md)
     local types = md.wave_types
@@ -138,35 +127,7 @@ local function spawn_wave(surface, player, md)
     local scaling = md.wave_scaling or 0
     local wave_bonus = scaling * (md.current_wave)  -- wave 0 → +0, wave 1 → +scaling, wave 2 → +2*scaling...
 
-    -- 按波次类型决定虫子池和数量（在渐进加成基础上调整）
-    -- revives: 复活次数，死亡时原地复活继续战斗（参考 wave_defense 复活机制）
-    --   1 次复活 = 等效血量 ×2；3 次复活 = 等效血量 ×4
-    --   （不能直接改 biter.health，Factorio 中 health 上限受原型 max_health 限制，会被截断）
-    local biter_pool, count, revives
-    if wave_type == 'swarm' then
-        -- 潮汐波：数量翻倍，只用基础弱虫
-        biter_pool = md.biter_types
-        count = base_count * 2 + wave_bonus
-        revives = 0
-    elseif wave_type == 'elite' then
-        -- 精英波：数量减半 + 渐进加成，复活 1 次（等效 2 倍血量），用精英虫
-        biter_pool = md.elite_biter_types
-        count = math.max(2, math.floor(base_count / 2) + math.floor(wave_bonus / 2))
-        revives = 1
-    elseif wave_type == 'boss' then
-        -- Boss 波：1 只强力 Boss + 渐进加成（后期 Boss 波追加小怪护卫）
-        biter_pool = {md.boss_biter_type}
-        count = 1 + math.floor(wave_bonus / 3)  -- 后期 Boss 带小虫护卫
-        revives = 3
-    else
-        -- 普通波
-        biter_pool = md.biter_types
-        count = base_count + wave_bonus
-        revives = 0
-    end
-
-    local side_count = calc_side_count(md.current_wave)
-    Instance.spawn_survival_units(surface, target, md, side_count, biter_pool, count, revives)
+    Instance.spawn_planned_survival_wave(surface, target, md, wave_type, base_count, wave_bonus, 0)
 
     md.current_wave = md.current_wave + 1
 
