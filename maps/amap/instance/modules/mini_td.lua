@@ -544,11 +544,18 @@ function M.on_tick(player, data)
     elseif md.wave_state == 'spawning' then
         -- 分批生成（从 wave_units 表头取一批）
         if game.tick >= md.next_batch_tick then
-            local this_batch = math.min(md.batch_size, #md.wave_units)
+            local units = md.wave_units
+            local total = #units
+            local this_batch = math.min(md.batch_size, total)
             if this_batch > 0 and md.market and md.market.valid then
                 local slice = {}
-                for i = 1, this_batch do slice[i] = md.wave_units[i] end
-                for i = 1, this_batch do table.remove(md.wave_units, 1) end
+                local count = math.floor(this_batch)
+                for i = 1, count do slice[i] = units[i] end
+                -- Compact once, before spawning, with the same dense saved array.
+                if count > 0 then
+                    for i = count + 1, total do units[i - count] = units[i] end
+                    for i = total - count + 1, total do units[i] = nil end
+                end
                 local spawned = spawn_biter_batch(
                     player.surface, md.arena_half, md.market, slice, md.enemy_force
                 )
