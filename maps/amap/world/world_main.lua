@@ -42,6 +42,22 @@ require "modules.rocks_broken_paint_tiles"
 require "modules.rocks_heal_over_time"
 require "modules.rocks_yield_ore_veins"
 
+-- Chunk positions are integer tile coordinates. On those, the old
+-- |x+y| + |x-y| metric is exactly twice max(|x|, |y|).
+local tile_abs = math.abs
+local function chunk_row_distances(x0, y0)
+  if type(x0) ~= 'number' or type(y0) ~= 'number' or math.abs ~= tile_abs
+      or x0 % 1 ~= 0 or y0 % 1 ~= 0 or tile_abs(x0) > 2 ^ 50 or tile_abs(y0) > 2 ^ 50 then
+    -- Keep the original expression for synthetic / non-integer inputs.
+    return false
+  end
+  local distances = {}
+  for y = 0, 31 do
+    distances[y + 1] = 2 * tile_abs(y0 + y)
+  end
+  return distances
+end
+
 local function on_chunk_generated(event)
 
   local surface = event.surface
@@ -124,13 +140,19 @@ end
   -- maxs < 64 等价于 |x|、|y| 都小于 32。只有围绕原点的四个区块可能建基地。
   local touches_base = (left_top_x == -32 or left_top_x == 0)
                    and (left_top_y == -32 or left_top_y == 0)
+  -- Two scans stay separate: all wild rolls precede all terrain effects.
+  local row_distances
   if touches_base or ywjz_dense or not rocks_disabled then
+    row_distances = chunk_row_distances(left_top_x, left_top_y)
     local wild_roll
     for x = 0, 31 do
       local q = left_top_x + x
+      local column_distance = row_distances and 2 * tile_abs(q)
       for y = 0, 31 do
         local w = left_top_y + y
-        local maxs = math.abs(q + w) + math.abs(q - w)
+        local row_distance = row_distances and row_distances[y + 1]
+        local maxs = row_distance and (row_distance > column_distance and row_distance or column_distance)
+            or math.abs(q + w) + math.abs(q - w)
         if maxs < 64 then
           Helpers.build_base(surface, maxs, event, {x = q, y = w})
         elseif maxs >= 170 and (ywjz_dense or not rocks_disabled) then
@@ -174,11 +196,15 @@ end
       return
     end
 
+    if row_distances == nil then row_distances = chunk_row_distances(left_top_x, left_top_y) end
     for x = 0, 31 do
       local q = left_top_x + x
+      local column_distance = row_distances and 2 * tile_abs(q)
       for y = 0, 31 do
         local w = left_top_y + y
-        local maxs = math.abs(q + w) + math.abs(q - w)
+        local row_distance = row_distances and row_distances[y + 1]
+        local maxs = row_distance and (row_distance > column_distance and row_distance or column_distance)
+            or math.abs(q + w) + math.abs(q - w)
         if maxs >= 64 then
           if (map.world == 7 or map.world == 13) and math.abs(q) >= 130 then return end
           generator(surface, {x = q, y = w}, seed, get_tile, set_tiles, event, maxs, q, w, x, y, area)
