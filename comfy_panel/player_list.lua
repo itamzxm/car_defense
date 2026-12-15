@@ -252,6 +252,69 @@ local function get_formatted_playtime(x)
     end
 end
 
+local ranks = {
+    'item/burner-mining-drill',
+    'item/burner-inserter',
+    'item/stone-furnace',
+    'item/light-armor',
+    'item/steam-engine',
+    'item/inserter',
+    'item/transport-belt',
+    'item/underground-belt',
+    'item/splitter',
+    'item/assembling-machine-1',
+    'item/long-handed-inserter',
+    'item/electronic-circuit',
+    'item/electric-mining-drill',
+    'item/dummy-steel-axe',
+    'item/heavy-armor',
+    'item/steel-furnace',
+    'item/gun-turret',
+    'item/fast-transport-belt',
+    'item/fast-underground-belt',
+    'item/fast-splitter',
+    'item/assembling-machine-2',
+    'item/fast-inserter',
+    'item/radar',
+    'item/filter-inserter',
+    'item/defender-capsule',
+    'item/pumpjack',
+    'item/chemical-plant',
+    'item/solar-panel',
+    'item/advanced-circuit',
+    'item/modular-armor',
+    'item/accumulator',
+    'item/construction-robot',
+    'item/distractor-capsule',
+    'item/stack-inserter',
+    'item/electric-furnace',
+    'item/express-transport-belt',
+    'item/express-underground-belt',
+    'item/express-splitter',
+    'item/assembling-machine-3',
+    'item/processing-unit',
+    'item/power-armor',
+    'item/logistic-robot',
+    'item/laser-turret',
+    'item/stack-filter-inserter',
+    'item/destroyer-capsule',
+    'item/power-armor-mk2',
+    'item/flamethrower-turret',
+    'item/beacon',
+    'item/steam-turbine',
+    'item/centrifuge',
+    'item/nuclear-reactor',
+    'item/cannon-shell',
+    'item/rocket',
+    'item/explosive-cannon-shell',
+    'item/explosive-rocket',
+    'item/uranium-cannon-shell',
+    'item/explosive-uranium-cannon-shell',
+    'item/atomic-bomb',
+    'achievement/so-long-and-thanks-for-all-the-fish',
+    'achievement/golem'
+}
+
 -- rank 图标：session 总秒数/3600→小时；每 240 分钟升 1 级，封顶 60 级（ranks 表）
 local function get_rank(player)
     local play_table = Session.get_session_table()
@@ -263,71 +326,6 @@ local function get_rank(player)
     end
 
     local m = t / 3600
-
-    local ranks = {
-        'item/burner-mining-drill',
-        'item/burner-inserter',
-        'item/stone-furnace',
-        'item/light-armor',
-        'item/steam-engine',
-        'item/inserter',
-        'item/transport-belt',
-        'item/underground-belt',
-        'item/splitter',
-        'item/assembling-machine-1',
-        'item/long-handed-inserter',
-        'item/electronic-circuit',
-        'item/electric-mining-drill',
-        'item/dummy-steel-axe',
-        'item/heavy-armor',
-        'item/steel-furnace',
-        'item/gun-turret',
-        'item/fast-transport-belt',
-        'item/fast-underground-belt',
-        'item/fast-splitter',
-        'item/assembling-machine-2',
-        'item/fast-inserter',
-        'item/radar',
-        'item/filter-inserter',
-        'item/defender-capsule',
-        'item/pumpjack',
-        'item/chemical-plant',
-        'item/solar-panel',
-        'item/advanced-circuit',
-        'item/modular-armor',
-        'item/accumulator',
-        'item/construction-robot',
-        'item/distractor-capsule',
-        'item/stack-inserter',
-        'item/electric-furnace',
-        'item/express-transport-belt',
-        'item/express-underground-belt',
-        'item/express-splitter',
-        'item/assembling-machine-3',
-        'item/processing-unit',
-        'item/power-armor',
-        'item/logistic-robot',
-        'item/laser-turret',
-        'item/stack-filter-inserter',
-        'item/destroyer-capsule',
-        'item/power-armor-mk2',
-        'item/flamethrower-turret',
-        'item/beacon',
-        'item/steam-turbine',
-        'item/centrifuge',
-        'item/nuclear-reactor',
-        'item/cannon-shell',
-        'item/rocket',
-        'item/explosive-cannon-shell',
-        'item/explosive-rocket',
-        'item/uranium-cannon-shell',
-        'item/explosive-uranium-cannon-shell',
-        'item/atomic-bomb',
-        'achievement/so-long-and-thanks-for-all-the-fish',
-        'achievement/golem'
-    }
-
-    --60? ranks
 
     local time_needed = 240 -- in minutes between rank upgrades
     m = m / time_needed
@@ -419,6 +417,54 @@ local function get_sorted_list(sort_by)
     return player_list
 end
 
+-- The two layouts disagree on widths and the arrow side, but rendering
+-- and clicking must always use the same column order and sort key.
+local column_titles = {
+    rpg = 'RPG level',
+    total_time_played = 'Total Time',
+    time_played = 'Current Time',
+    pokes = 'Poke'
+}
+
+local function arrow_for(index, symbol, suffix)
+    if suffix then
+        return function(headers) headers[index] = headers[index] .. symbol end
+    end
+    return function(headers) headers[index] = symbol .. headers[index] end
+end
+
+local function make_roster_layout(columns, widths, spacer_widths, suffix)
+    local header_modifier, sort_actions = {}, {}
+    for i, key in ipairs(columns) do
+        local index = i + 1 -- Column 1 is the online count, not a sort key.
+        local asc, desc = key .. '_asc', key .. '_desc'
+        header_modifier[asc] = arrow_for(index, symbol_asc, suffix)
+        header_modifier[desc] = arrow_for(index, symbol_desc, suffix)
+        sort_actions['player_list_panel_header_' .. index] = {asc = asc, desc = desc}
+    end
+    return {
+        columns = columns,
+        count = #columns + 1,
+        widths = widths,
+        spacer_widths = spacer_widths,
+        header_modifier = header_modifier,
+        sort_actions = sort_actions
+    }
+end
+
+local roster_rpg = make_roster_layout(
+    {'name', 'rpg', 'total_time_played', 'time_played', 'pokes'},
+    {first_space = 40, name_label = 155, rpg_level_label = 138, total_label = 145, current_label = 165, last_space = 50},
+    {first_space = 35, name_label = 150, rpg_level_label = 135, total_label = 150, current_label = 168, last_space = 50},
+    true
+)
+local roster_plain = make_roster_layout(
+    {'name', 'total_time_played', 'time_played', 'pokes'},
+    {first_space = 40, name_label = 218, total_label = 220, current_label = 222, last_space = 50},
+    {first_space = 40, name_label = 210, total_label = 220, current_label = 226, last_space = 50},
+    false
+)
+
 -- tab 绘制：rpg_enabled 决定 6/5 列两套表头与列宽；排序缺省 total_time_played_desc
 local function player_list_show(data)
     local player = data.player
@@ -430,143 +476,23 @@ local function player_list_show(data)
     local play_table = Session.get_trusted_table()
     local jailed = Jailed.get_jailed_table()
 
-    -- Header management
-    local t
-    local column_widths
-    local header_column_widths
-    local headers
-    local header_modifier
-
-    if this.rpg_enabled then
-        t = frame.add {type = 'table', name = 'player_list_panel_header_table', column_count = 6}
-        column_widths = {
-            ['first_space'] = tonumber(40),
-            ['name_label'] = tonumber(155),
-            ['rpg_level_label'] = tonumber(138),
-            ['total_label'] = tonumber(145),
-            ['current_label'] = tonumber(165),
-            ['last_space'] = tonumber(50)
-        }
-
-        header_column_widths = {
-            ['first_space'] = tonumber(35),
-            ['name_label'] = tonumber(150),
-            ['rpg_level_label'] = tonumber(135),
-            ['total_label'] = tonumber(150),
-            ['current_label'] = tonumber(168),
-            ['last_space'] = tonumber(50)
-        }
-
-        for _, w in pairs(header_column_widths) do
-            local label = t.add {type = 'label', caption = ''}
-            label.style.minimal_width = w
-            label.style.maximal_width = w
-        end
-
-        headers = {
-            [1] = '[color=0.1,0.7,0.1]' .. -- green
-                tostring(#game.connected_players) .. '[/color]',
-            [2] = 'Online' ..
-                ' / ' ..
-                    '[color=0.7,0.1,0.1]' .. -- red
-                        tostring(#game.players - #game.connected_players) .. '[/color]' .. ' Offline',
-            [3] = 'RPG level',
-            [4] = 'Total Time',
-            [5] = 'Current Time',
-            [6] = 'Poke'
-        }
-        header_modifier = {
-            ['name_asc'] = function(h)
-                h[2] = h[2] .. symbol_asc
-            end,
-            ['name_desc'] = function(h)
-                h[2] = h[2] .. symbol_desc
-            end,
-            ['rpg_asc'] = function(h)
-                h[3] = h[3] .. symbol_asc
-            end,
-            ['rpg_desc'] = function(h)
-                h[3] = h[3] .. symbol_desc
-            end,
-            ['total_time_played_asc'] = function(h)
-                h[4] = h[4] .. symbol_asc
-            end,
-            ['total_time_played_desc'] = function(h)
-                h[4] = h[4] .. symbol_desc
-            end,
-            ['time_played_asc'] = function(h)
-                h[5] = h[5] .. symbol_asc
-            end,
-            ['time_played_desc'] = function(h)
-                h[5] = h[5] .. symbol_desc
-            end,
-            ['pokes_asc'] = function(h)
-                h[6] = h[6] .. symbol_asc
-            end,
-            ['pokes_desc'] = function(h)
-                h[6] = h[6] .. symbol_desc
-            end
-        }
-    else
-        t = frame.add {type = 'table', name = 'player_list_panel_header_table', column_count = 5}
-        column_widths = {
-            ['first_space'] = tonumber(40),
-            ['name_label'] = tonumber(218),
-            ['total_label'] = tonumber(220),
-            ['current_label'] = tonumber(222),
-            ['last_space'] = tonumber(50)
-        }
-        header_column_widths = {
-            ['first_space'] = tonumber(40),
-            ['name_label'] = tonumber(210),
-            ['total_label'] = tonumber(220),
-            ['current_label'] = tonumber(226),
-            ['last_space'] = tonumber(50)
-        }
-        for _, w in pairs(header_column_widths) do
-            local label = t.add {type = 'label', caption = ''}
-            label.style.minimal_width = w
-            label.style.maximal_width = w
-        end
-
-        headers = {
-            [1] = '[color=0.1,0.7,0.1]' .. -- green
-                tostring(#game.connected_players) .. '[/color]',
-            [2] = 'Online' ..
-                ' / ' ..
-                    '[color=0.7,0.1,0.1]' .. -- red
-                        tostring(#game.players - #game.connected_players) .. '[/color]' .. ' Offline',
-            [3] = 'Total Time',
-            [4] = 'Current Time',
-            [5] = 'Poke'
-        }
-        header_modifier = {
-            ['name_asc'] = function(h)
-                h[2] = symbol_asc .. h[2]
-            end,
-            ['name_desc'] = function(h)
-                h[2] = symbol_desc .. h[2]
-            end,
-            ['total_time_played_asc'] = function(h)
-                h[3] = symbol_asc .. h[3]
-            end,
-            ['total_time_played_desc'] = function(h)
-                h[3] = symbol_desc .. h[3]
-            end,
-            ['time_played_asc'] = function(h)
-                h[4] = symbol_asc .. h[4]
-            end,
-            ['time_played_desc'] = function(h)
-                h[4] = symbol_desc .. h[4]
-            end,
-            ['pokes_asc'] = function(h)
-                h[5] = symbol_asc .. h[5]
-            end,
-            ['pokes_desc'] = function(h)
-                h[5] = symbol_desc .. h[5]
-            end
-        }
+    local layout = this.rpg_enabled and roster_rpg or roster_plain
+    local t = frame.add {type = 'table', name = 'player_list_panel_header_table', column_count = layout.count}
+    local column_widths = layout.widths
+    for _, w in pairs(layout.spacer_widths) do
+        local label = t.add {type = 'label', caption = ''}
+        label.style.minimal_width = w
+        label.style.maximal_width = w
     end
+
+    local headers = {
+        '[color=0.1,0.7,0.1]' .. tostring(#game.connected_players) .. '[/color]',
+        'Online / [color=0.7,0.1,0.1]' .. tostring(#game.players - #game.connected_players) .. '[/color] Offline'
+    }
+    for i = 2, #layout.columns do
+        headers[i + 1] = column_titles[layout.columns[i]]
+    end
+    local header_modifier = layout.header_modifier
 
     if sort_by then
         this.player_list.sorting_method[player.index] = sort_by
@@ -758,56 +684,16 @@ local function on_gui_click(event)
     end
 
     -- 表头点击→排序键：当前降序（caption 含 ▼）则切升序，否则切降序（键名见 comparators）
-    local function toggle_sort(asc_sort, desc_sort)
-        if string.find(element.caption, symbol_desc) then
-            return asc_sort
-        end
-        return desc_sort
-    end
-
-    local actions
-    if this.rpg_enabled then
-        actions = {
-            ['player_list_panel_header_2'] = function()
-                player_list_show({player = player, frame = frame, sort_by = toggle_sort('name_asc', 'name_desc')})
-            end,
-            ['player_list_panel_header_3'] = function()
-                player_list_show({player = player, frame = frame, sort_by = toggle_sort('rpg_asc', 'rpg_desc')})
-            end,
-            ['player_list_panel_header_4'] = function()
-                player_list_show({player = player, frame = frame, sort_by = toggle_sort('total_time_played_asc', 'total_time_played_desc')})
-            end,
-            ['player_list_panel_header_5'] = function()
-                player_list_show({player = player, frame = frame, sort_by = toggle_sort('time_played_asc', 'time_played_desc')})
-            end,
-            ['player_list_panel_header_6'] = function()
-                player_list_show({player = player, frame = frame, sort_by = toggle_sort('pokes_asc', 'pokes_desc')})
-            end
-        }
-    else
-        actions = {
-            ['player_list_panel_header_2'] = function()
-                player_list_show({player = player, frame = frame, sort_by = toggle_sort('name_asc', 'name_desc')})
-            end,
-            ['player_list_panel_header_3'] = function()
-                player_list_show({player = player, frame = frame, sort_by = toggle_sort('total_time_played_asc', 'total_time_played_desc')})
-            end,
-            ['player_list_panel_header_4'] = function()
-                player_list_show({player = player, frame = frame, sort_by = toggle_sort('time_played_asc', 'time_played_desc')})
-            end,
-            ['player_list_panel_header_5'] = function()
-                player_list_show({player = player, frame = frame, sort_by = toggle_sort('pokes_asc', 'pokes_desc')})
-            end
-        }
-    end
-
-    if actions[name] then
+    local layout = this.rpg_enabled and roster_rpg or roster_plain
+    local sort = layout.sort_actions[name]
+    if sort then
         local is_spamming = SpamProtection.is_spamming(player, nil, 'PlayerList Gui Click')
         if is_spamming then
             return
         end
 
-        actions[name]()
+        local sort_by = string.find(element.caption, symbol_desc) and sort.asc or sort.desc
+        player_list_show({player = player, frame = frame, sort_by = sort_by})
         return
     end
 
