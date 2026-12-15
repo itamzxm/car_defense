@@ -20,7 +20,7 @@ local Ui = require 'utils.gui_theme'
 -- 多人确定性契约：本文件零事件订阅、零 Token.register、零 Task、零随机、零端身份分支；
 --   列表定序＝本局击杀降序＋同名升序；聚合遍历只做与序无关的求和/计数。
 -- 性能四格：①扳机＝game_over（每局一次）／reset_map 末尾（每局一次）／玩家加入（人手速）／
---   tank.lua 既有 60-tick 倒计时处理器里一次到期判定；②单次量级＝O(在线人数)，纯表读写，
+--   tank.lua 既有 60-tick 倒计时处理器里一次到期判定；②排名＝历史账本一次遍历、按在场人数二分阈值，纯表读写，
 --   零 find_entities、零全图扫描；③每秒总代价＝一次 if＋一次 game.tick 比较；
 --   ④无替代机制，纯展示层，未挂任何新轮询、未动经济/战斗/商店数值。
 -- ---------------------------------------------------------------------------
@@ -75,24 +75,56 @@ local function read_world_wave(map, name, world)
     return per_world[world] or 0
 end
 
--- 该世界全服名次：按各玩家已记录的该世界最高波降序；自己没记录过按 0 波登场（同分并列取最前）
--- 返回 rank, total（total＝该世界有波数记录的人数，自己算人）
-local function world_rank(map, world, own_wave)
-    local rank = 0
-    local total = 0
+-- Rank the round's participants against one pass over the world's ledger.
+-- Count each historical wave once, then accumulate the strict "greater than"
+-- results backwards over the sorted participant thresholds (ties share a rank).
+local function rank_players(map, world, players)
+    local size = #players
+    if size == 0 then return end
+    local ordered = players
+    if size > 1 then
+        ordered = {}
+        for i, player in ipairs(players) do ordered[i] = player end
+        table.sort(ordered, function(a, b)
+            -- Old malformed NaN values had no strictly greater opponent.
+            -- Place them at the end without altering anyone else's threshold.
+            if b.world_wave ~= b.world_wave then return a.world_wave == a.world_wave end
+            return a.world_wave < b.world_wave
+        end)
+    end
+
+    local lowest = ordered[1].world_wave
+    local total, above_one = 0, 0
+    local cutoffs = {}
     for _, per_world in pairs(map.game_coin_waves) do
-        local w = per_world[world] or 0
-        if w > 0 then
+        local wave = per_world[world] or 0
+        if wave > 0 then
             total = total + 1
-            if w > own_wave then
-                rank = rank + 1
+            if wave > lowest then
+                if size == 1 then
+                    above_one = above_one + 1
+                else
+                    local low, high = 1, size
+                    while low < high do
+                        local middle = math.floor((low + high + 1) / 2)
+                        if wave > ordered[middle].world_wave then
+                            low = middle
+                        else
+                            high = middle - 1
+                        end
+                    end
+                    cutoffs[low] = (cutoffs[low] or 0) + 1
+                end
             end
         end
     end
-    if own_wave <= 0 then
-        total = total + 1
+    local above = above_one
+    for i = size, 1, -1 do
+        local player = ordered[i]
+        above = above + (cutoffs[i] or 0)
+        player.rank = above + 1
+        player.rank_total = total + (player.world_wave <= 0 and 1 or 0)
     end
-    return rank + 1, total
 end
 
 -- 该世界加成档位与「离下一档」。系数/解锁状态取 world_bonus 的现值（含本局记录）。
@@ -124,6 +156,19 @@ end
 
 -- ══ 快照 ═══════════════════════════════════════════════════════════════════
 
+local function capture_base(map, player, world, joining)
+    local totals = read_totals(player)
+    return {
+        kill = totals.kill,
+        build = totals.build,
+        mine = totals.mine,
+        death = totals.death,
+        balance = read_balance(map, player.name),
+        world_wave = read_world_wave(map, player.name, world),
+        late = joining and (WD.get('wave_number') or 0) > 0 or false
+    }
+end
+
 -- 开局基线（reset_map 末尾调用＝新局起点；换图前旧局的增量已由 snapshot_last 抓走）。
 -- player_list 缺省＝game.connected_players；唯一显式传入者是 QA 探针
 -- （2.1.25 无 game.create_player，无头环境造不出真玩家，只能用同名占位表复算同一段差值算法）。
@@ -132,16 +177,7 @@ function Public.snapshot_base(player_list)
     local world = map.world
     local base = {world = world, tick = game.tick, players = {}}
     for _, player in ipairs(player_list or game.connected_players) do
-        local totals = read_totals(player)
-        base.players[player.name] = {
-            kill = totals.kill,
-            build = totals.build,
-            mine = totals.mine,
-            death = totals.death,
-            balance = read_balance(map, player.name),
-            world_wave = read_world_wave(map, player.name, world),
-            late = false
-        }
+        base.players[player.name] = capture_base(map, player, world, false)
     end
     map.settle_base = base
 end
@@ -159,16 +195,7 @@ function Public.add_base_player(player)
     if base.players[player.name] then
         return
     end
-    local totals = read_totals(player)
-    base.players[player.name] = {
-        kill = totals.kill,
-        build = totals.build,
-        mine = totals.mine,
-        death = totals.death,
-        balance = read_balance(map, player.name),
-        world_wave = read_world_wave(map, player.name, base.world),
-        late = (WD.get('wave_number') or 0) > 0
-    }
+    base.players[player.name] = capture_base(map, player, base.world, true)
 end
 
 -- 局末快照（game_over 调用）。
@@ -191,7 +218,6 @@ function Public.snapshot_last(record_before, player_list)
         if b then
             local totals = read_totals(player)
             local own_wave = read_world_wave(map, player.name, world)
-            local rank, rank_total = world_rank(map, world, own_wave)
             players[#players + 1] = {
                 name = player.name,
                 late = b.late,
@@ -204,12 +230,13 @@ function Public.snapshot_last(record_before, player_list)
                 cum_kill = totals.kill,
                 cum_build = totals.build,
                 world_wave = own_wave,
-                rank = rank,
-                rank_total = rank_total,
+                rank = false,
+                rank_total = false,
                 spent = ND.total_spent_of(map.game_coin_spent[player.name])
             }
         end
     end
+    rank_players(map, world, players)
     -- 定序：本局击杀降序，同击杀按名字升序（并列时也定序，绝不留 pairs 序）
     table.sort(players, function(x, y)
         if x.kill ~= y.kill then
