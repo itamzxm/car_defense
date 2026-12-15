@@ -479,24 +479,60 @@ local tech_tier_list = {
 }
 
 local item_names = {}
+local highest_item_value = 0
 for k, v in pairs(item_worths) do
     table_insert(item_names, k)
+    if v > highest_item_value then highest_item_value = v end
 end
 local size_of_item_names = #item_names
 
+local usual_raffle_random, usual_raffle_pairs = math.random, pairs
+
+local SHUFFLE_PACK = 2048 -- All dense raffle indexes fit in the lower eleven bits.
+
 local function get_raffle_keys(raffle_keys)
-    for i = 1, size_of_item_names, 1 do
+    for i = 1, size_of_item_names do
         raffle_keys[i] = i
     end
     table_shuffle_table(raffle_keys)
     return raffle_keys
 end
 
-local function roll_item_stack(remaining_budget, blacklist, workspace)
-    if remaining_budget <= 0 then
-        return
+local function replay_raffle_keys(raffle_keys)
+    -- Low bits keep each draw; high bits temporarily hold the shuffled item.
+    raffle_keys[1] = 0
+    for i = size_of_item_names, 2, -1 do
+        local from = raffle_keys[i]
+        local j = from % SHUFFLE_PACK
+        local to = raffle_keys[j]
+        local a, b = math_floor(from / SHUFFLE_PACK), math_floor(to / SHUFFLE_PACK)
+        if a == 0 then a = i end
+        if b == 0 then b = j end
+        raffle_keys[i] = b * SHUFFLE_PACK + j
+        raffle_keys[j] = a * SHUFFLE_PACK + to % SHUFFLE_PACK
     end
-    local raffle_keys = get_raffle_keys(workspace or {})
+    for i = 1, size_of_item_names do
+        local item = math_floor(raffle_keys[i] / SHUFFLE_PACK)
+        raffle_keys[i] = item == 0 and i or item
+    end
+    return raffle_keys
+end
+
+local function first_raffle_index(decisions)
+    -- Consume exactly the Fisher-Yates draws, from N down to 2. Follow
+    -- position 1 backwards: before the inverse step i it is strictly
+    -- below i, so only a draw pointing at it can move its origin to i.
+    for i = size_of_item_names, 2, -1 do
+        decisions[i] = math.random(i)
+    end
+    local index = 1
+    for i = 2, size_of_item_names do
+        if decisions[i] == index then index = i end
+    end
+    return index
+end
+
+local function item_from_order(raffle_keys, remaining_budget, blacklist)
     local item_name = false
     local item_worth = 0
     for _, index in pairs(raffle_keys) do
@@ -506,7 +542,10 @@ local function roll_item_stack(remaining_budget, blacklist, workspace)
             break
         end
     end
+    return item_name, item_worth
+end
 
+local function roll_item_count(item_name, item_worth, remaining_budget)
     local prototype = item_name and prototypes.item[item_name]
     if not prototype then return nil end
 
@@ -528,11 +567,32 @@ local function roll_item_stack(remaining_budget, blacklist, workspace)
     return {name = item_name, count = item_count}
 end
 
+local function roll_item_stack(remaining_budget, blacklist, workspace)
+    if remaining_budget <= 0 then return end
+    local item, worth = item_from_order(get_raffle_keys(workspace or {}), remaining_budget, blacklist)
+    return roll_item_count(item, worth, remaining_budget)
+end
+
+local function roll_large_chest_stack(remaining_budget, blacklist, workspace)
+    if remaining_budget >= highest_item_value
+        and math.random == usual_raffle_random and pairs == usual_raffle_pairs
+        and table.shuffle_table == table_shuffle_table then
+        -- At this budget, only an exclusion can reject slot 1.
+        local name = item_names[first_raffle_index(workspace)]
+        if not blacklist[name] then
+            return roll_item_count(name, item_worths[name], remaining_budget)
+        end
+        local item, worth = item_from_order(replay_raffle_keys(workspace), remaining_budget, blacklist)
+        return roll_item_count(item, worth, remaining_budget)
+    end
+    return roll_item_stack(remaining_budget, blacklist, workspace)
+end
+
 function Public.roll_item_stack(remaining_budget, blacklist)
     return roll_item_stack(remaining_budget, blacklist)
 end
 
-local function roll_item_stacks(remaining_budget, max_slots, blacklist, workspace)
+local function roll_item_stacks(remaining_budget, max_slots, blacklist, workspace, roll_stack)
     local item_stack_set = {}
     local item_stack_set_worth = 0
 
@@ -540,7 +600,7 @@ local function roll_item_stacks(remaining_budget, max_slots, blacklist, workspac
         if remaining_budget <= 0 then
             break
         end
-        local item_stack = roll_item_stack(remaining_budget, blacklist, workspace)
+        local item_stack = roll_stack(remaining_budget, blacklist, workspace)
         if item_stack then
             item_stack_set[i] = item_stack
             local worth = item_stack.count * item_worths[item_stack.name]
@@ -555,7 +615,7 @@ local function roll_item_stacks(remaining_budget, max_slots, blacklist, workspac
 end
 
 -- roll：抽样至多 5 轮取总价值最高的一组；按旧随机件数与预算上限取数量
-function Public.roll(budget, max_slots, blacklist)
+function Public.roll(budget, max_slots, blacklist, known_chest)
     if not budget then
         return
     end
@@ -578,10 +638,17 @@ function Public.roll(budget, max_slots, blacklist)
     local final_stack_set
     local final_stack_set_worth = 0
 
-    -- 只复用本轮的抽签工作表：每栈仍重置原顺序、独立完整洗牌。
+    -- 每轮只用一张临时工作表，每栈消耗独立且完整的洗牌抽签。
     local workspace = {}
+    -- Only the scenario's plain, sparse chest exclusion list opts in.
+    -- Factorio visits dense numeric keys up to 1024 in ascending order.
+    local roll_stack = roll_item_stack
+    if known_chest == true and type(budget) == 'number' and budget >= highest_item_value and budget < math.huge
+        and type(b) == 'table' and getmetatable(b) == nil and size_of_item_names > 0 and size_of_item_names <= 1024 then
+        roll_stack = roll_large_chest_stack
+    end
     for attempt = 1, 5, 1 do
-        local item_stack_set, item_stack_set_worth = roll_item_stacks(budget, max_slots, b, workspace)
+        local item_stack_set, item_stack_set_worth = roll_item_stacks(budget, max_slots, b, workspace, roll_stack)
         if item_stack_set_worth > final_stack_set_worth or item_stack_set_worth == budget then
             final_stack_set = item_stack_set
             final_stack_set_worth = item_stack_set_worth

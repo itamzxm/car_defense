@@ -41,7 +41,7 @@ end
 local function open_container(surface, position, chest, result)
     local c = prototypes.entity[chest]
     local slots = c.get_inventory_size(defines.inventory.chest)
-    local item_stacks = LootRaffle.roll(result, slots, blacklist)
+    local item_stacks = LootRaffle.roll(result, slots, blacklist, true)
     local container = surface.create_entity({name = chest, position = position, force = 'neutral'})
     return container, item_stacks
 end
