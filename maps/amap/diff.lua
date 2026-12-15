@@ -53,16 +53,23 @@ local calc_players = Func.calc_players
 -- 幂等：60-tick 轮询（set_diff 末尾）、玩家入场补记、重开倒计时置位（tank.lua）三处
 -- 扳机共用本函数，最高波数没变就不发币。函数体内只做表读写，无任何引擎写操作；
 -- 到账广播只在倒计时那一处发。
-local function settle_game_coin()
+local function settle_game_coin(periodic)
   local w = WD.get('wave_number')
   local wid = map.world
   if not w or not wid then
     return 0
   end
+  local players = game.connected_players
+  local count = #players
+  local stamp = map.coin_settlement_stamp
+  if periodic and stamp and stamp.world == wid and stamp.wave == w and stamp.count == count
+      and stamp.waves == map.game_coin_waves and stamp.balance == map.game_coin then
+    return 0
+  end
   map.game_coin = map.game_coin or {}
   map.game_coin_waves = map.game_coin_waves or {}
   local earned = 0
-  for _, p in pairs(game.connected_players) do
+  for _, p in pairs(players) do
     if p and p.valid then
       map.game_coin_waves[p.name] = map.game_coin_waves[p.name] or {}
       local rec = map.game_coin_waves[p.name][wid] or 0
@@ -76,9 +83,18 @@ local function settle_game_coin()
       end
     end
   end
+  -- Publish only after the entire ordered pass succeeds. Persist with the ledger.
+  if not stamp or stamp.waves ~= map.game_coin_waves or stamp.balance ~= map.game_coin then
+    stamp = {waves = map.game_coin_waves, balance = map.game_coin}
+    map.coin_settlement_stamp = stamp
+  end
+  stamp.world, stamp.wave, stamp.count = wid, w, count
   return earned
 end
-Public.settle_game_coin = settle_game_coin
+
+function Public.settle_game_coin()
+  return settle_game_coin()
+end
 
 -- 难度主循环（每 60 tick）：进化度削火焰炮上限 → 世界框架 max_flame 覆盖 → ≥1000 波处决生产线 →
 -- 折算 threat_gain_multiplier / wave_interval（多条世界专属曲线在末尾整体覆盖通用公式）→ 敌方弹药伤害系数 → 游戏币记波。
@@ -220,7 +236,7 @@ wave_defense_table.average_unit_group_size=128
 
   -- 游戏币 60-tick 轮询记波：Event.on_nth_tick(60, set_diff) 即轮询扳机（幂等，
   -- 见 settle_game_coin 注释；只做表读写，无引擎写操作）
-  settle_game_coin()
+  settle_game_coin(true)
 end
 
 -- 头顶自定义头像名单（代码侧常量，与 png/ 目录内实际在位的贴图一一对应）。
@@ -301,6 +317,7 @@ function Public.reset_table()
    
   map.map_record={}
   map.game_coin={}        -- [玩家名] = 游戏币余额
+  map.coin_settlement_stamp = nil
   map.game_coin_waves={}  -- [玩家名] = { [世界号] = 该玩家该世界最高波数 }
   map.game_coin_nodes={}  -- [玩家名][商品id] = 每件累计购买次数
   map.game_coin_spent={}  -- [玩家名][商品id] = 每件累计实付（枚）
@@ -825,6 +842,8 @@ end
 
 
 local function on_player_joined_game(event)
+  -- An equal-sized roster can still have a new player, including after a join error.
+  map.coin_settlement_stamp = nil
   local player = game.players[event.player_index]
   if map.record[player.name] then
     map.color[#map.color+1]=player
