@@ -443,7 +443,7 @@ function M.on_surface_init(surface, player, data, difficulty)
     for i = 1, 3 do
         local pos = {x = math.random(-40, 40), y = math.random(-40, 40)}
         -- 原来的一口油井也会消耗这次地块规模抽签，后续地形依赖其随机流。
-        math.random(8, 15)
+        local _ = math.random(8, 15)
         generate_oil_patch(surface, pos)
     end
 
