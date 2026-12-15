@@ -3,6 +3,7 @@ local Loot = require "maps.amap.loot"
 local BiterRolls = require 'modules.wave_defense.biter_rolls'
 local Pets = require 'maps.amap.biter_pets'
 local WPT = require 'maps.amap.table'
+local Functions = require 'maps.amap.functions'
 local Alert = require 'utils.alert'
 local WD = require 'modules.wave_defense.table'
 local Task = require 'utils.task'
@@ -160,34 +161,22 @@ if event.entity.surface ~= game.surfaces['nauvis'] then
     end
 
     if name == 'flamethrower-turret' then
-      this.flame = this.flame - 1
-      if this.flame <= 0 then
-        this.flame = 0
-      end
+      Functions.release_defense_capacity(this, 'flame')
       return
     end
 
     if name == 'land-mine' then
-      this.now_mine = this.now_mine - 1
-      if this.now_mine <= 0 then
-        this.now_mine = 0
-      end
+      Functions.release_defense_capacity(this, 'now_mine')
         return
     end
 
     if name == 'tesla-turret' then
-      this.tesla = this.tesla - 1
-      if this.tesla <= 0 then
-        this.tesla = 0
-      end
+      Functions.release_defense_capacity(this, 'tesla')
       return
     end
 
     if name == 'railgun-turret' then
-      this.railgun = this.railgun - 1
-      if this.railgun <= 0 then
-        this.railgun = 0
-      end
+      Functions.release_defense_capacity(this, 'railgun')
       return
     end
 

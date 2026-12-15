@@ -394,6 +394,15 @@ function Public.on_pre_player_left_game(event)
     player_data.last_leave_tick = game.tick
 end
 
+-- Mining and death retain independent eligibility, but release the same
+-- physical defense counters after they have selected a qualifying entry.
+function Public.release_defense_capacity(this, field)
+    this[field] = this[field] - 1
+    if this[field] <= 0 then
+        this[field] = 0
+    end
+end
+
 local function on_player_mined_entity(event)
     if not event.entity then
         return
@@ -424,45 +433,30 @@ local function on_player_mined_entity(event)
         end
 
         if name == 'flamethrower-turret' then
-            this.flame = this.flame - 1
-            if this.flame <= 0 then
-                this.flame = 0
-            end
+            Public.release_defense_capacity(this, 'flame')
             return
         end
 
         if name == 'land-mine' then
-            this.now_mine = this.now_mine - 1
-            if this.now_mine <= 0 then
-                this.now_mine = 0
-            end
+            Public.release_defense_capacity(this, 'now_mine')
             return
         end
         
         -- 世界7和8的激光塔摧毁处理
         if name == 'laser-turret' and (this.world_number == 7 or this.world_number == 8) then
-            this.laser = this.laser - 1
-            if this.laser <= 0 then
-                this.laser = 0
-            end
+            Public.release_defense_capacity(this, 'laser')
             return
         end
         
         -- 世界7和8的特斯拉电塔摧毁处理
         if name == 'tesla-turret' and (this.world_number == 7 or this.world_number == 8) then
-            this.tesla = this.tesla - 1
-            if this.tesla <= 0 then
-                this.tesla = 0
-            end
+            Public.release_defense_capacity(this, 'tesla')
             return
         end
         
         -- 世界7和8的轨道炮塔摧毁处理
         if name == 'railgun-turret' and (this.world_number == 7 or this.world_number == 8) then
-            this.railgun = this.railgun - 1
-            if this.railgun <= 0 then
-                this.railgun = 0
-            end
+            Public.release_defense_capacity(this, 'railgun')
             return
         end
     end
@@ -606,6 +600,15 @@ local function build_capacity_turret(player, turret, capacity)
     end
 end
 
+local function build_counted_defense(this, entity, field, cap, warning)
+    if this[field] >= this[cap] then
+        game.print({warning, this[field], this[cap]})
+        entity.destroy()
+    else
+        this[field] = this[field] + 1
+    end
+end
+
 local on_player_or_robot_built_entity = function(event)
 
     local entity = event.entity
@@ -661,12 +664,7 @@ local on_player_or_robot_built_entity = function(event)
     -- 世界7和8的特斯拉电塔限制
     if name == 'tesla-turret' and (this.world_number == 7 or this.world_number == 8) then
         if this.have_been_put_tank[index] or this.silo then
-            if this.tesla >= this.max_tesla then
-                game.print({'amap.too_many_tesla', this.tesla, this.max_tesla})
-                entity.destroy()
-            else
-                this.tesla = this.tesla + 1
-            end
+            build_counted_defense(this, entity, 'tesla', 'max_tesla', 'amap.too_many_tesla')
         else
             entity.destroy()
             player.print({'amap.no_car'})
@@ -676,12 +674,7 @@ local on_player_or_robot_built_entity = function(event)
     -- 世界7和8的轨道炮塔限制
     if name == 'railgun-turret' and (this.world_number == 7 or this.world_number == 8) then
         if this.have_been_put_tank[index] or this.silo then
-            if this.railgun >= this.max_railgun then
-                game.print({'amap.too_many_railgun', this.railgun, this.max_railgun})
-                entity.destroy()
-            else
-                this.railgun = this.railgun + 1
-            end
+            build_counted_defense(this, entity, 'railgun', 'max_railgun', 'amap.too_many_railgun')
         else
             entity.destroy()
             player.print({'amap.no_car'})
