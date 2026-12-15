@@ -245,16 +245,11 @@ local function get_nearby_chests(player, a, furnace, wagon, ordinary_position)
         chests[size_of_chests] = entity
     end
 
-    local no_inserters
     if min_x then
         local pad = 2.5
-        no_inserters = surface.count_entities_filtered{
-            type = STASH_INSERTER_TYPES,
-            area = {{min_x - pad, min_y - pad}, {max_x + pad, max_y + pad}},
-            limit = 1
-        } == 0
+        return chests, {{min_x - pad, min_y - pad}, {max_x + pad, max_y + pad}}, surface
     end
-    return chests, no_inserters
+    return chests
 end
 
 local function does_inventory_contain_item_type(inventory, item_subgroup)
@@ -439,7 +434,7 @@ local function auto_stash(player, event)
         return
     end
 
-    local chests, no_inserters
+    local chests, inserter_area, inserter_surface
     local r = this.small_radius
     if ctrl then
         if button == defines.mouse_button_type.right and this.insert_into_furnace then
@@ -454,13 +449,43 @@ local function auto_stash(player, event)
     else
         local pos = player.physical_position
         local area = {{pos.x - r, pos.y - r}, {pos.x + r, pos.y + r}}
-        chests, no_inserters = get_nearby_chests(player, area, false, false, pos)
+        chests, inserter_area, inserter_surface = get_nearby_chests(player, area, false, false, pos)
     end
 
     if not chests or not chests[1] then
         player.print('No valid nearby containers found.', print_color)
         return
     end
+
+    local furnaceList = {
+        ['coal'] = 0,
+        ['iron-ore'] = 0,
+        ['copper-ore'] = 0,
+        ['stone'] = 0,
+        ['uranium-ore'] = 0
+    }
+
+    local inventory_size = #inventory
+    if not ctrl and not shift and inventory_size >= 1024
+        and (button == defines.mouse_button_type.left or button == defines.mouse_button_type.right) then
+        local has_stash_item = false
+        for _, item in pairs(inventory.get_contents()) do
+            if furnaceList[item.name] then
+                has_stash_item = true
+                break
+            end
+        end
+        if not has_stash_item then
+            this.floating_text_y_offsets = {}
+            return
+        end
+    end
+
+    local no_inserters = inserter_area and inserter_surface.count_entities_filtered{
+        type = STASH_INSERTER_TYPES,
+        area = inserter_area,
+        limit = 1
+    } == 0
 
     local filtered_chests = {}
     for _, e in pairs(chests) do
@@ -471,15 +496,7 @@ local function auto_stash(player, event)
 
     this.floating_text_y_offsets = {}
 
-    local furnaceList = {
-        ['coal'] = 0,
-        ['iron-ore'] = 0,
-        ['copper-ore'] = 0,
-        ['stone'] = 0,
-        ['uranium-ore'] = 0
-    }
-
-    for i = #inventory, 1, -1 do
+    for i = inventory_size, 1, -1 do
         if not inventory[i].valid_for_read then
             goto continue
         end
