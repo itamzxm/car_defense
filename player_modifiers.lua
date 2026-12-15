@@ -63,6 +63,24 @@ local modifier_names = {
     [12] = 'character_running_speed_modifier'
 }
 
+local modifier_ids = {}
+for id, name in pairs(modifier_names) do modifier_ids[name] = id end
+
+local function single_slot(id, previous)
+    if previous == nil then return id end
+end
+
+-- Production records are ordinary sparse tables. Keep the original iterator
+-- for restored data with custom traversal, including virtual/repeated slots.
+local function named_slots(record, modifier)
+    if type(record) == 'table' and getmetatable(record) == nil then
+        local id = modifier_ids[modifier]
+        if id and record[id] == nil then id = nil end
+        return single_slot, id
+    end
+    return pairs(record)
+end
+
 -- 全量重算：各来源分类求和写入 player 属性；disabled 命中强制 0（rpg/tianfu 用它做临时封锁）
 function Public.update_player_modifiers(player)
     local player_modifiers = this.modifiers[player.index]
@@ -98,7 +116,7 @@ function Public.update_single_modifier(player, modifier, category, value)
     if not modifier then
         return
     end
-    for modifier_id, _ in pairs(player_modifiers) do
+    for modifier_id in named_slots(player_modifiers, modifier) do
         if modifier_names[modifier_id] == modifier and player_modifiers[modifier_id] then
             if category then
                 if not player_modifiers[modifier_id][category] then
@@ -114,71 +132,34 @@ end
 
 function Public.disable_single_modifier(player, modifier, value)
     local disabled_modifiers = this.disabled_modifier[player.index]
-    if not disabled_modifiers then
-        return
-    end
-    if not modifier then
-        return
-    end
-    for modifier_id, _ in pairs(modifier_names) do
-        if modifier_names[modifier_id] == modifier then
-            if value then
-                disabled_modifiers[modifier_id] = value
+    if not disabled_modifiers then return end
+    if not modifier then return end
+    local id = modifier_ids[modifier]
+    if id then disabled_modifiers[id] = value or nil end
+end
+
+local function read_named_modifier(record, modifier, category)
+    if not record then return end
+    if not modifier then return end
+    for id in named_slots(record, modifier) do
+        if modifier_names[id] == modifier then
+            if category then
+                if record[id] and record[id][category] then return record[id][category] end
             else
-                disabled_modifiers[modifier_id] = nil
+                if record[id] then return record[id] end
             end
+            return false
         end
     end
+    return false
 end
 
 function Public.get_single_modifier(player, modifier, category)
-    local player_modifiers = this.modifiers[player.index]
-    if not player_modifiers then
-        return
-    end
-    if not modifier then
-        return
-    end
-    for modifier_id, _ in pairs(player_modifiers) do
-        if modifier_names[modifier_id] == modifier then
-            if category then
-                if player_modifiers[modifier_id] and player_modifiers[modifier_id][category] then
-                    return player_modifiers[modifier_id][category]
-                end
-            else
-                if player_modifiers[modifier_id] then
-                    return player_modifiers[modifier_id]
-                end
-            end
-            return false
-        end
-    end
-    return false
+    return read_named_modifier(this.modifiers[player.index], modifier, category)
 end
 
 function Public.get_single_disabled_modifier(player, modifier, category)
-    local disabled_modifiers = this.disabled_modifier[player.index]
-    if not disabled_modifiers then
-        return
-    end
-    if not modifier then
-        return
-    end
-    for modifier_id, _ in pairs(disabled_modifiers) do
-        if modifier_names[modifier_id] == modifier then
-            if category then
-                if disabled_modifiers[modifier_id] and disabled_modifiers[modifier_id][category] then
-                    return disabled_modifiers[modifier_id][category]
-                end
-            else
-                if disabled_modifiers[modifier_id] then
-                    return disabled_modifiers[modifier_id]
-                end
-            end
-            return false
-        end
-    end
-    return false
+    return read_named_modifier(this.disabled_modifier[player.index], modifier, category)
 end
 
 function Public.reset_player_modifiers(player)
