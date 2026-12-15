@@ -210,14 +210,44 @@ function Public.get_surface_config(name)
     return surface_configs[name]
 end
 
--- The common frontier and the mechanical canyon use the same obstacle
--- vocabulary. Search radii, directions, and fallback policies live with them.
-local frontier_structures = {
+-- Building vocabulary shared by frontier and fortress searches. Each caller
+-- owns a separate filter; keep its previous order and gameplay exceptions.
+local industry_core = {
     'steam-turbine', 'assembling-machine-1', 'assembling-machine-2', 'assembling-machine-3',
-    'oil-refinery', 'chemical-plant', 'car', 'spidertron', 'tank', 'character', 'gun-turret',
-    'electric-mining-drill', 'laser-turret', 'steam-engine', 'big-mining-drill', 'foundry',
-    'recycler', 'electromagnetic-plant', 'heating-tower', 'rail-support',
+    'oil-refinery', 'chemical-plant', 'car', 'spidertron', 'tank',
 }
+local frontier_defences = {'gun-turret', 'electric-mining-drill', 'laser-turret'}
+local fortress_defence_order = {2, 3, 1}
+local expansion_builds = {'recycler', 'electromagnetic-plant', 'heating-tower'}
+local function add_names(filter, names)
+    for i = 1, #names do filter[#filter + 1] = names[i] end
+end
+
+function Public.player_structure_filter(profile)
+    local fortress = profile == 'fortress' or profile == 'fortress_with_character'
+    local silo = profile == 'silo'
+    local filter = silo and {'rocket-silo'} or {}
+    add_names(filter, industry_core)
+    if profile ~= 'fortress' then filter[#filter + 1] = 'character' end
+    if fortress then
+        for i = 1, #fortress_defence_order do
+            filter[#filter + 1] = frontier_defences[fortress_defence_order[i]]
+        end
+    else
+        add_names(filter, frontier_defences)
+    end
+    filter[#filter + 1] = 'steam-engine'
+    if fortress or silo then filter[#filter + 1] = 'roboport' end
+    if fortress then filter[#filter + 1] = 'flamethrower-turret' end
+    filter[#filter + 1] = 'big-mining-drill'
+    filter[#filter + 1] = 'foundry'
+    if silo then filter[#filter + 1] = 'rail-support' end
+    add_names(filter, expansion_builds)
+    if not silo then filter[#filter + 1] = 'rail-support' end
+    return filter
+end
+
+local frontier_structures = Public.player_structure_filter('frontier')
 
 function Public.count_frontier_structures(surface, position, radius, force)
     return surface.count_entities_filtered({

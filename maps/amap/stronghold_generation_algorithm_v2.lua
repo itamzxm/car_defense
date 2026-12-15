@@ -40,51 +40,8 @@ function Public.get_rocket_silo()
     return table.rocket_silo
   end
 end
-local player_build_no_character = {
-  'steam-turbine',
-  'assembling-machine-1',
-  'assembling-machine-2',
-  'assembling-machine-3',
-  'oil-refinery',
-  'chemical-plant',
-  'car',
-  'spidertron',
-  'tank',
-  'character',
-  'electric-mining-drill',
-  'laser-turret',
-  'gun-turret',
-  'steam-engine',
-  'roboport',
-  'flamethrower-turret',
-  'big-mining-drill'
-    ,'foundry'
-  ,'recycler'
-  ,'electromagnetic-plant'
-  ,'heating-tower','rail-support'
-}
-local player_build = {
-  'steam-turbine',
-  'assembling-machine-1',
-  'assembling-machine-2',
-  'assembling-machine-3',
-  'oil-refinery',
-  'chemical-plant',
-  'car',
-  'spidertron',
-  'tank',
-  'electric-mining-drill',
-  'laser-turret',
-  'gun-turret',
-  'steam-engine',
-  'roboport',
-  'flamethrower-turret',
-  'big-mining-drill'
-  ,'foundry'
-  ,'recycler'
-  ,'electromagnetic-plant'
-  ,'heating-tower','rail-support'
-}
+local player_build_no_character = World.player_structure_filter('fortress_with_character')
+local player_build = World.player_structure_filter('fortress')
 
 local rail = {
   "straight-rail",

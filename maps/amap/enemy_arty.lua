@@ -231,13 +231,7 @@ local function select_quality_by_chance(wave_number)
     return nil
 end
 
-local player_build = {'rocket-silo', 'steam-turbine', 'assembling-machine-1', 'assembling-machine-2',
-                      'assembling-machine-3', 'oil-refinery', 'chemical-plant', 'car', 'spidertron', 'tank',
-                      'character', 'gun-turret', 'electric-mining-drill', 'laser-turret', 'steam-engine', 'roboport', 'big-mining-drill'    ,'foundry','rail-support'
-                        
-  ,'recycler'
-  ,'electromagnetic-plant'
-  ,'heating-tower'}
+local player_build = World.player_structure_filter('silo')
 local artillery_target_entities = {
     'character',
     'radar',
