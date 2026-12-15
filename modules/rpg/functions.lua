@@ -75,10 +75,28 @@ local function level_up(player)
   local names = Public.auto_allocate_nodes_func
 
   local distribute_points_gain = 0
-  for i = rpg_t.level + 1, #experience_levels, 1 do
+  local first_level = rpg_t.level + 1
+  local last_level = #experience_levels
+  for i = first_level, last_level, 1 do
     if rpg_t.xp > experience_levels[i] then
       rpg_t.level = i
       distribute_points_gain = distribute_points_gain + points_per_level
+      -- Keep ordinary one-level awards and custom saved state on the
+      -- original path. Intermediate writes on a plain table are invisible.
+      if distribute_points_gain == 10 and points_per_level == 5 and i >= 2 and i % 1 == 0
+          and type(rpg_t) == 'table' and getmetatable(rpg_t) == nil then
+        local xp = rawget(rpg_t, 'xp')
+        if type(xp) == 'number' then
+          local reached = Public.find_reached_experience_level(experience_levels, i, last_level, xp)
+          if reached then
+            if reached ~= i then
+              rpg_t.level = reached
+              distribute_points_gain = distribute_points_gain + (reached - i) * points_per_level
+            end
+            break
+          end
+        end
+      end
     else
       break
     end

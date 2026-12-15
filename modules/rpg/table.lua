@@ -57,9 +57,34 @@ Spells.set_rpg_ref(Public)
 
 Public.points_per_level = 5
 
-Public.experience_levels = {0}
+local experience_levels = {0}
+Public.experience_levels = experience_levels
 for a = 1, 1000, 1 do -- max level
-    Public.experience_levels[#Public.experience_levels + 1] = Public.experience_levels[#Public.experience_levels] + a * 8
+    experience_levels[#experience_levels + 1] = experience_levels[#experience_levels] + a * 8
+end
+
+-- The in-repo experience curve is strictly increasing. Find the last
+-- strictly passed threshold without replaying intermediate levels.
+function Public.find_reached_experience_level(levels, reached, limit, xp)
+    if levels ~= experience_levels or getmetatable(levels) ~= nil then return nil end
+    if reached >= limit or xp > levels[limit] then return limit end
+
+    local step = 1
+    local high = reached + step
+    while xp > levels[high] do
+        reached = high
+        step = step * 2
+        high = math.min(reached + step, limit)
+    end
+    while high - reached > 1 do
+        local middle = math.floor((high + reached) / 2)
+        if xp > levels[middle] then
+            reached = middle
+        else
+            high = middle
+        end
+    end
+    return reached
 end
 
 Public.gui_settings_levels = {
