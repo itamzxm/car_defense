@@ -154,7 +154,9 @@ end
         local maxs = row_distance and (row_distance > column_distance and row_distance or column_distance)
             or math.abs(q + w) + math.abs(q - w)
         if maxs < 64 then
-          Helpers.build_base(surface, maxs, event, {x = q, y = w})
+          if Helpers.base_tile_has_action(maxs, q, w) then
+            Helpers.build_base(surface, maxs, event, {x = q, y = w})
+          end
         elseif maxs >= 170 and (ywjz_dense or not rocks_disabled) then
           wild_roll = wild_roll or Helpers.wild_chunk_roll(surface, left_top_y)
           if ywjz_dense then

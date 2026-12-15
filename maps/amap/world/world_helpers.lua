@@ -198,17 +198,25 @@ function Public.move_away_things(surface, area)
   end
 end
 
+local base_clear_distance = 56
+local pond_left, pond_right, pond_top, pond_bottom = -4, 4, 1, 5
+
+function Public.base_tile_has_action(distance, x, y)
+  return distance == base_clear_distance
+      or (x > pond_left and x < pond_right and y > pond_top and y < pond_bottom)
+end
+
 function Public.build_base(surface, maxs, event, position)
   local map = diff.get()
   if map.world ~= 13 then
-    if position.x>-4 and position.x<4 then
-      if position.y>1 and position.y<5 then
+    if position.x > pond_left and position.x < pond_right then
+      if position.y > pond_top and position.y < pond_bottom then
         surface.set_tiles({{name = "water", position = position}})
       end
     end
   end
   if maxs <= 65 then
-    if maxs == 56 then
+    if maxs == base_clear_distance then
       Public.move_away_things(surface, event.area)
     end
   end
