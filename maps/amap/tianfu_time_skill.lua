@@ -261,7 +261,8 @@ local function schedule_group_cleanup(source, position, forces, lifetime)
         position = position,
         radius = 20,
         type = goal,
-        force = 'enemy'
+        force = 'enemy',
+        limit = 1
     })
     if #enemies > 0 then
         local _ = enemies[1].position -- 保留失效首目标的错误时点
@@ -612,14 +613,16 @@ function Public.danmu_gongji(player, q_idx)
 end
 
 function Public.chongfengxianzhen(player, q_idx)
+    local required = 5
     local entities = EntityCache.find_entities_cached(player.physical_surface, {
         position = player.physical_position,
         radius = 12,
         force = game.forces.enemy,
-        type = goal
+        type = goal,
+        limit = required
     })
 
-    if #entities >= 5 then
+    if #entities >= required then
         local rpg_t = rpgtable.get('rpg_t')
         rpg_t[player.index].vitality = rpg_t[player.index].vitality + small_count(q_idx or 1)
         new_print(player, { 'tianfu.chongfengxianzhen_over' })
@@ -1674,18 +1677,19 @@ function Public.tzzj(player, q_idx)
     return true
 end
 
-local function nearby_targets(player, radius)
+local function nearby_targets(player, radius, limit)
     local position = player.physical_position
     local entities = EntityCache.find_entities_cached(player.physical_surface, {
         position = position,
         type = goal,
         radius = radius,
-        force = game.forces.enemy
+        force = game.forces.enemy,
+        limit = limit
     })
     return entities, position
 end
 function Public.hhc(player, q_idx)
-    local entities, position = nearby_targets(player, 12)
+    local entities, position = nearby_targets(player, 12, 1)
 
     if #entities == 0 then
         return false
@@ -3429,7 +3433,8 @@ function Public.zhuoshao(player, q_idx)
         position = player.physical_position,
         radius = 20,
         type = goal,
-        force = game.forces.enemy
+        force = game.forces.enemy,
+        limit = 1
     })
 
     if #enemies == 0 then

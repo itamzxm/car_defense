@@ -378,14 +378,15 @@ function Effects.schedule_laser_volley(task, token, player, count)
 end
 
 function Effects.fire_laser_volley(cache, player, goal)
+    local shots = 5
     local entities = cache.find_entities_cached(player.physical_surface, {
         position = player.physical_position,
         type = goal,
         radius = 16,
         force = game.forces.enemy,
-        limit = 20
+        limit = shots
     })
-    for i = 1, 5 do
+    for i = 1, shots do
         if #entities ~= 0 and i <= #entities then
             player.physical_surface.create_entity({
                 name = 'laser',

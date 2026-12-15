@@ -488,28 +488,23 @@ function Public.lightning_chain(position, surface, player, times)
     times = times or 1
     if times > 80 then times = 80 end
 
-    local enemies = EntityCache.find_entities_cached(surface, {
+    local targets = EntityCache.find_entities_cached(surface, {
         position = position,
         radius = 20,
         force = game.forces.enemy,
-        type = goal
+        type = goal,
+        limit = 10
     })
 
-    if #enemies == 0 then
+    if #targets == 0 then
         return false
     end
 
     
     local damage_multiplier = calc_spell_damage_multiplier(player)
 
-    local max_targets = 10
     local total_damage = (200 + 50 * (times - 1)) + damage_multiplier
     local min_damage = total_damage * 0.2
-
-    local targets = {}
-    for i = 1, math.min(#enemies, max_targets) do
-        table.insert(targets, enemies[i])
-    end
 
     table.sort(targets, function(a, b)
         return a.health < b.health
