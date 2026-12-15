@@ -168,7 +168,11 @@ local function calculate_quality_raffle(wave_number)
         return quality_raffle_cache.raffle, quality_raffle_cache.total_weight, quality_raffle_cache.total_chance
     end
     
-    if wave_number < 300 then
+    local total_quality_chance, quality_raffle_cache_temp
+    if not (wave_number < 300) then
+        total_quality_chance, quality_raffle_cache_temp = WD.quality_curve(wave_number)
+    end
+    if not quality_raffle_cache_temp then
         quality_raffle_cache.wave_number = wave_number
         quality_raffle_cache.last_update_tick = current_tick
         quality_raffle_cache.raffle = {}
@@ -177,54 +181,8 @@ local function calculate_quality_raffle(wave_number)
         WD.set('quality_raffle_cache', quality_raffle_cache)
         return {}, 0, 0
     end
-    
-    local quality_upgrades = { 
-        { name = "legendary", base_chance = 0.005 },
-        { name = "epic",      base_chance = 0.015 },
-        { name = "rare",      base_chance = 0.025 },
-        { name = "uncommon",  base_chance = 0.05 } 
-    }
-    
-    local progress = math.min((wave_number - 300) / (3000 - 300), 1)
-    local total_quality_chance = progress * 1.0
-    
-    if total_quality_chance <= 0 then
-        quality_raffle_cache.wave_number = wave_number
-        quality_raffle_cache.last_update_tick = current_tick
-        quality_raffle_cache.raffle = {}
-        quality_raffle_cache.total_weight = 0
-        quality_raffle_cache.total_chance = 0
-        WD.set('quality_raffle_cache', quality_raffle_cache)
-        return {}, 0, 0
-    end
-    
-    local decay_progress = 0
-    if wave_number >= 3000 then
-        decay_progress = math.min((wave_number - 3000) / (6000 - 3000), 1)
-    end
-    
-    local quality_raffle_cache_temp = {}
+
     local total_quality_weight = 0
-    local base_total = 0.005 + 0.015 + 0.025 + 0.05
-    
-    for _, item in ipairs(quality_upgrades) do
-        local scaled_chance = (item.base_chance / base_total) * total_quality_chance
-        quality_raffle_cache_temp[item.name] = scaled_chance
-    end
-    
-    if decay_progress > 0 then
-        local transferable_qualities = {"epic", "rare", "uncommon"}
-        local total_transfer = 0
-        
-        for _, name in ipairs(transferable_qualities) do
-            local transfer_amount = quality_raffle_cache_temp[name] * decay_progress
-            quality_raffle_cache_temp[name] = quality_raffle_cache_temp[name] - transfer_amount
-            total_transfer = total_transfer + transfer_amount
-        end
-        
-        quality_raffle_cache_temp["legendary"] = quality_raffle_cache_temp["legendary"] + total_transfer
-    end
-    
     local result_raffle = {}
     for name, chance in pairs(quality_raffle_cache_temp) do
         table.insert(result_raffle, {name = name, weight = chance})
@@ -267,6 +225,8 @@ local function select_random_quality(quality_raffle_cache, total_quality_weight,
     
     return #quality_raffle_cache > 0 and quality_raffle_cache[#quality_raffle_cache].name or nil
 end
+
+Public.sample_cached_quality = select_random_quality
 
 local function build_raffle_cache(raffle)
     local cache = {}

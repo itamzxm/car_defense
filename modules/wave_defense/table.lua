@@ -32,6 +32,39 @@ local BiterCategoryMap = {
     ['big-wriggler-pentapod']    = 'wriggler',
 }
 
+-- 同一波次曲线供波防、亡语及堡垒使用；时钟、旧档缓存和抽签顺序归各调用方。
+local quality_names = {"legendary", "epic", "rare", "uncommon"}
+local quality_bases = {0.005, 0.015, 0.025, 0.05}
+local quality_base_total = 0.005 + 0.015 + 0.025 + 0.05
+
+function Public.quality_curve(wave_number)
+    local progress = math.min((wave_number - 300) / (3000 - 300), 1)
+    local total_chance = progress * 1.0
+    if total_chance <= 0 then return total_chance end
+
+    local decay_progress = 0
+    if wave_number >= 3000 then
+        decay_progress = math.min((wave_number - 3000) / (6000 - 3000), 1)
+    end
+
+    local weights = {}
+    -- 同原构造顺序填入键；亡语和波防的旧抽签仍按 pairs 顺序组列表。
+    for i, name in ipairs(quality_names) do
+        weights[name] = (quality_bases[i] / quality_base_total) * total_chance
+    end
+    if decay_progress > 0 then
+        local transfer = 0
+        for i = 2, #quality_names do
+            local name = quality_names[i]
+            local amount = weights[name] * decay_progress
+            weights[name] = weights[name] - amount
+            transfer = transfer + amount
+        end
+        weights.legendary = weights.legendary + transfer
+    end
+    return total_chance, weights
+end
+
 --- 获取虫子的分类
 -- @param unit_name string 虫子名称
 -- @return string|nil 分类key, nil表示不纳入本系统

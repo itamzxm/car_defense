@@ -41,39 +41,7 @@ local spawn_bonus = {
   ['cluster-grenade'] = {bonus = 450},        -- 市场价 90 × 5（保持不调整），退场 800
 }
 
--- 顶部这份 quality_upgrades 是死表：真实抽签权重在 calculate_quality_raffle 内按波次重建，本表无任何引用（调权重勿改这里）。
-local quality_upgrades = {
-  { name = "legendary", base_chance = 0.005 },
-  { name = "epic",      base_chance = 0.015 },
-  { name = "rare",      base_chance = 0.025 },
-  { name = "uncommon",  base_chance = 0.05 } 
-}
-
-local function select_random_quality(quality_raffle_cache, total_quality_weight, total_quality_chance)
-    if script.active_mods['quality'] == nil or #quality_raffle_cache == 0 then
-        return nil
-    end
-    
-    if math.random() > total_quality_chance then
-        return nil
-    end
-    
-    if total_quality_weight <= 0 then
-        return nil
-    end
-    
-    local r = math.random() * total_quality_weight
-    local current_weight = 0
-    
-    for _, item in ipairs(quality_raffle_cache) do
-        current_weight = current_weight + item.weight
-        if r <= current_weight then
-            return item.name
-        end
-    end
-    
-    return #quality_raffle_cache > 0 and quality_raffle_cache[#quality_raffle_cache].name or nil
-end
+local select_random_quality = BiterRolls.sample_cached_quality
 
 local function calculate_quality_raffle(wave_number)
     if wave_number < 300 then
@@ -87,16 +55,7 @@ local function calculate_quality_raffle(wave_number)
         return this.quality_raffle_cache, this.quality_total_weight, this.quality_total_chance
     end
     
-    local quality_upgrades = { 
-        { name = "legendary", base_chance = 0.005 },
-        { name = "epic",      base_chance = 0.015 },
-        { name = "rare",      base_chance = 0.025 },
-        { name = "uncommon",  base_chance = 0.05 } 
-    }
-    
-    local progress = math.min((wave_number - 300) / (3000 - 300), 1)
-    local total_quality_chance = progress * 1.0
-    
+    local total_quality_chance, quality_raffle_cache = WD.quality_curve(wave_number)
     if total_quality_chance <= 0 then
         this.quality_raffle_cache = {}
         this.quality_total_weight = 0
@@ -105,33 +64,7 @@ local function calculate_quality_raffle(wave_number)
         return {}, 0, 0
     end
     
-    local decay_progress = 0
-    if wave_number >= 3000 then
-        decay_progress = math.min((wave_number - 3000) / (6000 - 3000), 1)
-    end
-    
-    local quality_raffle_cache = {}
     local total_quality_weight = 0
-    local base_total = 0.005 + 0.015 + 0.025 + 0.05
-    
-    for _, item in ipairs(quality_upgrades) do
-        local scaled_chance = (item.base_chance / base_total) * total_quality_chance
-        quality_raffle_cache[item.name] = scaled_chance
-    end
-    
-    if decay_progress > 0 then
-        local transferable_qualities = {"epic", "rare", "uncommon"}
-        local total_transfer = 0
-        
-        for _, name in ipairs(transferable_qualities) do
-            local transfer_amount = quality_raffle_cache[name] * decay_progress
-            quality_raffle_cache[name] = quality_raffle_cache[name] - transfer_amount
-            total_transfer = total_transfer + transfer_amount
-        end
-        
-        quality_raffle_cache["legendary"] = quality_raffle_cache["legendary"] + total_transfer
-    end
-    
     for name, chance in pairs(quality_raffle_cache) do
         table.insert(quality_raffle_cache, {name = name, weight = chance})
         total_quality_weight = total_quality_weight + chance

@@ -185,62 +185,15 @@ ammo = {
     }
 }
 
--- 堡垒守军品质配置
--- 品质概率随波数递增：
---   * 起始波 QUALITY_START_WAVE 时「获得任意品质」概率为 0；
---   * 线性增长到 QUALITY_FULL_WAVE 时达到 QUALITY_MAX_CHANCE（默认满额 1.0，即此波后所有守军炮台必带品质）；
---   * 超过 QUALITY_DECAY_START 波后，精良/稀有/史诗的一部分概率逐步转移给传说
--- 各品质之间的相对比例由 quality_base_chances 决定
-local QUALITY_START_WAVE    = 300
-local QUALITY_FULL_WAVE     = 3000
-local QUALITY_DECAY_START   = 3000
-local QUALITY_DECAY_END     = 6000
-local QUALITY_MAX_CHANCE    = 1.0   -- 高波时「获得任意品质」的上限概率
+-- 堡垒按声明次序抽品质；不使用亡语/波防按 pairs 组出的抽签表。
+local quality_order = {"legendary", "epic", "rare", "uncommon"}
 
-local quality_base_chances = {
-    { name = "legendary", base_chance = 0.005 },
-    { name = "epic",      base_chance = 0.015 },
-    { name = "rare",      base_chance = 0.025 },
-    { name = "uncommon",  base_chance = 0.05  }
-}
-local quality_base_total = 0.005 + 0.015 + 0.025 + 0.05
-
--- 根据波数计算各品质权重与「获得任意品质」的总概率
 local function compute_quality_raffle(wave_number)
-    if wave_number < QUALITY_START_WAVE then
+    if wave_number < 300 then
         return 0, {}
     end
-
-    local progress = math.min((wave_number - QUALITY_START_WAVE) / (QUALITY_FULL_WAVE - QUALITY_START_WAVE), 1)
-    local total_quality_chance = progress * QUALITY_MAX_CHANCE
-
-    if total_quality_chance <= 0 then
-        return 0, {}
-    end
-
-    local weights = {}
-    for _, item in ipairs(quality_base_chances) do
-        weights[item.name] = (item.base_chance / quality_base_total) * total_quality_chance
-    end
-
-    -- 超过衰减起始波后，将 精良/稀有/史诗 的一部分概率转移给 传说
-    local decay_progress = 0
-    if wave_number >= QUALITY_DECAY_START then
-        decay_progress = math.min((wave_number - QUALITY_DECAY_START) / (QUALITY_DECAY_END - QUALITY_DECAY_START), 1)
-    end
-
-    if decay_progress > 0 then
-        local transferable = { "epic", "rare", "uncommon" }
-        local total_transfer = 0
-        for _, name in ipairs(transferable) do
-            local transfer_amount = weights[name] * decay_progress
-            weights[name] = weights[name] - transfer_amount
-            total_transfer = total_transfer + transfer_amount
-        end
-        weights["legendary"] = weights["legendary"] + total_transfer
-    end
-
-    return total_quality_chance, weights
+    local chance, weights = WD.quality_curve(wave_number)
+    return chance, weights or {}
 end
 
 -- 根据波数随机选择品质
@@ -268,10 +221,10 @@ local function select_quality_by_chance(wave_number)
 
     local r = math.random() * total_weight
     local current = 0
-    for _, item in ipairs(quality_base_chances) do
-        current = current + weights[item.name]
+    for _, name in ipairs(quality_order) do
+        current = current + weights[name]
         if r <= current then
-            return item.name
+            return name
         end
     end
 
