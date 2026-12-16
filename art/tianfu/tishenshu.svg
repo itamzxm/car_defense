@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="64" height="64" viewBox="0 0 64 64">
+<title>Decoy diversion — armored escape and bait bug</title>
+<defs>
+<linearGradient id="site" x1=".15" y1=".05" x2=".72" y2="1"><stop stop-color="#648f9c"/><stop offset=".65" stop-color="#3f6777"/><stop offset="1" stop-color="#2e4b5b"/></linearGradient>
+<linearGradient id="deck" x1="0" y1=".1" x2="1" y2=".77"><stop stop-color="#819e9f"/><stop offset=".47" stop-color="#65818a"/><stop offset="1" stop-color="#486675"/></linearGradient>
+<linearGradient id="armor" x1=".1" y1=".12" x2=".78" y2=".92"><stop stop-color="#fff3cb"/><stop offset=".52" stop-color="#d9cfab"/><stop offset="1" stop-color="#a5aaa0"/></linearGradient>
+<linearGradient id="shell" x1=".1" y1=".1" x2=".7" y2=".9"><stop stop-color="#ffe38c"/><stop offset=".51" stop-color="#eaa849"/><stop offset="1" stop-color="#9d552d"/></linearGradient>
+<radialGradient id="shade"><stop stop-color="#1b3743" stop-opacity=".8"/><stop offset="1" stop-color="#28414a" stop-opacity="0"/></radialGradient>
+</defs>
+<g id="clear-terrace" inkscape:groupmode="layer" inkscape:label="01 Blue slate exterior">
+<path d="M3 12 7 6 16 3 52 3 60 8 62 15 61 54 57 60 48 62 12 61 4 57 2 50Z" fill="url(#site)"/>
+<path d="M3 40 15 36 33 36 50 31 61 31 61 54 57 60 48 62 12 61 4 57 2 50Z" fill="url(#deck)"/>
+<path d="m4 44 12-3 9-.6-5 2-7 1-8 3Zm22 10 11-3 13-2-4 2-11 2-8 3Zm23 3 7-3 4-.7-2 2-7 2Z" fill="#a8b6ab" opacity=".34"/>
+<path d="m4 54 15 2 9-.5 5 1 12-1 12-4 4-.5-3 5-8 4-35 .6-8-3Z" fill="#354f60" opacity=".52"/>
+</g>
+<g id="two-distinct-shadows" inkscape:groupmode="layer" inkscape:label="02 Suspended and contact shadows">
+<ellipse cx="23" cy="43" rx="15" ry="4.1" fill="url(#shade)" transform="rotate(-9 23 43)" opacity=".60"/>
+<ellipse cx="43" cy="53" rx="15" ry="5.2" fill="url(#shade)" transform="rotate(-8 43 53)"/>
+<path d="m10 45 15-1.7 9-1-6 2-11 1.5Zm22 10 13-2 10-.4-6 1.7-10 1Z" fill="#324e59" opacity=".32"/>
+</g>
+<g id="armored-person-escaping-left" inkscape:groupmode="layer" inkscape:label="03 Leftward leap">
+<path d="M13 17 10 14 10 10 13 7 18 7 22 10 21 14 19 17 25 17 29 19 32 17 36 18 36 21 31 25 26 25 30 29 35 31 40 31 42 34 41 36 35 37 26 35 20 32 18 35 12 36 9 32 6 32 5 29 8 27 12 28 15 24 15 21 11 22 8 24 5 24 4 21 7 18 12 17Z" fill="#2b4957"/>
+<path d="M14 8.4 18 8.5 20.9 10.6 20.3 13.8 17.5 16.5 13.9 15.8 11.2 13.4 11.3 10.6Z" fill="url(#armor)"/>
+<path d="m11.2 11.2 5.6-1 3.8.4-.7 2.1-4.6-.3-3.8 1Z" fill="#4d6a70"/>
+<path d="m14.6 8.8 3 .1 2 1.2-4.6-.4-2.8 1Z" fill="#fff7d9"/>
+<path d="M16 16.9 20 16.5 24.6 17.9 29 20.5 33 18.5 35.3 18.9 34.8 20.7 30.6 23.5 25.4 22.8 27 26.9 24 29.4 19.1 28.2 16.8 22.2 14.9 20.6 10.3 22 7.1 24 5.4 22.8 7.6 19.5 12.1 18.2Z" fill="url(#armor)"/>
+<path d="m22.5 25.5 3.8.5 4.3 4.2 5 1.7 4.3-.4 1.3 1.9-.7 1.7-4.9 .8-7.9-2.2-6.6-3.4Zm-5.2.2 4 2.4-3.6 5.8-3 1.1-3.7-1.5-1.4-2.9-3-.4-.2-1.7 3.9-.4 2.4 2.1 2.2-.9Z" fill="#c5c0a2"/>
+<path d="m16.6 17.9 4.6-.4 3.7 1.5-1.7 1.5-4.6.3-2.7-.9ZM8.1 19.9l4.3-1.2 1.1.9-4.3 1.5-1.2 1.2Zm21.6 11.1 5.9 2.3 2.8-.35-1.5 1.1-3.2-.05-4.9-1.85Z" fill="#f5e7be"/>
+<path d="m21.3 23.3 4.6.5 1.1 2.4-2.5 1.6-4.3-1.1-1-1.8Z" fill="#718d8b"/>
+<path d="m5.4 21.7 1.9-.6.8 1.4-1.5 1.1-1.6-.8Zm33.5 11.4 2.2.4-.6 1.4-2.1.4Zm-31.9-3.8 2.8.05 1 1.2-2.7.3-1.7-.5Z" fill="#e7d8ac"/>
+</g>
+<g id="bait-insect-remaining-on-stone" inkscape:groupmode="layer" inkscape:label="04 Grounded bait insect">
+<path d="M37 42q4-5 9-5 6-1 10 3l2 4-1 3-2 2-3 5-2 1-1-1 3-5-4 1-3 6-2 1-1-1 2-6-4-1-5 5-3 1-1-1 4-5-1-3-2-1-3 1-1-2 4-2 3 1Z" fill="#4f4139"/>
+<path d="m39 46 2 2-4 3-3 2-1.8 1 .4-1.5 2.4-2.7Zm7 1 2 1-1 3-2 3-2 1.2 1-3.2.5-2.9Zm9-1 1 1-2 4-2 2-1.5.8 1-2.3 1.5-2Z" fill="#b67743"/>
+<path d="M35.4 45.2q.6-2.7 3.7-3.1l3 1.1 1 3.6-1.8 2.4-3.4 .4-2.5-1.5Z" fill="#d99b50"/>
+<path d="M39.6 42.5Q42.6 37.5 49 37.5q6 .1 7.9 4.6l-.2 3.7-2.7 2.4-5.8 1.1-4.2-.1-2.7-1.5Z" fill="url(#shell)"/>
+<path d="M45.2 47.7q-.2-4.1 3.4-8.6l2.3-.5q-3.6 4.7-3.7 8.9Zm6.7-1.2q.4-3.6 2.4-5.6l1.1 1q-1.6 1.9-1.9 4.1Z" fill="#a96938" opacity=".77"/>
+<path d="m42.3 42.4 2.4-2.6 3-1-1.6 2.2-3.8 1.9Zm6.4-1.1 2.9-2.3 2.4.7-2.4.2-2.9 2.2Zm-12.2 3.7 2.7-1.1 1.8.8-2.2.4-2.2.7Z" fill="#ffe6a0"/>
+<path d="m35 44.2-1.6-1.8-2.7.9.2.7 2.1-.2 1.3 1.3Zm2.9-1-1-2.9-2-.6-.5.7 1.6.8.7 2.2Z" fill="#cfad71"/>
+</g>
+</svg>

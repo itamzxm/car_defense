@@ -269,10 +269,7 @@ end
 
 for _, category in pairs(Data.tianfu_categories) do
     for _, id in ipairs(category) do
-        -- 帝国战歌沿用 get_tianfu_icon 的缺省图标。
-        if id ~= 'dgzg' then
-            add_icon(id)
-        end
+        add_icon(id)
     end
 end
 
