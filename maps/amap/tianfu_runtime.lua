@@ -70,8 +70,11 @@ function Runtime.trigger_gate(TPT, catalog)
     end, cooldown_blocks
 end
 
+-- 仅复用执行完且已清空的列表。嵌套派发与中断的调用不会共用在途列表。
+local spare
+
 -- 到期先摘桶。断线、副本、AFK、无角色、禁用和黑名单仍续排，失效玩家或撤销的技能不续。
-function Runtime.prepare(state, tick, bucket, WPT, renew, effects)
+function Runtime.prepare(state, tick, bucket, WPT, renew, effects, online_players, player_names)
     state.due_buckets[tick] = nil
     local main = WPT.get()
     local enabled_all, qualities = main.tianfu_enabled, main.skill
@@ -80,23 +83,30 @@ function Runtime.prepare(state, tick, bucket, WPT, renew, effects)
     local buckets, cooldowns_all = state.due_buckets, state.skill_cooldowns
     local pending, size = nil, 0
     for index, skills in pairs(bucket) do
-        local player = game.players[index]
-        if player and player.valid then
-            local character = player.connected and player.force.name == 'player'
-                and player.afk_time <= 36000 and player.character
-            local ready = character and character.valid
-            local enabled = enabled_all[index] or empty
-            local name = player.name
-            local quality = qualities[name] or empty
+        local name = player_names[index]
+        local player = online_players[index]
+        if name and (not player or player.valid) then
             local active = learned[name]
             local cooldowns = cooldowns_for(cooldowns_all, index)
-            local factor
+            local factor, enabled, quality
             for _, skill in ipairs(skills) do
                 if active and active[skill] then
                     factor = renew(buckets, tick, index, skill, owners, main, name, factor)
-                    if ready and not tianfu_blacklist[skill] and enabled[skill] ~= false
+                    -- 同组首个在册项才检查准入。离线组只续排，数值仍取本刻状态。
+                    if player and not enabled then
+                        local character = player.force.name == 'player' and player.afk_time <= 36000 and player.character
+                        if character and character.valid then
+                            enabled = enabled_all[index] or empty
+                            quality = qualities[name] or empty
+                        else
+                            player = nil
+                        end
+                    end
+                    if player and not tianfu_blacklist[skill] and enabled[skill] ~= false
                         and effects[skill] then
-                        if not pending then pending = {} end
+                        if not pending then
+                            pending, spare = spare or {}, nil
+                        end
                         pending[size + 1] = player
                         pending[size + 2] = skill
                         pending[size + 3] = quality[skill] or 1
@@ -116,15 +126,17 @@ function Runtime.execute(pending, tick, effects)
         local skill = pending[i + 1]
         pending[i + 3][skill] = tick
         effects[skill](pending[i], pending[i + 2])
+        pending[i], pending[i + 1], pending[i + 2], pending[i + 3] = nil, nil, nil, nil
     end
+    spare = pending
 end
 
 -- 全员已选时只需人数。还有人待选就返回 nil，让调用者按原名单顺序定位。
-function Runtime.completed_count(online, chosen)
+function Runtime.completed_count(online, chosen, names)
     local count = 0
-    for _, player in pairs(online) do
+    for index, player in pairs(online) do
         if player.valid and player.force.name == 'player' then
-            if not chosen[player.name] then return nil end
+            if not chosen[names[index]] then return nil end
             count = count + 1
         end
     end

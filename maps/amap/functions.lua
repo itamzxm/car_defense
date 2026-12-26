@@ -686,7 +686,7 @@ local function count_down()
             Collapse.start_now(true)
             game.print('塌陷已开始！！！')
         end
-        if get_car_number() ~= 0 then
+        if sync_online_car_registry(this) ~= 0 then
             wave_defense_table.target = Public.get_random_car(true)
         end
     end

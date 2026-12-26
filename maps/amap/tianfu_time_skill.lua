@@ -399,8 +399,9 @@ function Public.dianjiqiang(player, q_idx)
 
     local base_damage = 15
 
-    local laser_damage_bonus = game.forces.player.get_ammo_damage_modifier("laser")+1
-    local attack_speed_bonus = game.forces.player.get_gun_speed_modifier('laser') + 1
+    local force = game.forces.player
+    local laser_damage_bonus = force.get_ammo_damage_modifier("laser") + 1
+    local attack_speed_bonus = force.get_gun_speed_modifier('laser') + 1
 
 
     local final_damage = base_damage * laser_damage_bonus * attack_speed_bonus * COEFF_REG[q_idx or 1]
@@ -421,11 +422,12 @@ function Public.dianjiqiang(player, q_idx)
             if #enemies < i then break end
             local target = enemies[i]
             if target.valid then
+                local origin = player.physical_position
                 surface.create_entity({
                     name = 'electric-beam',
-                    position = player.physical_position,
+                    position = origin,
                     target = target.position,
-                    source = player.physical_position,
+                    source = origin,
                     duration = 10
                 })
 
@@ -2622,7 +2624,8 @@ end
 
 function Public.falibiqu(player, q_idx)
     local rpg_t = rpgtable.get('rpg_t')
-    local max_mana = rpg_t[player.index].mana_max or 100
+    local index = player.index
+    local max_mana = rpg_t[index].mana_max or 100
     local damage = (10 + max_mana * 0.02) * COEFF_REG[q_idx]
     local enemies = EntityCache.find_entities_cached(player.physical_surface, {
         position = player.physical_position, radius = 4, force = game.forces.enemy, type = goal
@@ -2637,7 +2640,8 @@ function Public.falibiqu(player, q_idx)
     if character and character.valid then
         character.health = math.min(character.health + damage, character.max_health)
     end
-    if rpg_t[player.index] then Effects.restore_mana(rpg_t[player.index], damage, max_mana) end
+    local stats = rpg_t[index]
+    if stats then Effects.restore_mana(stats, damage, max_mana) end
     return true
 end
 
@@ -3557,6 +3561,7 @@ end
 -- 水遁每三步从第一步查实景，力大砖飞从第三步查共享缓存。
 local water_path = {visual = 'water-splash', phase = 1, kind = 'laser'}
 local brick_path = {visual = 'vulcanus-cliff-collapse', phase = 0, kind = 'physical'}
+local brick_types = {'unit', 'spider-unit'}
 
 local function path_targets(surface, x, y, rule)
     if rule == water_path then
@@ -3565,7 +3570,7 @@ local function path_targets(surface, x, y, rule)
         })
     end
     return EntityCache.find_entities_cached(surface, {
-        position = {x = x, y = y}, radius = 2, force = 'enemy', type = {'unit', 'spider-unit'}
+        position = {x = x, y = y}, radius = 2, force = 'enemy', type = brick_types
     })
 end
 
@@ -3613,7 +3618,7 @@ end
 local function nearest_biter(surface, origin)
     local nearest, start, best = nil, nil, math.huge
     for _, enemy in pairs(surface.find_entities_filtered({
-        position = origin, radius = 4, force = 'enemy', type = {'unit', 'spider-unit'}
+        position = origin, radius = 4, force = 'enemy', type = brick_types
     })) do
         if enemy.valid and enemy.health then
             local position = enemy.position

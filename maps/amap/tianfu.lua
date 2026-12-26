@@ -399,9 +399,29 @@ function Public.get_new_tianfu(player, tier)
     choise_skill(player, tier)
 end
 
+-- 身份索引不入档。on_load 不能读 game，首刻再从全员名单同步。
+local online_players, player_names
+local function reset_roster()
+    online_players, player_names = nil, nil
+end
+
+local function on_player_left_game(event)
+    if online_players then online_players[event.player_index] = nil end
+end
+
+local function on_player_removed(event)
+    if not online_players then return end
+    online_players[event.player_index] = nil
+    player_names[event.player_index] = nil
+end
+
 local function on_player_joined_game(event)
     local this = TPT.get()
     local player = game.players[event.player_index]
+    if online_players then
+        online_players[event.player_index] = player
+        player_names[event.player_index] = player.name
+    end
     -- 确保表已初始化后再访问
     if this and this.choise_skill then
         if not this.choise_skill[player.name] then
@@ -571,7 +591,14 @@ local function on_gui_click(event)
 end
 
 -- 空桶只查时钟。首次存量修复先修四维，再依据更新后的法力重建到期桶。
-local function on_tick()
+local function on_tick(event)
+    if not online_players then
+        online_players, player_names = {}, {}
+        for index, player in pairs(game.players) do
+            player_names[index] = player.name
+            if player.connected then online_players[index] = player end
+        end
+    end
     local this = TPT.get()
     -- 旧档按 45 秒调度、60 次充能。按比例转换进度一次，保留原桶及已获得的层数。
     local cooldowns = this.tianfu_cooldown
@@ -581,7 +608,7 @@ local function on_tick()
         end
         cooldowns.yjjn = time_skills.yjjn.time
     end
-    local current_tick = game.tick
+    local current_tick = event.tick
 
     if not this.fix_tianfu_1_done then
         local rpg_t = rpgtable.get('rpg_t')
@@ -606,8 +633,8 @@ local function on_tick()
 
     local bucket = this.due_buckets[current_tick]
     if bucket then
-        local pending = Runtime.prepare(this, current_tick, bucket, WPT, renew, tianfu_time_skill)
-        Runtime.execute(pending, current_tick, tianfu_time_skill)
+        local pending = Runtime.prepare(this, current_tick, bucket, WPT, renew, tianfu_time_skill, online_players, player_names)
+        if pending[1] then Runtime.execute(pending, current_tick, tianfu_time_skill) end
     end
     if current_tick - (this.last_bucket_clean or 0) > 3600 then
         Schedule.clean(this, current_tick)
@@ -615,34 +642,20 @@ local function on_tick()
 
     if current_tick % 3 ~= 0 then return end
 
-    local online = game.connected_players
-    local n = #online
     local cursor = this.batch_player_index
-    if cursor > n then cursor = 1 end
-
-    local selected, count
-    if n <= 1 then
-        selected = online[1]
-        count = selected and selected.valid and selected.force.name == 'player' and 1 or 0
-    else
-        local players = game.players
-        -- 均匀分布时，找到第 cursor 人约需读 #players * cursor / n 条。
-        -- 估计超过两遍在线名单才值得试计数，分布估错也不影响选人顺序。
-        if #players * cursor > 2 * n * n then
-            count = Runtime.completed_count(online, this.choise_skill)
-        end
-        if not count then
-            count = 0
-            for _, player in pairs(players) do
-                if player.valid and player.connected and player.force.name == 'player' then
-                    count = count + 1
-                    if count == cursor then
-                        selected = player
-                        break
-                    end
-                    -- 副本等阵营不计入人数。实际人数不足时回到首位合格玩家。
-                    selected = selected or player
+    local selected
+    local count = Runtime.completed_count(online_players, this.choise_skill, player_names)
+    if not count then
+        -- 只按原全员顺序选人，游标越界时保留首位合格玩家。
+        count = 0
+        for index, player in pairs(game.players) do
+            if online_players[index] and player.valid and player.force.name == 'player' then
+                count = count + 1
+                if count == cursor then
+                    selected = player
+                    break
                 end
+                selected = selected or player
             end
         end
     end
@@ -1250,7 +1263,11 @@ end
 Event.on_nth_tick(1, on_tick)
 Event.on_nth_tick(40, on_tick_shengguangzhongji)
 Event.on_nth_tick(60*10, on_tick_learn_skill)  -- 每10秒（600 tick）执行一次学习新天赋逻辑
+Event.on_init(reset_roster)
+Event.on_load(reset_roster)
 Event.add(defines.events.on_player_joined_game, on_player_joined_game)
+Event.add(defines.events.on_player_left_game, on_player_left_game)
+Event.add(defines.events.on_player_removed, on_player_removed)
 Event.add(defines.events.on_gui_click, on_gui_click)
 Event.add(defines.events.on_pre_player_died, on_pre_player_died)
 -- 危险面：下方两条带第三参 filters 的注册＝存量冻结面——on_player_mined_entity（14 类）属 mined_entity 存量，
